@@ -92,6 +92,8 @@ class ModeManager:
 
     def payload_ok_for_flight(self, s) -> Result:
         lim = self.rcfg["payload"]["limit_kg"]
+        if s.holding and s.payload_kg <= 0.0:
+            return Result(False, Code.PAYLOAD_OVER_LIMIT, "holding an object of unknown mass: not flying with it")
         if s.payload_kg > lim + 1e-9:
             return Result(False, Code.PAYLOAD_OVER_LIMIT, f"carrying {s.payload_kg * 1000:.0f} g; the flight limit is {lim * 1000:.0f} g")
         if s.payload_kg > 0:
@@ -314,6 +316,15 @@ class ModeManager:
                     self._start_emergency(f"battery {s.battery_pct:.0f} %")
                 elif not self.world.allowed(s.x, s.y):
                     self._start_emergency("left the allowed area")
+                elif (s.payload_kg > 0 and not s.grip_confirmed and self.mode == Mode.FLYING
+                      and self.cfg["payload"]["grip_confirm_required"]):
+                    L = self.cfg["landing"]
+                    spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
+                    if spot:
+                        self._land_xy, self._goal = spot, None
+                        self._set(Mode.LANDING, "grip lost in flight: landing")
+                    else:
+                        self._start_emergency("grip lost in flight, no clear spot near")
                 elif s.battery_pct < b["land_pct"] and self.mode in (Mode.FLYING, Mode.TAKEOFF):
                     L = self.cfg["landing"]
                     spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])

@@ -72,6 +72,7 @@ class RobotState:
     armed: bool = False
     leg_pose: str = "stand"
     legs_moving: bool = False    # a leg pose change is still in progress
+    holding: bool = False        # the claw is closing on / holding / lost an object (claw state, not the mass)
 
     @property
     def ground_speed(self) -> float:
