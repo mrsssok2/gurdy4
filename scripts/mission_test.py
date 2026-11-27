@@ -36,7 +36,7 @@ def main(argv=None):
         res, backend = run(offline_backend, extra_flags=extra), "offline numpy model (NOT Gazebo)"
     else:
         from gurdy4_flight.ros_robot import RosSession
-        with RosSession(world=a.world) as sess:
+        with RosSession(world=a.world, rigid=(a.mission == "mode_switch")) as sess:   # claw: joint_ctrl legs
             res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
     res["run_flags"] = sorted(extra)
     res["backend"] = backend

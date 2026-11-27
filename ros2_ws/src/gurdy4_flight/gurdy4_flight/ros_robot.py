@@ -267,6 +267,14 @@ class RosSession:
         if self.rigid is None:
             self.wait(1.0)
             self.rigid = not self.joints              # no joint states -> rigid_legs build
+        elif not self.rigid:
+            # joint-controlled legs: the joint states MUST arrive (guessing "rigid" from a late topic made the first
+            # leg-sequence claw run fly in the stand pose: crouch never commanded, claw missed the box)
+            t0 = time.monotonic()
+            while not self.joints:
+                self._rclpy.spin_once(self.node, timeout_sec=0.1)
+                if time.monotonic() - t0 > 30:
+                    raise RuntimeError("no /gurdy4/joint_states for 30 s (joint_ctrl bridge?)")
         return self
 
     def __exit__(self, *exc):
