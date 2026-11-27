@@ -85,7 +85,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     p 20 and 0.053 rad at p 60: the loaded knee is at its 0.61 N.m effort cap just STANDING. The X12-508 knee looks
     under-sized for this leg geometry in the sim. Not worked around (no torque, tolerance or friction change);
   * first_flight and mode_switch re-run: both PASS.
-* Next: knee servo sizing / leg geometry (design decision for the user), then the claw again. Then S2 / S3.
+* 2026-11-27 knee trade study (`docs/knee_trade_study.md`, `scripts/knee_trade_study.py`; CPU only; robot.yaml
+  NOT changed). The friction-locked load model is calibrated on the Gazebo stand observation.
+  * Only the **KST X15-1809 on the knees** meets 2x at stand and with a leg lifted (3.4x / 2.4x). Cost: +100 g, T/W
+    4.84, hover 6.0 min, +$200.
+  * Geometry changes break the claw checks.
+  * New risk: the hip yaw X12-508 is overloaded with a leg lifted (0.82 vs 0.61 N.m).
+* Next: the user decides the knee servo + the hip yaw option; then robot.yaml + the claw run in Gazebo. Then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
@@ -117,8 +123,8 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
    * no flying over or near people (>= 1.5 m);
    * the indoor altitude cap;
    * an avoided room is never entered or flown over.
-8. Secrets only come from environment variables, never from files or commits. No remote yet: commit locally only.
-   Push only when asked.
+8. Secrets only come from environment variables, never from files or commits. Remote: `origin` =
+   github.com/mrsssok2/gurdy4 (branch master). Push only when asked.
 9. Small steps: show the plan for each stage before building it.
 
 ## Commands
