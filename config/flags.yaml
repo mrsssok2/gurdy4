@@ -1,0 +1,10 @@
+# Feature flags. Rule (CLAUDE.md): every new feature ships behind a flag that is OFF by default; it is turned on
+# per run / per test, and only made default-on after its held-out test passed and the user agreed.
+flight_enabled: false          # takeoff / flying at all. Off: the robot is a walking quadruped (the decision always walks)
+auto_mode_choice: false        # walk-vs-fly chosen by gurdy4_modes.decision. Off: fly only when the user says "fly"
+carry_in_flight: false         # take off holding an object (still <= payload.limit_kg). Off: carried objects are walked
+leg_tuck_in_flight: false      # fold legs in flight (off: legs stay in the landing pose, always ready to land)
+straddle_grasp: false          # land over a small object and grasp it between the legs
+aerial_landmark_search: false  # fly up to look for a VLN landmark / answer a VLM question from above
+vln_3d: false                  # 3D VLN routes with per-step walk / fly
+px4_sitl: false                # PX4 SITL instead of the Gazebo velocity controller

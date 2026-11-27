@@ -1,0 +1,80 @@
+# CLAUDE.md — Gurdy 4.0
+
+Read this first in every session and keep it up to date when decisions change.
+
+**Gurdy 4.0 lives in `~/projects/gurdy4`.** It is a light hybrid robot (X quadcopter + 4 legs x 3 joints + belly
+claw) that walks, flies and carries small objects, in ROS 2 Jazzy + Gazebo Harmonic. The brain (LLM agent, voice,
+safety rules, fetch, VLN, YOLO + 3D perception, lab4 / lab4_fetch worlds) is reused from Gurdy 3.0.
+**`~/projects/gurdy3` is READ-ONLY reference** (copy ideas or files into this repo; never edit, build in, or run
+scripts that write there). Gurdy 2.0 (`~/projects/gurdy2`) is not touched either.
+
+Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
+
+## Status
+* 2026-11-27 (S0, prep only, no Docker / Gazebo / GPU / Ollama):
+  * design + budget (1.30 kg, T/W 2.57 with 100 g, about 5 min flight / 60 min walking: estimates);
+  * xacro + Gazebo plugin xacro (**not run**);
+  * offline checks 24/24 (`scripts/check_description.py`);
+  * mode manager + walk/fly decision on a mock: 48 tests; 55 offline tests in all.
+  * ROS packages are skeletons: **colcon build not run** (no ROS on the host).
+* Next: S1 (datasheet parts -> budget), then S2 (ROS container, spawn, world-reset harness).
+
+## The user
+* Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
+  flight-control concepts briefly** (1-3 sentences).
+
+## Project rules
+1. **Held-out tests are committed before they are run**, and never tuned on. Dev runs: **1 run on a small set**.
+   Held-out: **3 runs at the end**, reported with the mean, the range, and failures with root causes.
+2. **Every new feature sits behind a flag that is off by default** (`config/flags.yaml`; `tests/test_repo.py` checks
+   that every flag is off). Turn flags on per run or test, never in the file, until the held-out test has passed and
+   the user agrees.
+3. **One heavy GPU job at a time across ALL projects** (Gurdy 3.0 and others share the 6 GB RTX 4050 and Ollama).
+   Before starting one, check that nothing else is running (`nvidia-smi`, `docker ps`). One heavy workload of any
+   kind at a time (WSL has 8 GB RAM).
+4. **Honest limits.** Report only measured numbers and label estimates as estimates. Say what was not run
+   ("NOT RUN in Gazebo"). Never claim a behaviour the tests did not show. A mock pass is not a physics pass.
+5. **Efficiency:**
+   * test logic on **mocks first** (seconds), and use Gazebo **only for physics**;
+   * every Gazebo test **resets the world instead of relaunching**;
+   * use **teleports** (`set_pose`) when walking or flying is not what is being tested;
+   * **cameras only when needed** (xacro args `cameras` / `lidar` default false), at 320 x 240.
+6. **Single source of truth:** robot geometry, masses and rotor and leg data live in
+   `ros2_ws/src/gurdy4_description/config/robot.yaml`. Mode and safety thresholds live in
+   `ros2_ws/src/gurdy4_modes/config/modes.yaml`. After a robot.yaml change, re-run `scripts/check_description.py` and
+   update the design.md tables.
+7. **Safety rules are never relaxed to make a test pass:**
+   * e-stop in the air = emergency landing (never a motor cut);
+   * 100 g flight payload limit;
+   * no flying over or near people (>= 1.5 m);
+   * the indoor altitude cap;
+   * an avoided room is never entered or flown over.
+8. Secrets only come from environment variables, never from files or commits. No remote yet: commit locally only.
+   Push only when asked.
+9. Small steps: show the plan for each stage before building it.
+
+## Commands
+```
+scripts/setup_venv.sh                         # host venv (pytest, numpy, pyyaml, xacro)
+scripts/test_host.sh                          # all offline tests + description checks (about 1-2 s)
+.venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
+```
+
+## Layout
+```
+config/flags.yaml                 feature flags (all false)
+gurdy4_core/                      pure Python: robot.yaml loader, budget, URDF FK, offline checks
+ros2_ws/src/gurdy4_description    robot.yaml, gurdy4.urdf.xacro, gurdy4.gazebo.xacro, display launch, tests
+ros2_ws/src/gurdy4_flight         (stage S3) goal -> twist for the Gazebo velocity controller; PX4 adapter later
+ros2_ws/src/gurdy4_walk           (stage S4) leg poses, crawl gait, claw
+ros2_ws/src/gurdy4_modes          mode manager + walk/fly decision + mock robot/world (ROS-free core), tests
+ros2_ws/src/gurdy4_bringup        sim launch skeleton, ros_gz bridge config (NOT RUN)
+docs/                             design.md, plan.md (results/ from S2 on)
+scripts/                          setup / test / check scripts
+```
+
+## Environment (same machine as Gurdy 3.0)
+* Windows 11 + WSL2 Ubuntu, 8 GB RAM + 8 GB swap for WSL, 12 CPUs, RTX 4050 Laptop 6 GB.
+* Host Python 3.14, no ROS on the host: ROS / Gazebo run in Docker.
+* Docker images: reuse the existing `gurdy2/*` images, or derived images built on top of them (Gurdy 3.0
+  convention). Never rebuild or duplicate the base images.

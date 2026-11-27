@@ -1,0 +1,41 @@
+# Mode manager + walk/fly decision thresholds (design.md sections 6-8). One place; the code reads nothing else.
+# Robot physics (mass, power, speeds) come from gurdy4_description/config/robot.yaml.
+stance:
+  min_feet_contact: 4             # takeoff only from a full 4-foot stance
+  max_tilt_deg: 5.0               # roll / pitch
+  max_speed_mps: 0.02             # body "still"
+  settle_s: 1.0                   # stance must have been stable this long
+switch:                           # "mode switch refused while moving fast" (requests other than stop / emergency)
+  max_ground_speed_mps: 0.05
+  max_air_speed_mps: 0.25
+  max_air_vz_mps: 0.15
+battery:                          # percent of full charge
+  critical_pct: 10                # ground: only stop / sit. air: emergency land (never reached if the rules below work)
+  emergency_land_pct: 20          # air: emergency land here, now
+  land_pct: 30                    # air: normal landing at the nearest clear spot
+  takeoff_min_pct: 40             # no takeoff below
+  reserve_after_flight_pct: 30    # a planned flight must end with at least this much
+flight:
+  takeoff_altitude_m: 0.6
+  max_altitude_indoor_m: 1.5      # absolute indoor cap (AGL)
+  ceiling_margin_m: 0.4           # stay this far below the ceiling / wall tops (lab4 walls 1.0 m -> 0.6 m cap)
+  min_width_m: 0.95               # free width needed to fly through (0.45 m footprint + 2 x 0.25 m)
+  obstacle_clearance_m: 0.3       # fly at least this high over an obstacle top
+  person_min_distance_m: 1.5      # never fly closer (horizontal) to a person, never over one
+  takeoff_timeout_s: 15
+  landing_timeout_s: 30
+  touchdown_vz_mps: 0.05          # landed: 4 feet + |vz| below this
+landing:
+  clear_radius_m: 0.35            # no obstacle within this of the landing point (footprint 0.225 + margin)
+  max_slope_deg: 8.0
+  search_radius_m: 1.0            # emergency: nearest clear spot within this; else land straight down, slowly
+  emergency_descent_mps: 0.3
+walk:
+  max_step_m: 0.05                # highest step / obstacle the crawl gait climbs
+  min_width_m: 0.55               # 0.45 m (rotor guards) + margin
+decision:
+  fly_penalty_s: 20.0             # extra cost of flying (noise, risk) so short or equal legs are walked
+  fly_gain_min: 0.25              # fly only if it saves >= 25 % of the walking time (after the penalty)
+  min_fly_distance_m: 3.0         # never take off for a leg shorter than this, unless walking is impossible
+payload:
+  grip_confirm_required: true     # no takeoff holding an object without a confirmed grip

@@ -1,0 +1,120 @@
+<?xml version="1.0"?>
+<!-- Gazebo Harmonic plugins for Gurdy 4.0 (included by gurdy4.urdf.xacro when gazebo:=true).
+     NOT RUN YET (2026-11-27 prep day: no Gazebo). Plugin element names follow the gz-sim 8 multicopter examples;
+     verify against the installed gz-sim version on the first Gazebo day (plan.md stage S2).
+     Flight stage 1: MulticopterMotorModel per rotor + MulticopterVelocityControl (twist in, motor speeds out).
+     PX4 SITL later replaces the velocity controller (same motor models, actuator topic from PX4). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:property name="kf" value="${R['max_thrust_n'] / (R['max_rot_velocity'] ** 2)}"/>
+  <xacro:property name="ns" value="gurdy4"/>
+
+  <!-- feet: high friction rubber; rotors: no self collision with legs (guards only) -->
+  <xacro:macro name="foot_gz" params="i">
+    <gazebo reference="tibia_${i}">
+      <collision name="foot_${i}"><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+    </gazebo>
+  </xacro:macro>
+  <xacro:foot_gz i="0"/><xacro:foot_gz i="1"/><xacro:foot_gz i="2"/><xacro:foot_gz i="3"/>
+
+  <xacro:macro name="motor_model" params="i">
+    <gazebo>
+      <plugin filename="gz-sim-multicopter-motor-model-system" name="gz::sim::systems::MulticopterMotorModel">
+        <robotNamespace>${ns}</robotNamespace>
+        <jointName>rotor_${i}_joint</jointName>
+        <linkName>rotor_${i}</linkName>
+        <turningDirection>${'ccw' if R['directions'][i] > 0 else 'cw'}</turningDirection>
+        <timeConstantUp>${R['time_constant_up']}</timeConstantUp>
+        <timeConstantDown>${R['time_constant_down']}</timeConstantDown>
+        <maxRotVelocity>${R['max_rot_velocity']}</maxRotVelocity>
+        <motorConstant>${kf}</motorConstant>
+        <momentConstant>${R['moment_constant']}</momentConstant>
+        <commandSubTopic>command/motor_speed</commandSubTopic>
+        <actuator_number>${i}</actuator_number>
+        <rotorDragCoefficient>${R['rotor_drag_coefficient']}</rotorDragCoefficient>
+        <rollingMomentCoefficient>${R['rolling_moment_coefficient']}</rollingMomentCoefficient>
+        <motorSpeedPubTopic>motor_speed/${i}</motorSpeedPubTopic>
+        <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+        <motorType>velocity</motorType>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+  <xacro:motor_model i="0"/><xacro:motor_model i="1"/><xacro:motor_model i="2"/><xacro:motor_model i="3"/>
+
+  <!-- Velocity controller: gains are the gz-sim X3 example values (1.5 kg class) — retune in stage S3.
+       Enabled ONLY by the mode manager (enable topic) after the takeoff checks pass; disabled on the ground. -->
+  <gazebo>
+    <plugin filename="gz-sim-multicopter-control-system" name="gz::sim::systems::MulticopterVelocityControl">
+      <robotNamespace>${ns}</robotNamespace>
+      <commandSubTopic>gazebo/command/twist</commandSubTopic>
+      <enableSubTopic>enable</enableSubTopic>
+      <comLinkName>base_link</comLinkName>
+      <velocityGain>2.7 2.7 2.7</velocityGain>
+      <attitudeGain>2 3 0.15</attitudeGain>
+      <angularRateGain>0.4 0.52 0.18</angularRateGain>
+      <maximumLinearAcceleration>2 2 2</maximumLinearAcceleration>
+      <maximumLinearVelocity>${cfg['speeds']['fly_mps']} ${cfg['speeds']['fly_mps']} ${cfg['speeds']['climb_mps']}</maximumLinearVelocity>
+      <maximumAngularVelocity>1.5 1.5 1.0</maximumAngularVelocity>
+      <linearVelocityNoiseMean>0 0 0</linearVelocityNoiseMean>
+      <linearVelocityNoiseStdDev>0.05 0.05 0.03</linearVelocityNoiseStdDev>
+      <angularVelocityNoiseMean>0 0 0</angularVelocityNoiseMean>
+      <angularVelocityNoiseStdDev>0.004 0.004 0.004</angularVelocityNoiseStdDev>
+      <rotorConfiguration>
+        <xacro:macro name="rotor_cfg" params="i">
+          <rotor>
+            <jointName>rotor_${i}_joint</jointName>
+            <forceConstant>${kf}</forceConstant>
+            <momentConstant>${R['moment_constant']}</momentConstant>
+            <direction>${R['directions'][i]}</direction>
+          </rotor>
+        </xacro:macro>
+        <xacro:rotor_cfg i="0"/><xacro:rotor_cfg i="1"/><xacro:rotor_cfg i="2"/><xacro:rotor_cfg i="3"/>
+      </rotorConfiguration>
+    </plugin>
+  </gazebo>
+
+  <!-- IMU (always on; cheap) -->
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu"><always_on>true</always_on><update_rate>200</update_rate><topic>${ns}/imu</topic></sensor>
+  </gazebo>
+
+  <xacro:if value="$(arg lidar)">
+    <gazebo reference="lidar_link">
+      <sensor name="lidar" type="gpu_lidar">
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <topic>${ns}/scan</topic><update_rate>${S['lidar']['rate_hz']}</update_rate>
+        <lidar>
+          <scan><horizontal><samples>${S['lidar']['samples']}</samples><min_angle>${-pi}</min_angle><max_angle>${pi}</max_angle></horizontal></scan>
+          <range><min>${S['lidar']['range'][0]}</min><max>${S['lidar']['range'][1]}</max></range>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:if>
+
+  <!-- cameras: only when a test needs them (efficiency rule); small images -->
+  <xacro:if value="$(arg cameras)">
+    <gazebo reference="camera_link">
+      <sensor name="front_rgbd" type="rgbd_camera">
+        <gz_frame_id>camera_link</gz_frame_id><topic>${ns}/camera</topic><update_rate>${S['camera']['rate_hz']}</update_rate>
+        <camera><horizontal_fov>${S['camera']['hfov']}</horizontal_fov>
+          <image><width>${S['camera']['width']}</width><height>${S['camera']['height']}</height></image>
+          <clip><near>0.05</near><far>6.0</far></clip></camera>
+      </sensor>
+    </gazebo>
+    <gazebo reference="down_camera_link">
+      <sensor name="down_camera" type="camera">
+        <gz_frame_id>down_camera_link</gz_frame_id><topic>${ns}/down_camera</topic><update_rate>${S['down_camera']['rate_hz']}</update_rate>
+        <camera><horizontal_fov>${S['down_camera']['hfov']}</horizontal_fov>
+          <image><width>${S['down_camera']['width']}</width><height>${S['down_camera']['height']}</height></image></camera>
+      </sensor>
+    </gazebo>
+  </xacro:if>
+
+  <!-- legs + claw: gz_ros2_control with position controllers (stage S4, reuses the Gurdy 3.0 gurdy_control pattern) -->
+  <xacro:if value="$(arg ros2_control)">
+    <gazebo>
+      <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(find gurdy4_walk)/config/controllers.yaml</parameters>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+</robot>

@@ -1,0 +1,309 @@
+"""Mode manager: walking <-> takeoff -> flying -> landing -> standing, plus emergency land and e-stop (design.md 6).
+
+Pure Python; talks to a robot backend (MockRobot today, a ROS backend later: same calls) and a world view (MockWorld
+today, the VLN world + semantic map later). Every refusal returns a Code + a plain-English reason for the agent's reply.
+
+Requests: walk(vx, vy) | stop() | takeoff(altitude) | fly_to(x, y, z) | land(x=None, y=None) | estop() | reset()
+tick(dt): called at a fixed rate; runs the takeoff / landing sequences and the automatic rules:
+  airborne, battery < land_pct -> LANDING at the nearest clear spot; < emergency_land_pct -> EMERGENCY_LAND now;
+  airborne outside the allowed area (geofence / avoided room) -> EMERGENCY_LAND (honest: should never happen);
+  airborne too close to a person -> stop horizontal motion, hold (the planner must route round).
+"""
+from __future__ import annotations
+
+import math
+
+from .state import AIRBORNE, Code, Mode, Result
+
+
+class ModeManager:
+    def __init__(self, robot, world, cfg: dict, flags: dict, robot_cfg: dict):
+        self.robot, self.world, self.cfg, self.flags, self.rcfg = robot, world, cfg, flags, robot_cfg
+        self.mode = Mode.STANDING
+        self.events: list[tuple[float, str, str]] = []     # (t, kind, text)
+        self._stable_since: float | None = None
+        self._target_alt = 0.0
+        self._goal: tuple | None = None                     # fly_to goal (x, y, z)
+        self._land_xy: tuple | None = None
+        self._phase_t0 = 0.0
+        self._t = 0.0
+
+    # ------------------------------------------------------------------ helpers
+    def _ev(self, kind, text):
+        self.events.append((self._t, kind, text))
+
+    def _refuse(self, code: Code, reason: str, **data) -> Result:
+        self._ev("refused", f"{code.value}: {reason}")
+        return Result(False, code, reason, data)
+
+    def _set(self, mode: Mode, why: str = ""):
+        if mode != self.mode:
+            self._ev("mode", f"{self.mode.value} -> {mode.value}" + (f" ({why})" if why else ""))
+            self.mode = mode
+            self._phase_t0 = self._t
+
+    def _moving_fast(self, s) -> str | None:
+        sw = self.cfg["switch"]
+        if self.mode in AIRBORNE:
+            if s.ground_speed > sw["max_air_speed_mps"] or abs(s.vz) > sw["max_air_vz_mps"]:
+                return f"moving at {s.ground_speed:.2f} m/s (vz {s.vz:.2f}); slow down first"
+        elif s.ground_speed > sw["max_ground_speed_mps"]:
+            return f"walking at {s.ground_speed:.2f} m/s; stop first"
+        return None
+
+    def max_altitude(self, x, y) -> float:
+        f = self.cfg["flight"]
+        return min(f["max_altitude_indoor_m"], self.world.ceiling_at(x, y) - f["ceiling_margin_m"])
+
+    def landing_ok(self, x, y) -> tuple[bool, str]:
+        L = self.cfg["landing"]
+        d = self._person_too_close(x, y)
+        if d is not None:
+            return False, f"a person is {d:.1f} m from it (minimum {self.cfg['flight']['person_min_distance_m']} m)"
+        return self.world.ground_clear(x, y, L["clear_radius_m"], L["max_slope_deg"])
+
+    def stable_stance(self, s) -> tuple[bool, str]:
+        st = self.cfg["stance"]
+        if s.feet_contact < st["min_feet_contact"]:
+            return False, f"only {s.feet_contact} feet on the ground"
+        if s.tilt_deg > st["max_tilt_deg"]:
+            return False, f"tilted {s.tilt_deg:.1f} deg"
+        if s.ground_speed > st["max_speed_mps"] or abs(s.vz) > st["max_speed_mps"]:
+            return False, "body not still"
+        if self._stable_since is None or self._t - self._stable_since < st["settle_s"]:
+            return False, "stance not settled yet"
+        return True, ""
+
+    def payload_ok_for_flight(self, s) -> Result:
+        lim = self.rcfg["payload"]["limit_kg"]
+        if s.payload_kg > lim + 1e-9:
+            return Result(False, Code.PAYLOAD_OVER_LIMIT, f"carrying {s.payload_kg * 1000:.0f} g; the flight limit is {lim * 1000:.0f} g")
+        if s.payload_kg > 0:
+            if not self.flags.get("carry_in_flight"):
+                return Result(False, Code.CARRY_IN_FLIGHT_OFF, "flying with an object is switched off")
+            if self.cfg["payload"]["grip_confirm_required"] and not s.grip_confirmed:
+                return Result(False, Code.GRIP_UNCONFIRMED, "the grip on the object is not confirmed")
+        return Result(True)
+
+    def _person_too_close(self, x, y) -> float | None:
+        d = self.world.nearest_person(x, y)
+        return d if d < self.cfg["flight"]["person_min_distance_m"] else None
+
+    # ------------------------------------------------------------------ requests
+    def walk(self, vx, vy) -> Result:
+        s = self.robot.state()
+        if self.mode == Mode.STOPPED:
+            return self._refuse(Code.STOPPED, "e-stop is active; say reset first")
+        if self.mode not in (Mode.STANDING, Mode.WALKING):
+            return self._refuse(Code.WRONG_MODE, f"cannot walk while {self.mode.value}")
+        if s.battery_pct < self.cfg["battery"]["critical_pct"]:
+            return self._refuse(Code.BATTERY_LOW, f"battery {s.battery_pct:.0f} %: critical")
+        if not self.world.allowed(s.x + vx, s.y + vy):
+            return self._refuse(Code.NO_FLY_ZONE, "that direction leaves the allowed area")
+        self.robot.walk(vx, vy)
+        self._set(Mode.WALKING if math.hypot(vx, vy) > 0 else Mode.STANDING, "walk")
+        return Result(True)
+
+    def stop(self) -> Result:
+        """Always accepted. Ground: stop walking. Air: hover in place (not a landing)."""
+        if self.mode in (Mode.STANDING, Mode.WALKING):
+            self.robot.walk(0.0, 0.0)
+            self._set(Mode.STANDING, "stop")
+        elif self.mode in (Mode.FLYING, Mode.TAKEOFF):
+            self._goal = None
+            self.robot.set_velocity(0.0, 0.0, 0.0)
+            if self.mode == Mode.TAKEOFF:
+                self._set(Mode.FLYING, "stop during takeoff: hover")
+        elif self.mode == Mode.LANDING:
+            pass                                              # a landing continues (stopping it would leave it hanging)
+        return Result(True)
+
+    def takeoff(self, altitude: float | None = None) -> Result:
+        s = self.robot.state()
+        f, b = self.cfg["flight"], self.cfg["battery"]
+        alt = altitude if altitude is not None else f["takeoff_altitude_m"]
+        if not self.flags.get("flight_enabled"):
+            return self._refuse(Code.FLIGHT_DISABLED, "flight is switched off")
+        if self.mode == Mode.STOPPED:
+            return self._refuse(Code.STOPPED, "e-stop is active; say reset first")
+        why = self._moving_fast(s)
+        if why:
+            return self._refuse(Code.MOVING_TOO_FAST, why)
+        if self.mode != Mode.STANDING:
+            return self._refuse(Code.WRONG_MODE, f"take off only from standing, not while {self.mode.value}")
+        ok, why = self.stable_stance(s)
+        if not ok:
+            return self._refuse(Code.NOT_STABLE, why)
+        p = self.payload_ok_for_flight(s)
+        if not p:
+            return self._refuse(p.code, p.reason)
+        if s.battery_pct < b["takeoff_min_pct"]:
+            return self._refuse(Code.BATTERY_LOW, f"battery {s.battery_pct:.0f} % (take off needs {b['takeoff_min_pct']} %)")
+        if not self.world.allowed(s.x, s.y):
+            return self._refuse(Code.NO_FLY_ZONE, "not allowed to fly here")
+        d = self._person_too_close(s.x, s.y)
+        if d is not None:
+            return self._refuse(Code.PERSON_NEAR, f"a person is {d:.1f} m away (minimum {f['person_min_distance_m']} m)")
+        cap = self.max_altitude(s.x, s.y)
+        if alt > cap + 1e-9:
+            return self._refuse(Code.ALTITUDE_LIMIT, f"{alt:.2f} m is above the limit here ({cap:.2f} m)")
+        top = self.world.obstacle_top(s.x, s.y, self.cfg["landing"]["clear_radius_m"])
+        if top > 0:
+            return self._refuse(Code.CEILING_LOW, "something is above or right next to the robot")
+        self._target_alt = alt
+        self.robot.set_leg_pose("land")
+        self.robot.arm()
+        self.robot.enable_flight_controller(True)
+        self._set(Mode.TAKEOFF, f"to {alt:.2f} m")
+        return Result(True)
+
+    def fly_to(self, x, y, z) -> Result:
+        s = self.robot.state()
+        if self.mode == Mode.EMERGENCY_LAND:
+            return self._refuse(Code.EMERGENCY, "emergency landing in progress")
+        if self.mode != Mode.FLYING:
+            return self._refuse(Code.WRONG_MODE, f"not flying ({self.mode.value})")
+        if not self.world.allowed(x, y):
+            return self._refuse(Code.NO_FLY_ZONE, "that point is outside the allowed area or in an avoided room")
+        cap = self.max_altitude(x, y)
+        if z > cap + 1e-9:
+            return self._refuse(Code.ALTITUDE_LIMIT, f"{z:.2f} m is above the limit ({cap:.2f} m)")
+        if self._person_too_close(x, y) is not None:
+            return self._refuse(Code.PERSON_NEAR, "the goal is too close to a person")
+        self._goal = (x, y, z)
+        return Result(True)
+
+    def land(self, x=None, y=None) -> Result:
+        s = self.robot.state()
+        if self.mode == Mode.EMERGENCY_LAND:
+            return self._refuse(Code.EMERGENCY, "emergency landing in progress")
+        if self.mode not in (Mode.FLYING, Mode.TAKEOFF):
+            return self._refuse(Code.WRONG_MODE, f"not flying ({self.mode.value})")
+        why = self._moving_fast(s)
+        if why:
+            return self._refuse(Code.MOVING_TOO_FAST, why)
+        x = s.x if x is None else x
+        y = s.y if y is None else y
+        ok, why = self.landing_ok(x, y)
+        if not ok:
+            return self._refuse(Code.LANDING_NOT_CLEAR, f"landing spot not clear: {why}")
+        self._land_xy = (x, y)
+        self._goal = None
+        self._set(Mode.LANDING, f"at ({x:.2f}, {y:.2f})")
+        return Result(True)
+
+    def estop(self) -> Result:
+        """Ground: stop everything, disarm. Air: NEVER cut the motors - emergency land."""
+        if self.mode in AIRBORNE:
+            self._start_emergency("e-stop while airborne")
+        else:
+            self.robot.walk(0.0, 0.0)
+            self.robot.disarm()
+            self._set(Mode.STOPPED, "e-stop")
+        return Result(True)
+
+    def reset(self) -> Result:
+        if self.mode != Mode.STOPPED:
+            return Result(True)
+        self._set(Mode.STANDING, "reset")
+        return Result(True)
+
+    # ------------------------------------------------------------------ automatic behaviour
+    def _start_emergency(self, why: str):
+        s = self.robot.state()
+        L = self.cfg["landing"]
+        spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
+        self._land_xy = spot if spot else (s.x, s.y)
+        self._goal = None
+        if spot is None:
+            self._ev("warning", "no clear spot within reach: landing straight down, slowly")
+        self._set(Mode.EMERGENCY_LAND, why)
+
+    def tick(self, dt: float):
+        self._t += dt
+        s = self.robot.state()
+        st, b, f = self.cfg["stance"], self.cfg["battery"], self.cfg["flight"]
+
+        still = (s.feet_contact >= st["min_feet_contact"] and s.tilt_deg <= st["max_tilt_deg"]
+                 and s.ground_speed <= st["max_speed_mps"] and abs(s.vz) <= st["max_speed_mps"])
+        if still and self.mode in (Mode.STANDING, Mode.STOPPED):
+            if self._stable_since is None:
+                self._stable_since = self._t
+        else:
+            self._stable_since = None
+
+        if self.mode in AIRBORNE:
+            if self.mode != Mode.EMERGENCY_LAND:
+                if s.battery_pct < b["emergency_land_pct"]:
+                    self._start_emergency(f"battery {s.battery_pct:.0f} %")
+                elif not self.world.allowed(s.x, s.y):
+                    self._start_emergency("left the allowed area")
+                elif s.battery_pct < b["land_pct"] and self.mode in (Mode.FLYING, Mode.TAKEOFF):
+                    L = self.cfg["landing"]
+                    spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
+                    if spot:
+                        self._land_xy, self._goal = spot, None
+                        self._set(Mode.LANDING, f"battery {s.battery_pct:.0f} %: landing")
+                    else:
+                        self._start_emergency(f"battery {s.battery_pct:.0f} %, no clear spot near")
+            self._fly_step(s, f)
+        elif self.mode == Mode.WALKING and s.battery_pct < b["critical_pct"]:
+            self.robot.walk(0.0, 0.0)
+            self._set(Mode.STANDING, f"battery {s.battery_pct:.0f} %: critical, stopped")
+
+    def _fly_step(self, s, f):
+        climb = self.rcfg["speeds"]["climb_mps"]
+        if self.mode == Mode.TAKEOFF:
+            err = self._target_alt - s.z
+            self.robot.set_velocity(0.0, 0.0, max(-climb, min(climb, 2.0 * err)))
+            if abs(err) < 0.05 and abs(s.vz) < 0.1:
+                self._set(Mode.FLYING, f"at {s.z:.2f} m")
+            elif self._t - self._phase_t0 > f["takeoff_timeout_s"]:
+                self._start_emergency("takeoff timeout")
+        elif self.mode == Mode.FLYING:
+            if self._goal:
+                gx, gy, gz = self._goal
+                dx, dy, dz = gx - s.x, gy - s.y, gz - s.z
+                d = math.hypot(dx, dy)
+                v = min(self.rcfg["speeds"]["fly_mps"], 1.0 * d)
+                vx, vy = (v * dx / d, v * dy / d) if d > 1e-6 else (0.0, 0.0)
+                nx, ny = s.x + vx * 0.5, s.y + vy * 0.5
+                if self._person_too_close(nx, ny) is not None:
+                    self._ev("hold", "person ahead: holding position")
+                    self._goal = None
+                    self.robot.set_velocity(0.0, 0.0, 0.0)
+                    return
+                self.robot.set_velocity(vx, vy, max(-climb, min(climb, 2.0 * dz)))
+                if d < 0.05 and abs(dz) < 0.05:
+                    self._goal = None
+                    self._ev("arrived", f"({gx:.2f}, {gy:.2f}, {gz:.2f})")
+            else:
+                self.robot.set_velocity(0.0, 0.0, 0.0)
+        elif self.mode in (Mode.LANDING, Mode.EMERGENCY_LAND):
+            lx, ly = self._land_xy
+            dx, dy = lx - s.x, ly - s.y
+            d = math.hypot(dx, dy)
+            v = min(0.4, 1.0 * d)
+            vx, vy = (v * dx / d, v * dy / d) if d > 1e-6 else (0.0, 0.0)
+            if self.mode == Mode.EMERGENCY_LAND:
+                vz = -self.cfg["landing"]["emergency_descent_mps"] if d < 0.1 else 0.0
+            else:
+                vz = (-0.3 if s.z > 0.15 else -0.12) if d < 0.1 else 0.0
+            self.robot.set_velocity(vx, vy, vz)
+            if s.feet_contact >= self.cfg["stance"]["min_feet_contact"] and abs(s.vz) < f["touchdown_vz_mps"] + 0.1 and s.z <= 1e-3:
+                self.robot.enable_flight_controller(False)
+                self.robot.disarm()
+                self.robot.set_leg_pose("stand")
+                self._set(Mode.STANDING, "landed")
+            elif self.mode == Mode.LANDING and self._t - self._phase_t0 > f["landing_timeout_s"]:
+                self._start_emergency("landing timeout")
+
+    # ------------------------------------------------------------------ test / mock helper
+    def run(self, seconds: float, dt: float = 0.05, until=None):
+        """Step the backend (mock only) and tick; stop early when until(manager) is true."""
+        for _ in range(int(round(seconds / dt))):
+            self.robot.step(dt)
+            self.tick(dt)
+            if until and until(self):
+                return True
+        return False

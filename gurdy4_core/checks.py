@@ -1,0 +1,145 @@
+"""Offline description checks (no ROS, no Gazebo): mass, CoM, thrust-to-weight, leg reach, claw reach, downwash,
+LiDAR clearance, footprint. `run_checks()` -> list[Check]; scripts/check_description.py prints them, tests assert them."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from .robot import G, budget, leg_loads, load_robot, total_mass
+from .urdf_model import URDFModel, leg_q
+
+MASS_RANGE = (1.2, 1.5)     # kg, project target (without payload)
+TW_MIN = 2.0                # with the design payload
+HOVER_THROTTLE_MAX = 0.5
+COM_XY_MAX = 0.005          # m
+CLAW_COM_XY_MAX = 0.010     # m: payload hangs under the CoM
+STAND_CLAW_CLEAR_MIN = 0.03 # m: fingertips above the floor while standing (carried object clearance)
+LAND_CLAW_CLEAR_MIN = 0.04  # m: fingertips above the floor in the landing pose
+CROUCH_REACH_MAX = 0.015    # m: fingertips at most this far above the floor when crouched (can grasp a 5 cm box)
+FOOT_LEVEL_TOL = 1e-6       # m: all feet on one plane in the symmetric poses
+DOWNWASH_MARGIN = 0.0       # m: leg points outside every prop disc (xy) in the flight poses
+LIDAR_ABOVE_GUARD_MIN = 0.02
+WALK_STATIC_EFFORT_MAX = 0.6   # worst 3-leg stance hip torque / servo effort
+LANDING_EFFORT_MAX = 0.5
+
+
+@dataclass
+class Check:
+    name: str
+    value: float
+    limit: str
+    ok: bool
+    unit: str = ""
+
+
+def _leg_points(model, q, i, n=6):
+    """Sample points along leg i (hip yaw axis, knee, foot) for the downwash check."""
+    hip = model.point(f"hip_{i}", q)
+    knee = model.point(f"tibia_{i}", q)
+    foot = model.point(f"foot_{i}", q)
+    pts = [hip + (knee - hip) * t for t in np.linspace(0, 1, n)] + [knee + (foot - knee) * t for t in np.linspace(0, 1, n)]
+    return pts
+
+
+def run_checks(cfg=None, model=None) -> list[Check]:
+    cfg = cfg or load_robot()
+    model = model or URDFModel.from_xacro()
+    b = budget(cfg)
+    L, R, C = cfg["legs"], cfg["rotors"], cfg["claw"]
+    out: list[Check] = []
+
+    m_urdf = model.total_mass()
+    out.append(Check("URDF mass == budget", abs(m_urdf - total_mass(cfg)), "< 1e-9", abs(m_urdf - total_mass(cfg)) < 1e-9, "kg"))
+    out.append(Check("total mass (no payload)", m_urdf, f"{MASS_RANGE[0]}-{MASS_RANGE[1]}", MASS_RANGE[0] <= m_urdf <= MASS_RANGE[1], "kg"))
+    out.append(Check("T/W without payload", b.tw_empty, f">= {TW_MIN}", b.tw_empty >= TW_MIN))
+    out.append(Check("T/W with design payload", b.tw_payload, f">= {TW_MIN}", b.tw_payload >= TW_MIN))
+    out.append(Check("hover throttle with payload", b.hover_throttle_payload, f"<= {HOVER_THROTTLE_MAX}",
+                     b.hover_throttle_payload <= HOVER_THROTTLE_MAX))
+
+    poses = {k: leg_q(v, L["count"]) for k, v in L["poses"].items()}
+    com = model.com(poses["stand"])
+    out.append(Check("CoM xy offset (stand)", float(np.hypot(com[0], com[1])), f"<= {COM_XY_MAX}", np.hypot(com[0], com[1]) <= COM_XY_MAX, "m"))
+    tcp = model.point("claw_tcp", poses["stand"])
+    d = float(np.hypot(tcp[0] - com[0], tcp[1] - com[1]))
+    out.append(Check("claw under CoM (xy)", d, f"<= {CLAW_COM_XY_MAX}", d <= CLAW_COM_XY_MAX, "m"))
+
+    def floor_z(q):
+        zs = [model.point(f"foot_{i}", q)[2] - L["foot_radius"] for i in range(L["count"])]
+        return min(zs), max(zs) - min(zs)
+
+    for pose, lim, kind in (("stand", STAND_CLAW_CLEAR_MIN, ">="), ("land", LAND_CLAW_CLEAR_MIN, ">="), ("crouch", CROUCH_REACH_MAX, "<=")):
+        fz, spread = floor_z(poses[pose])
+        out.append(Check(f"feet level ({pose})", spread, f"<= {FOOT_LEVEL_TOL}", spread <= FOOT_LEVEL_TOL, "m"))
+        clear = float(model.point("claw_tcp", poses[pose])[2] - fz)
+        ok = clear >= lim if kind == ">=" else (0.0 <= clear <= lim)
+        label = "claw reach to floor (crouch)" if pose == "crouch" else f"claw tip above floor ({pose})"
+        out.append(Check(label, clear, f"{kind} {lim}" + (" and >= 0" if pose == "crouch" else ""), ok, "m"))
+        out.append(Check(f"body height ({pose})", -fz, "info", True, "m"))
+
+    # legs out of the rotor discs in every pose used in flight (land, tuck) and while standing with full hip yaw
+    rotors = [np.array([R["radius_from_centre"] * math.cos(math.radians(a)), R["radius_from_centre"] * math.sin(math.radians(a))])
+              for a in R["angles_deg"]]
+    worst = math.inf
+    for pose in ("land", "tuck", "stand"):
+        q = poses[pose]
+        for i in range(L["count"]):
+            for p in _leg_points(model, q, i):
+                worst = min(worst, min(float(np.linalg.norm(p[:2] - c)) for c in rotors) - R["prop_radius"])
+    out.append(Check("legs outside prop discs (flight poses)", worst, f"> {DOWNWASH_MARGIN}", worst > DOWNWASH_MARGIN, "m"))
+
+    lid = float(model.point("lidar_link")[2] - R["guard_top_z"])
+    out.append(Check("LiDAR above prop guards", lid, f">= {LIDAR_ABOVE_GUARD_MIN}", lid >= LIDAR_ABOVE_GUARD_MIN, "m"))
+
+    # footprint (any yaw): rotor guards vs feet
+    span_rotor = 2 * (R["radius_from_centre"] + R["guard_radius"])
+    feet = [model.point(f"foot_{i}", poses["land"]) for i in range(L["count"])]
+    span_feet = 2 * max(float(np.hypot(f[0], f[1])) + L["foot_radius"] for f in feet)
+    out.append(Check("footprint diameter (any yaw)", max(span_rotor, span_feet), "info", True, "m"))
+
+    # static stability, 4 feet (diamond): CoM margin to the 4-foot polygon edge
+    fs = [model.point(f"foot_{i}", poses["stand"])[:2] for i in range(L["count"])]
+    def _dist(a, b, p):
+        e, w = b - a, p - a
+        return abs(e[0] * w[1] - e[1] * w[0]) / float(np.linalg.norm(e))
+    margin = min(_dist(fs[k], fs[(k + 1) % 4], com[:2]) for k in range(4))
+    out.append(Check("stance margin, 4 feet", float(margin), "info (3-leg crawl needs a body shift >= 0.02)", True, "m"))
+
+    for ll in leg_loads(cfg):
+        lim = WALK_STATIC_EFFORT_MAX if "crawl" in ll.case or "stand" in ll.case else LANDING_EFFORT_MAX
+        if "motor cut" in ll.case:
+            out.append(Check(f"hip torque / effort: {ll.case}", ll.effort_fraction, "info (accepted risk, design 3.3)", True))
+        else:
+            out.append(Check(f"hip torque / effort: {ll.case}", ll.effort_fraction, f"<= {lim}", ll.effort_fraction <= lim))
+    return out
+
+
+def report(checks: list[Check]) -> str:
+    lines = ["| check | value | limit | ok |", "|---|---|---|---|"]
+    for c in checks:
+        v = f"{c.value:.4f}" if abs(c.value) < 10 else f"{c.value:.1f}"
+        lines.append(f"| {c.name} | {v} {c.unit} | {c.limit} | {'yes' if c.ok else '**NO**'} |")
+    return "\n".join(lines)
+
+
+def budget_report(cfg=None) -> str:
+    cfg = cfg or load_robot()
+    b = budget(cfg)
+    rows = ["| group | mass (g) |", "|---|---|"]
+    rows += [f"| {k} | {1000 * v:.0f} |" for k, v in b.groups.items()]
+    rows.append(f"| **total (no payload)** | **{1000 * b.mass_kg:.0f}** |")
+    rows.append(f"| design payload | {1000 * b.payload_kg:.0f} |")
+    rows += ["", "| quantity | value |", "|---|---|",
+             f"| max thrust (4 x derated) | {b.max_thrust_n:.1f} N ({b.max_thrust_n / G * 1000:.0f} gf) |",
+             f"| hover thrust per motor, payload | {(b.mass_kg + b.payload_kg) * G / 4:.2f} N ({(b.mass_kg + b.payload_kg) * 250:.0f} gf) |",
+             f"| T/W empty / with payload | {b.tw_empty:.2f} / {b.tw_payload:.2f} |",
+             f"| hover throttle (thrust fraction), payload | {b.hover_throttle_payload:.2f} |",
+             f"| payload where T/W = 2.0 (thrust bound only) | {1000 * b.max_payload_tw2_kg:.0f} g |",
+             f"| hover power empty / payload (incl. avionics) | {b.hover_w_empty:.0f} / {b.hover_w_payload:.0f} W |",
+             f"| flight time empty / payload (80 % of battery) | {b.flight_min_empty:.1f} / {b.flight_min_payload:.1f} min |",
+             f"| walking power / time | {b.walk_w:.0f} W / {b.walk_min:.0f} min |",
+             f"| standing still (servos holding) | {b.stand_min:.0f} min |",
+             f"| energy per metre: fly / walk | {b.fly_j_per_m:.0f} / {b.walk_j_per_m:.0f} J/m |",
+             f"| one takeoff + landing (0.8 m) | {b.takeoff_land_s:.1f} s, {b.takeoff_land_j / 1000:.1f} kJ (= {b.takeoff_land_j / b.walk_j_per_m:.0f} m of walking) |"]
+    return "\n".join(rows)

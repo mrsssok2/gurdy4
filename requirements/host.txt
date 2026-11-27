@@ -1,0 +1,5 @@
+# Host venv for offline tests (no ROS needed): scripts/setup_venv.sh
+pytest
+numpy
+pyyaml
+xacro

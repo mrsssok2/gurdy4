@@ -1,0 +1,178 @@
+<?xml version="1.0"?>
+<!-- Gurdy 4.0: X-quadcopter body + 4 legs (hip yaw, hip pitch, knee) + belly claw + sensors.
+     Every number comes from config/robot.yaml (masses: the component budget summed per link).
+     Inertias are simple solids (box / cylinder) of the link's budget mass: first-order, good enough for
+     the flight controller and landing; replace with CAD values when a CAD model exists.
+     Zero joint angles = standing pose. Offline checks: scripts/check_description.py (no ROS, no Gazebo).
+     Args: gazebo (include gurdy4.gazebo.xacro), cameras, lidar, ros2_control — all default false except gazebo. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="gurdy4">
+  <xacro:arg name="robot_yaml" default="$(find gurdy4_description)/config/robot.yaml"/>
+  <xacro:arg name="gazebo" default="false"/>
+  <xacro:arg name="cameras" default="false"/>
+  <xacro:arg name="lidar" default="false"/>
+  <xacro:arg name="ros2_control" default="false"/>
+
+  <xacro:property name="cfg" value="${xacro.load_yaml('$(arg robot_yaml)')}"/>
+  <xacro:property name="comps" value="${cfg['components']}"/>
+  <xacro:property name="B" value="${cfg['body']}"/>
+  <xacro:property name="R" value="${cfg['rotors']}"/>
+  <xacro:property name="L" value="${cfg['legs']}"/>
+  <xacro:property name="C" value="${cfg['claw']}"/>
+  <xacro:property name="S" value="${cfg['sensors']}"/>
+  <xacro:property name="deg" value="${pi / 180.0}"/>
+
+  <xacro:property name="m_base" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'base_link'])}"/>
+  <xacro:property name="m_arm" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'arm'])}"/>
+  <xacro:property name="m_rotor" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'rotor'])}"/>
+  <xacro:property name="m_hip" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'hip'])}"/>
+  <xacro:property name="m_femur" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'femur'])}"/>
+  <xacro:property name="m_tibia" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'tibia'])}"/>
+  <xacro:property name="m_claw" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'claw_base'])}"/>
+  <xacro:property name="m_finger" value="${math.fsum([c['mass'] for c in comps.values() if c['link'] == 'finger'])}"/>
+
+  <xacro:macro name="box_inertial" params="m x y z ox:=0 oy:=0 oz:=0">
+    <inertial>
+      <origin xyz="${ox} ${oy} ${oz}" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="${m * (y*y + z*z) / 12.0}" ixy="0" ixz="0" iyy="${m * (x*x + z*z) / 12.0}" iyz="0" izz="${m * (x*x + y*y) / 12.0}"/>
+    </inertial>
+  </xacro:macro>
+  <xacro:macro name="cyl_inertial" params="m r h ox:=0 oy:=0 oz:=0">
+    <inertial>
+      <origin xyz="${ox} ${oy} ${oz}" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="${m * (3*r*r + h*h) / 12.0}" ixy="0" ixz="0" iyy="${m * (3*r*r + h*h) / 12.0}" iyz="0" izz="${m * r * r / 2.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ================================================================ body -->
+  <link name="base_link">
+    <visual><geometry><box size="${B['size'][0]} ${B['size'][1]} ${B['size'][2]}"/></geometry></visual>
+    <collision><geometry><box size="${B['size'][0]} ${B['size'][1]} ${B['size'][2]}"/></geometry></collision>
+    <xacro:box_inertial m="${m_base}" x="${B['size'][0]}" y="${B['size'][1]}" z="${B['size'][2]}"/>
+  </link>
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed"><parent link="base_link"/><child link="imu_link"/><origin xyz="0 0 0"/></joint>
+
+  <!-- ================================================================ arms + rotors -->
+  <xacro:macro name="rotor" params="i">
+    <xacro:property name="a" value="${R['angles_deg'][i] * deg}"/>
+    <xacro:property name="r" value="${R['radius_from_centre']}"/>
+    <!-- arm frame: at the body centre, x along the arm. COM: tube at r/2, stator + guard at r -->
+    <link name="arm_${i}">
+      <visual><origin xyz="${r/2} 0 ${R['z'] - 0.02}"/><geometry><box size="${r} 0.016 0.012"/></geometry></visual>
+      <visual><origin xyz="${r} 0 ${R['z'] - 0.01}"/><geometry><cylinder radius="${R['guard_radius']}" length="0.03"/></geometry></visual>
+      <xacro:box_inertial m="${m_arm}" x="${r}" y="0.03" z="0.03"
+        ox="${(comps['arms']['mass'] * r / 2 + (comps['motor_stator']['mass'] + comps['prop_guard']['mass']) * r) / m_arm}" oz="${R['z'] - 0.015}"/>
+    </link>
+    <joint name="arm_${i}_joint" type="fixed">
+      <parent link="base_link"/><child link="arm_${i}"/><origin xyz="0 0 0" rpy="0 0 ${a}"/>
+    </joint>
+    <link name="rotor_${i}">
+      <visual><geometry><cylinder radius="${R['prop_radius']}" length="0.004"/></geometry></visual>
+      <collision><geometry><cylinder radius="${R['guard_radius']}" length="0.03"/></geometry></collision>
+      <xacro:cyl_inertial m="${m_rotor}" r="${R['prop_radius']}" h="0.005"/>
+    </link>
+    <joint name="rotor_${i}_joint" type="continuous">
+      <parent link="arm_${i}"/><child link="rotor_${i}"/>
+      <origin xyz="${r} 0 ${R['z']}" rpy="0 0 0"/><axis xyz="0 0 1"/>
+    </joint>
+  </xacro:macro>
+  <xacro:rotor i="0"/><xacro:rotor i="1"/><xacro:rotor i="2"/><xacro:rotor i="3"/>
+
+  <!-- ================================================================ legs (between the arms) -->
+  <xacro:macro name="leg" params="i">
+    <xacro:property name="a" value="${L['angles_deg'][i] * deg}"/>
+    <link name="hip_${i}">
+      <visual><origin xyz="${L['hip_length']/2} 0 0"/><geometry><box size="${L['hip_length'] + 0.02} 0.022 0.03"/></geometry></visual>
+      <xacro:box_inertial m="${m_hip}" x="0.03" y="0.022" z="0.03" ox="${L['hip_length']/2}"/>
+    </link>
+    <joint name="hip_yaw_${i}" type="revolute">
+      <parent link="base_link"/><child link="hip_${i}"/>
+      <origin xyz="${L['hip_radius'] * cos(a)} ${L['hip_radius'] * sin(a)} ${L['hip_z']}" rpy="0 0 ${a}"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${L['limits']['hip_yaw'][0]}" upper="${L['limits']['hip_yaw'][1]}" effort="${L['effort']['hip_yaw']}" velocity="${L['velocity']['hip_yaw']}"/>
+      <dynamics damping="0.02" friction="0.0"/>
+    </joint>
+    <link name="femur_${i}">
+      <visual><origin xyz="${L['femur']/2} 0 0"/><geometry><box size="${L['femur']} 0.02 0.02"/></geometry></visual>
+      <collision><origin xyz="${L['femur']/2} 0 0"/><geometry><box size="${L['femur']} 0.02 0.02"/></geometry></collision>
+      <xacro:box_inertial m="${m_femur}" x="${L['femur']}" y="0.03" z="0.03" ox="${comps['femur_link']['mass'] * L['femur'] / 2 / m_femur}"/>
+    </link>
+    <joint name="hip_pitch_${i}" type="revolute">
+      <parent link="hip_${i}"/><child link="femur_${i}"/>
+      <origin xyz="${L['hip_length']} 0 0" rpy="0 0 0"/><axis xyz="0 1 0"/>
+      <limit lower="${L['limits']['hip_pitch'][0]}" upper="${L['limits']['hip_pitch'][1]}" effort="${L['effort']['hip_pitch']}" velocity="${L['velocity']['hip_pitch']}"/>
+      <dynamics damping="0.05" friction="0.0"/>
+    </joint>
+    <link name="tibia_${i}">
+      <visual><origin xyz="0 0 ${-L['tibia']/2}"/><geometry><cylinder radius="0.006" length="${L['tibia']}"/></geometry></visual>
+      <collision name="foot_${i}"><origin xyz="0 0 ${-L['tibia']}"/><geometry><sphere radius="${L['foot_radius']}"/></geometry></collision>
+      <xacro:cyl_inertial m="${m_tibia}" r="0.012" h="${L['tibia']}" oz="${-comps['tibia_foot']['mass'] * 0.6 * L['tibia'] / m_tibia}"/>
+    </link>
+    <joint name="knee_${i}" type="revolute">
+      <parent link="femur_${i}"/><child link="tibia_${i}"/>
+      <origin xyz="${L['femur']} 0 0" rpy="0 0 0"/><axis xyz="0 1 0"/>
+      <limit lower="${L['limits']['knee'][0]}" upper="${L['limits']['knee'][1]}" effort="${L['effort']['knee']}" velocity="${L['velocity']['knee']}"/>
+      <dynamics damping="0.05" friction="0.0"/>
+    </joint>
+    <link name="foot_${i}"/>
+    <joint name="foot_${i}_joint" type="fixed">
+      <parent link="tibia_${i}"/><child link="foot_${i}"/><origin xyz="0 0 ${-L['tibia']}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:leg i="0"/><xacro:leg i="1"/><xacro:leg i="2"/><xacro:leg i="3"/>
+
+  <!-- ================================================================ claw (parallel jaw, centred under the CoM) -->
+  <link name="claw_base">
+    <visual><origin xyz="0 0 ${-C['housing_height']/2}"/><geometry><box size="0.04 ${C['max_opening'] + 0.02} ${C['housing_height']}"/></geometry></visual>
+    <collision><origin xyz="0 0 ${-C['housing_height']/2}"/><geometry><box size="0.04 ${C['max_opening'] + 0.02} ${C['housing_height']}"/></geometry></collision>
+    <xacro:box_inertial m="${m_claw}" x="0.04" y="${C['max_opening'] + 0.02}" z="${C['housing_height']}" oz="${-C['housing_height']/2}"/>
+  </link>
+  <joint name="claw_joint" type="fixed">
+    <parent link="base_link"/><child link="claw_base"/><origin xyz="0 0 ${C['mount_z']}"/>
+  </joint>
+  <!-- two independent prismatic fingers (same command; no mimic: not relied on in Gazebo). opening = q_left + q_right -->
+  <xacro:macro name="finger" params="side sgn">
+    <link name="finger_${side}">
+      <visual><origin xyz="0 ${sgn * 0.004} ${-C['finger_length']/2}"/><geometry><box size="0.02 0.008 ${C['finger_length']}"/></geometry></visual>
+      <collision><origin xyz="0 ${sgn * 0.004} ${-C['finger_length']/2}"/><geometry><box size="0.02 0.008 ${C['finger_length']}"/></geometry></collision>
+      <xacro:box_inertial m="${m_finger}" x="0.02" y="0.008" z="${C['finger_length']}" oy="${sgn * 0.004}" oz="${-C['finger_length']/2}"/>
+    </link>
+    <joint name="finger_${side}_joint" type="prismatic">
+      <parent link="claw_base"/><child link="finger_${side}"/>
+      <origin xyz="0 0 ${-C['housing_height']}"/><axis xyz="0 ${sgn} 0"/>
+      <limit lower="0.0" upper="${C['finger_travel']}" effort="${C['grip_force_n']}" velocity="0.1"/>
+      <dynamics damping="1.0"/>
+    </joint>
+  </xacro:macro>
+  <xacro:finger side="left" sgn="1"/>
+  <xacro:finger side="right" sgn="-1"/>
+  <link name="claw_tcp"/>
+  <joint name="claw_tcp_joint" type="fixed">
+    <parent link="claw_base"/><child link="claw_tcp"/><origin xyz="0 0 ${-C['housing_height'] - C['finger_length']}"/>
+  </joint>
+
+  <!-- ================================================================ sensors -->
+  <xacro:macro name="sensor_link" params="name xyz m rpy:='0 0 0' size:='0.02 0.02 0.02'">
+    <link name="${name}">
+      <visual><geometry><box size="${size}"/></geometry></visual>
+      <xacro:box_inertial m="${m}" x="0.03" y="0.03" z="0.02"/>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/><child link="${name}"/><origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:sensor_link name="lidar_link" m="${comps['lidar_2d']['mass']}" size="0.04 0.04 0.03"
+    xyz="${S['lidar']['xyz'][0]} ${S['lidar']['xyz'][1]} ${S['lidar']['xyz'][2]}"/>
+  <xacro:sensor_link name="camera_link" m="${comps['front_rgbd']['mass']}" size="0.015 0.06 0.02"
+    xyz="${S['camera']['xyz'][0]} ${S['camera']['xyz'][1]} ${S['camera']['xyz'][2]}"/>
+  <xacro:sensor_link name="down_camera_link" m="${comps['down_camera']['mass']}" rpy="0 ${pi/2} 0" size="0.01 0.01 0.005"
+    xyz="${S['down_camera']['xyz'][0]} ${S['down_camera']['xyz'][1]} ${S['down_camera']['xyz'][2]}"/>
+  <xacro:sensor_link name="flow_link" m="${comps['flow_tof']['mass']}" rpy="0 ${pi/2} 0" size="0.02 0.02 0.005"
+    xyz="${S['flow']['xyz'][0]} ${S['flow']['xyz'][1]} ${S['flow']['xyz'][2]}"/>
+
+  <xacro:if value="$(arg gazebo)">
+    <xacro:include filename="gurdy4.gazebo.xacro"/>
+  </xacro:if>
+</robot>

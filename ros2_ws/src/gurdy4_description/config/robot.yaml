@@ -1,0 +1,104 @@
+# Gurdy 4.0 — SINGLE SOURCE OF TRUTH for geometry, masses, rotor and leg data.
+# Read by: urdf/gurdy4.urdf.xacro (xacro.load_yaml), gurdy4_core.robot (budget + offline checks),
+# docs/design.md section 2 (numbers there are printed by scripts/check_description.py; re-run it after edits).
+# Units: SI (m, kg, N, rad). Component masses are ESTIMATES for parts classes (not measured parts) — see design.md 2.1.
+# Frame: base_link at the body centre, x forward, z up. Zero joint angles = the standing pose.
+
+components:            # kg EACH x count; every item is assigned to exactly one URDF link (link:)
+  frame_plates:      {mass: 0.110, link: base_link,  note: "carbon top + bottom plates, standoffs"}
+  battery:           {mass: 0.240, link: base_link,  note: "4S 2200 mAh LiPo, 32.6 Wh, on top, centred"}
+  fc_imu_baro:       {mass: 0.010, link: base_link,  note: "flight controller (IMU, baro)"}
+  esc_4in1:          {mass: 0.025, link: base_link,  note: "4-in-1 ESC 35 A"}
+  companion_sbc:     {mass: 0.045, link: base_link,  note: "small SBC (ROS 2 bridge, cameras); LLM / VLN stay off-board"}
+  wiring_bec:        {mass: 0.050, link: base_link,  note: "wiring, XT60, 5 V + 7.4 V BECs (servo BEC >= 10 A peak)"}
+  arms:              {mass: 0.0175, link: arm,       count: 4, note: "carbon arm"}
+  motor_stator:      {mass: 0.028, link: arm,        count: 4, note: "2306-class motor, stator + mount part (38 g total)"}
+  prop_guard:        {mass: 0.015, link: arm,        count: 4, note: "ring guard (indoors, near people)"}
+  motor_bell_prop:   {mass: 0.016, link: rotor,      count: 4, note: "spinning part: bell 10 g + 6-inch prop 6 g"}
+  hip_yaw_servo:     {mass: 0.013, link: hip,        count: 4, note: "micro metal-gear servo, ~2 kg.cm"}
+  hip_bracket:       {mass: 0.008, link: hip,        count: 4}
+  hip_pitch_servo:   {mass: 0.025, link: femur,      count: 4, note: "25 g-class digital servo, >= 10 kg.cm at 7.4 V"}
+  femur_link:        {mass: 0.010, link: femur,      count: 4}
+  knee_servo:        {mass: 0.025, link: tibia,      count: 4, note: "same class as hip pitch"}
+  tibia_foot:        {mass: 0.012, link: tibia,      count: 4, note: "tube + rubber foot (+ optional 3 cm spring)"}
+  claw_servo_mount:  {mass: 0.027, link: claw_base,  note: "micro servo + rack-and-pinion parallel jaw housing"}
+  claw_fingers:      {mass: 0.008, link: finger,     count: 2, note: "printed finger with rubber pad"}
+  lidar_2d:          {mass: 0.045, link: lidar_link, note: "360 deg 2D LiDAR (LD06-class), on a mast above the props"}
+  front_rgbd:        {mass: 0.040, link: camera_link, note: "small RGB-D module, YOLO + 3D (Gurdy 3.0 perception)"}
+  down_camera:       {mass: 0.005, link: down_camera_link, note: "downward RGB, landing pad + picking"}
+  flow_tof:          {mass: 0.010, link: flow_link,  note: "optical flow + ToF rangefinder (indoor height / velocity)"}
+
+payload:
+  design_kg: 0.100     # thrust budget is sized with this
+  limit_kg: 0.100      # safety rule: never fly carrying more (walking may carry up to claw_rated_kg)
+  claw_rated_kg: 0.150 # grip-friction rating of the claw (walk-only between limit and rating)
+
+body:                  # central box (plates + electronics + battery)
+  size: [0.12, 0.10, 0.05]
+  bottom_z: -0.025     # belly
+
+rotors:
+  count: 4
+  radius_from_centre: 0.140   # m; wheelbase 0.28 m
+  angles_deg: [45, 135, 225, 315]        # front-left etc. (X configuration)
+  directions: [1, -1, 1, -1]             # +1 = CCW seen from above (PX4 quad-X order is different; mapping in gurdy4_flight)
+  z: 0.040                               # prop plane height above base_link origin
+  prop_radius: 0.076                     # 6-inch
+  guard_radius: 0.085
+  guard_top_z: 0.055
+  max_thrust_n: 8.83                     # per motor, DERATED (900 g; class datasheets 1000-1100 g on 4S) — verify on a thrust stand
+  max_rot_velocity: 1000.0               # rad/s in the Gazebo model (thrust = k_f * w^2; sim value, not the real rpm)
+  moment_constant: 0.016                 # m (yaw torque / thrust)
+  time_constant_up: 0.0125
+  time_constant_down: 0.025
+  rotor_drag_coefficient: 8.06428e-05
+  rolling_moment_coefficient: 1.0e-06
+  figure_of_merit: 0.55                  # hover estimate inputs
+  motor_esc_efficiency: 0.75
+
+legs:
+  count: 4
+  angles_deg: [0, 90, 180, 270]          # front, left, back, right: BETWEEN the arms, out of the downwash (checked)
+  hip_radius: 0.060                      # hip yaw axis from the body centre
+  hip_z: -0.020
+  hip_length: 0.020                      # yaw axis -> pitch axis (radial)
+  femur: 0.080
+  tibia: 0.120
+  foot_radius: 0.012
+  limits:                                # rad; zero = femur horizontal, tibia straight down
+    hip_yaw:   [-0.6, 0.6]
+    hip_pitch: [-1.2, 1.2]               # + = femur tip DOWN
+    knee:      [-1.2, 1.6]               # + = tibia tip swings inward
+  effort:   {hip_yaw: 0.20, hip_pitch: 0.98, knee: 0.98}   # N.m (2 / 10 / 10 kg.cm; see design.md 3.2 for why 10)
+  velocity: {hip_yaw: 6.0, hip_pitch: 6.0, knee: 6.0}      # rad/s no-load
+  poses:                                 # [hip_yaw, hip_pitch, knee] for every leg
+    stand:  [0.0, 0.0, 0.0]
+    crouch: [0.0, -0.45, 0.45]           # femur up, tibia vertical: body lower, claw reaches the floor
+    land:   [0.0, 0.15, -0.15]           # feet slightly further out and lower for landing
+    tuck:   [0.0, -1.1, 1.5]             # optional in flight (default off: legs stay in `land`)
+
+claw:
+  mount_z: -0.025                        # under the belly, at the body centre (payload under the CoM)
+  housing_height: 0.025
+  finger_length: 0.060
+  max_opening: 0.090                     # m between pads (can 66 mm, mini toolbox 50 mm side)
+  grip_force_n: 5.0
+  finger_travel: 0.045                   # per finger (prismatic, mimic)
+
+sensors:
+  lidar:  {xyz: [0.0, 0.0, 0.085], range: [0.05, 12.0], samples: 360, rate_hz: 10}
+  camera: {xyz: [0.065, 0.0, 0.0], width: 320, height: 240, hfov: 1.5, rate_hz: 10}
+  down_camera: {xyz: [0.03, 0.0, -0.026], width: 320, height: 240, hfov: 1.6, rate_hz: 10}
+  flow:   {xyz: [-0.03, 0.0, -0.026], range: [0.02, 4.0]}
+
+power:
+  battery_wh: 32.6
+  usable_fraction: 0.80                  # never below ~20 % (landing reserve)
+  avionics_w: 8.0                        # FC + SBC + lidar + cameras
+  servo_walk_w: 18.0                     # 12 leg servos while walking (average, estimate)
+  servo_stand_w: 6.0
+
+speeds:
+  walk_mps: 0.10                         # crawl gait, estimate (Gurdy 3.0 hexapod ~0.1)
+  fly_mps: 0.8                           # indoor cruise
+  climb_mps: 0.4

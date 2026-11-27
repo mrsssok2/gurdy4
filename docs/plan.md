@@ -1,0 +1,91 @@
+# Gurdy 4.0 — plan
+
+Stages with time estimates, the resource each one needs, held-out tests, risks and prior work. The design is in
+`docs/design.md`. Project rules are in `CLAUDE.md`. Every new feature ships behind a default-off flag in
+`config/flags.yaml`.
+
+Estimates are **working days of focused work**. They are guesses based on how fast Gurdy 3.0's phases went, not
+commitments. "Host" means the venv and mocks only (seconds). "Gazebo" means a CPU physics run in the ROS container.
+"GPU" means YOLO / Ollama / VLM, one heavy GPU job at a time across all projects.
+
+## Stages
+
+| stage | what | needs | estimate | done when |
+|---|---|---|---|---|
+| **S0** (2026-11-27) | design, budget, xacro, offline checks, mode manager + decision on mocks, repo rules | host | 1 day | 55 offline tests pass; description checks 24/24. **Done.** |
+| S1 | parts sanity: choose real motor / prop / servo / battery classes from datasheets, re-run the budget; thrust table -> `max_thrust_n` | host | 0.5 | budget still within 1.2-1.5 kg and T/W >= 2 with datasheet numbers |
+| S2 | ROS container (derived image on top of the reused Gurdy images): colcon build, check_urdf, RViz, spawn on an empty world, **world-reset harness** (reset + `set_pose` teleports, no relaunch) | Gazebo (CPU) | 1.5 | the robot stands in Gazebo; one episode resets in under 2 s |
+| S3 | **hover + velocity flight**: MulticopterMotorModel + VelocityControl, gurdy4_flight goal->twist node, takeoff / hover / land by teleport-reset episodes, gain tuning | Gazebo | 2-3 | hover +-5 cm for 30 s; 10/10 takeoff -> 1 m move -> land on a dev set |
+| S4 | **legs**: gz_ros2_control, poses (stand / crouch / land / tuck), crawl gait (scripted IK), stance stability | Gazebo | 3 | walks 2 m at >= 0.07 m/s, 0 falls in 5 dev runs |
+| S5 | **mode manager in ROS**: the RosBackend uses the same calls as MockRobot; the real stance / touchdown detection (contacts, IMU) | Gazebo | 2 | the mock test list re-run as Gazebo episodes: takeoff only from a stable stance, clear-ground landing, battery-triggered emergency landing (simulated battery), payload refusal, fast-switch refusal |
+| S6 | **claw + carrying**: grasp a lab4_fetch object walking (crouch), grip confirmation, takeoff with 60 g, carry, land, release; straddle-grasp behind its flag | Gazebo (+ GPU for YOLO only if the camera test needs it) | 3 | 5/5 dev grasps; carried flight with a stable hover |
+| S7 | **brain integration**: Gurdy 3.0 agent tools `fly_to`, `land`, `takeoff`, walk / fly reasons in the replies; flight language-safety rules + red-team cases; mock first (incl. Ollama-free fake LLM) | host -> GPU (Ollama) | 3 | offline agent suites unchanged; the flight safety suite (committed before the run) passes |
+| S8 | **walk vs fly in missions**: `decide()` fed from the VLN world (door widths, object heights, mannequins); lab4 A->D style missions | host -> Gazebo | 2 | DEV mock e2e; then a Gazebo dev set of 1 run |
+| S9 | **VLN 3D** (flag `vln_3d`): schema + validator checks (MODE_ADDED / DROPPED, OVER_UNSAID, ALTITUDE, NO_LANDING_SPOT), waypoints with z + mode, executor transitions; aerial landmark search | host -> Gazebo -> GPU | 4 | the DEV set on the mock (oracle + e2e), then the held-out set |
+| S10 | **held-out evaluation**: fetch-by-voice with walk / fly, VLN-3D, flight safety; **3 runs**, results with failures + root causes | Gazebo + GPU (one at a time) | 2 | a results doc with real measured numbers |
+| later | PX4 SITL (flag `px4_sitl`); VLM questions from above; trot gait / RL gait; hardware | Gazebo / GPU | — | — |
+
+Total S1-S10: about 23-25 working days.
+
+**Test discipline.** Dev runs are 1 run on small sets. Held-out sets are committed **before** their first run, are
+never tuned on, and are run 3 times at the end. Every Gazebo test resets the world instead of relaunching, uses
+teleports whenever walking or flying is not what is being tested, and turns on cameras only when it needs them.
+
+## What needs Gazebo / GPU later (nothing today)
+
+* **Gazebo (CPU):** S2-S6 physics (hover, gait, landings, grasp), S5 / S8 / S10 episodes.
+* **GPU:** YOLO for camera tests (S6 / S9), Ollama for the agent (S7-S10), the VLM (later). Never two at once, and
+  never at the same time as another project's GPU job.
+* **Host only:** budget / description checks, mode + decision logic, the VLN validator, the guard rules, replaying
+  logged episodes.
+
+## Risks
+
+| risk | effect | mitigation |
+|---|---|---|
+| the velocity controller does not like moving legs (inertia changes, contacts while armed) | wobble on takeoff / landing | legs fixed in `land` while airborne; enable the controller only after the stance check; PX4 SITL as plan B |
+| landing bounce / tipping on the 4-foot diamond | falls | hold thrust at 80 % to 4-foot contact, soft leg gains, lower touchdown speed; measure in S3 / S5 |
+| the crawl gait is slow or unstable with 1.3 kg on 12 small servos | walking is useless | 10 kg.cm servos; body shift; RL gait later; walking is mostly for short legs and carrying |
+| servo torque at 56 % in the crawl stance with payload | servo overheating (hardware) | in sim: effort limits in the URDF; for hardware: bigger servos or a shorter femur |
+| gripping in Gazebo (light objects, friction, prismatic fingers) | flaky grasps | reuse Gurdy 3.0's grasp lessons (friction, mass, inertia); confirmed-grip rule |
+| downwash on the floor objects / claw | objects blown away | no hovering grasp in v1; land before grasping |
+| flight time of about 5 min | missions run out of air time | walk by default; 30 % reserve rule; fly only short hops |
+| the lab4 cap of 0.6 m (1.0 m walls) | "fly over" is mostly boxes, not walls; aerial search gain is small | honest in the results; a higher-ceiling world variant later |
+| RAM: Gazebo + agent + Ollama on 8 GB WSL | OOM | one heavy job at a time; headless Gazebo; small cameras |
+| the plugin XML in `gurdy4.gazebo.xacro` is unverified | spawn errors in S2 | check against the installed gz-sim on day one of S2 |
+
+## Prior work, and what is different here
+
+* **Caltech M4 (Multi-Modal Mobility Morphobot).** Sihite, Kalantari, Nemovi, Ramezani, Gharib, *Nature
+  Communications* 14, 2023 (doi 10.1038/s41467-023-39018-y). Appendages that are wheels, thrusters and legs: it flies,
+  rolls, crawls, crouches, balances, tumbles, scouts and loco-manipulates.
+* **Caltech LEONARDO (LEO).** Kim, Spieler, Lupu, Ramezani, Chung, "A bipedal walking robot that can fly, slackline,
+  and skateboard", *Science Robotics* 6(59), Oct 2021. A biped whose leg joints and 4 shoulder thrusters are controlled
+  together.
+* **EPFL RAVEN.** Shin, Phan, Daley, Ijspeert, Floreano, "Fast ground-to-air transition with avian-inspired
+  multifunctional legs", *Nature* 636, 2024. A fixed-wing drone with legs that walk, hop and jump to take off.
+* *To confirm before citing (from memory, not re-checked today):*
+  * Stanford SNAG, a perching quadrotor with bird-like graspers (Roderick, Cutkosky, Lentink, *Science Robotics*
+    2021);
+  * AerialVLN, vision-and-language navigation for UAVs (Liu et al., ICCV 2023);
+  * TypeFly, LLM drone control (2023/24).
+
+**What is different in Gurdy 4.0.** The cited robots are mostly about mechanisms and locomotion control. This project
+is about the **autonomy stack on a walk + fly body**:
+
+1. **Voice + LLM control** with grounded, validated plans (Gurdy 3.0's agent, guard and honest replies);
+2. **fetch:** find an object by name, grasp it, carry it walking or flying, deliver it;
+3. **choosing walk vs fly** per route leg, with explainable reasons (time, energy, gaps, people, payload, battery);
+4. **VLN in 3D:** routes with per-step walk / fly, "fly over" and "land next to", altitude limits, aerial landmark
+   search;
+5. **safety testing:** rules enforced in both language and geometry, red-team suites, held-out tests committed before
+   they run, with measured numbers only.
+
+The hardware is a conventional quad with light legs: no transforming wheels and no thruster-assisted balance. That
+is a deliberate simplification, and the contribution is in the software.
+
+## Sources checked today
+
+* M4: [Caltech library record](https://authors.library.caltech.edu/records/pch7d-bq204), [Caltech news](https://cast.caltech.edu/news/new-bioinspired-robot-flies-rolls-walks-and-more)
+* LEONARDO: [Caltech ARCL page](https://aerospacerobotics.caltech.edu/leonardo), [Caltech news](https://mede.caltech.edu/news/leonardo-the-bipedal-robot-can-ride-a-skateboard-and-walk-a-slackline)
+* RAVEN: [EPFL news](https://actu.epfl.ch/news/bird-inspired-drone-can-jump-for-take-off-4), [EPFL Infoscience](https://infoscience.epfl.ch/handle/20.500.14299/242310)

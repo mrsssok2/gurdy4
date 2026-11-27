@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>gurdy4_bringup</name>
+  <version>0.1.0</version>
+  <description>Gurdy 4.0 launch files (Gazebo Harmonic sim, bridges, mode manager) and world/bridge config</description>
+  <maintainer email="noreply@example.com">S. Mahadev</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>gurdy4_description</exec_depend>
+  <exec_depend>gurdy4_flight</exec_depend>
+  <exec_depend>gurdy4_walk</exec_depend>
+  <exec_depend>gurdy4_modes</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

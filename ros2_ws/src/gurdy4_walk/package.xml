@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>gurdy4_walk</name>
+  <version>0.1.0</version>
+  <description>Walking: crawl gait for 4 x 3-DOF legs, leg poses (stand / crouch / land / tuck), claw</description>
+  <maintainer email="noreply@example.com">S. Mahadev</maintainer>
+  <license>MIT</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>
