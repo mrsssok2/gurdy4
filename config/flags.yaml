@@ -14,3 +14,4 @@ mode_switch_mission: false     # RouteMission: per-leg walk/fly decision execute
 claw_controller: false         # belly claw open / close / hold logic (gurdy4_walk/claw.py). Off: claw commands refused
 leg_step_sequence: false       # ground pose changes one leg at a time (lift -> swing -> place), gurdy4_walk/leg_sequence.py.
                                # Off: all legs move together (Gazebo 2026-11-27: knees stall, feet slide under load)
+rl_gait: false                 # walk with the MuJoCo-trained PPO policy (rl/). Off: no learned gait is used anywhere

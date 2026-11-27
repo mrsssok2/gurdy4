@@ -11,3 +11,4 @@ log/
 *.mcap
 .env
 results/
+rl/runs/*/checkpoints/

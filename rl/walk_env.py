@@ -1,0 +1,195 @@
+"""Gurdy 4.0 walking env (MuJoCo + Gymnasium), modelled on the Gurdy 3.0 approach (read-only reference).
+
+* Model: rl/model/gurdy4.xml (rl/gen_mjcf.py from the current URDF): 1476 g, X15-1809 knees, servo force limits
+  hip yaw 0.61 / hip pitch 2.16 / knee 2.16 N.m, rotors and fingers locked.
+* Policy 50 Hz, physics 500 Hz (10 substeps). Action: q_ref = q_stance + scale * clip(a, -1, 1).
+* Observation (50, all available on the robot): gravity in body, gyro, body velocity (optical flow MTF-01 +
+  height; noisy), joint pos - stance, joint vel x 0.1, previous action, command, gait clock (sin, cos).
+* Command (vx, vy, wz), resampled every 4 s, 15 % zero. Episode 12 s; fall = tilt > 50 deg, base < 0.08 m,
+  or any non-foot geom touching the floor.
+* Reward (Gurdy 3.0 structure): tracking exp(...) dominant; small penalties (tilt, bounce, roll/pitch rate, energy,
+  torque over 50 % of the rating, action rate, foot slip); touchdown air-time bonus; stand-still at zero command;
+  fall -10 terminal; the non-fall sum is clipped at >= 0 so falling early never beats surviving.
+"""
+from __future__ import annotations
+
+import os
+
+import gymnasium as gym
+import mujoco
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODEL = os.path.join(HERE, "model", "gurdy4.xml")
+
+CMD_LIM = np.array([0.15, 0.10, 0.5])                 # vx, vy (m/s), wz (rad/s); robot.yaml walk 0.1 m/s
+SCALE = np.array([0.35, 0.5, 0.5] * 4)                # rad per unit action (yaw, pitch, knee) x 4 legs
+W = dict(track=1.5, alive=0.05, fall=-10.0, tilt=-1.0, vz=-1.0, ang_xy=-0.02, energy=-2e-3, torque_over=-0.1,
+         action_rate=-0.01, foot_slip=-1.0, air_time=0.5, stand_still=-0.1)
+PENALTIES = ("tilt", "vz", "ang_xy", "energy", "torque_over", "action_rate", "foot_slip")
+
+
+class WalkEnv(gym.Env):
+    metadata = {"render_modes": ["rgb_array"]}
+
+    def __init__(self, episode_s=12.0, cmd_period_s=4.0, zero_prob=0.15, kappa=0.8, gait_period=0.8,
+                 obs_noise=True, render=False):
+        self.m = mujoco.MjModel.from_xml_path(MODEL)
+        self.d = mujoco.MjData(self.m)
+        m = self.m
+        self.n_sub = 10
+        self.dt = m.opt.timestep * self.n_sub
+        self.max_steps = int(episode_s / self.dt)
+        self.cmd_steps = int(cmd_period_s / self.dt)
+        self.zero_prob, self.kappa, self.gait_period, self.obs_noise = zero_prob, kappa, gait_period, obs_noise
+        self.penalty_scale = 1.0
+        self.jid = [m.actuator_trnid[i, 0] for i in range(m.nu)]
+        self.qadr = np.array([m.jnt_qposadr[j] for j in self.jid])
+        self.vadr = np.array([m.jnt_dofadr[j] for j in self.jid])
+        self.lo, self.hi = m.jnt_range[self.jid, 0], m.jnt_range[self.jid, 1]
+        self.tau_max = m.actuator_forcerange[:, 1].copy()
+        self.q_stance = np.zeros(m.nu)                    # robot.yaml pose "stand"
+        self.floor = m.geom("floor").id
+        self.feet = np.array([m.geom(f"foot_{i}").id for i in range(4)])
+        robot = [g for g in range(m.ngeom) if m.geom_bodyid[g] != 0 and m.geom_contype[g] == 1]
+        self.nonfoot = np.array([g for g in robot if g not in set(self.feet)])
+        self.sites = [m.site(f"foot_{i}_site").id for i in range(4)]
+        self.gyro = m.sensor("gyro").adr[0]
+        self.action_space = gym.spaces.Box(-1.0, 1.0, (m.nu,), np.float32)
+        self.observation_space = gym.spaces.Box(-np.inf, np.inf, (50,), np.float32)
+        self._v6 = np.zeros(6)
+        self.renderer = mujoco.Renderer(m, 360, 480) if render else None
+
+    # ---------------------------------------------------------------- helpers
+    def _rot(self):
+        return self.d.xmat[1].reshape(3, 3)
+
+    def _contacts(self):
+        d = self.d
+        c = np.zeros(4, bool)
+        bad = False
+        for k in range(d.ncon):
+            g1, g2 = d.contact.geom[k]
+            o = g2 if g1 == self.floor else (g1 if g2 == self.floor else -1)
+            if o < 0:
+                continue
+            hit = np.where(self.feet == o)[0]
+            if len(hit):
+                c[hit[0]] = True
+            elif o in self.nonfoot:
+                bad = True
+        return c, bad
+
+    def _foot_vel(self):
+        out = np.empty((4, 2))
+        for i, s in enumerate(self.sites):
+            mujoco.mj_objectVelocity(self.m, self.d, mujoco.mjtObj.mjOBJ_SITE, s, self._v6, 0)
+            out[i] = self._v6[3:5]
+        return out
+
+    def _sample_cmd(self):
+        r = self.np_random
+        if r.random() < self.zero_prob:
+            return np.zeros(3)
+        if r.random() < 0.4:                              # axis-aligned (forward / side / turn) commands
+            c = np.zeros(3)
+            ax = int(r.integers(3))
+            c[ax] = r.choice([-1, 1]) * r.uniform(0.3, 1.0) * CMD_LIM[ax]
+            return c
+        return r.uniform(-1, 1, 3) * CMD_LIM
+
+    def _obs(self):
+        d = self.d
+        R = self._rot()
+        g = R.T @ np.array([0, 0, -1.0])
+        gyro = d.sensordata[self.gyro:self.gyro + 3].copy()
+        v = R.T @ d.qvel[0:3]
+        q = d.qpos[self.qadr] - self.q_stance
+        qd = d.qvel[self.vadr] * 0.1
+        if self.obs_noise:
+            r = self.np_random
+            g = g + r.normal(0, 0.02, 3)
+            gyro += r.normal(0, 0.05, 3)
+            v = v + r.normal(0, 0.02, 3)
+            q = q + r.normal(0, 0.01, len(q))
+            qd = qd + r.normal(0, 0.05, len(qd))
+        ph = 2 * np.pi * (self.steps * self.dt / self.gait_period)
+        return np.concatenate([g, gyro, v, q, qd, self.prev_a, self.cmd / CMD_LIM, [np.sin(ph), np.cos(ph)]]).astype(np.float32)
+
+    # ---------------------------------------------------------------- gym
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        m, d = self.m, self.d
+        mujoco.mj_resetData(m, d)
+        d.qpos[2] = 0.16
+        d.qpos[self.qadr] = self.q_stance + self.np_random.uniform(-0.05, 0.05, m.nu)
+        d.ctrl[:] = self.q_stance
+        mujoco.mj_forward(m, d)
+        self.steps = 0
+        self.prev_a = np.zeros(m.nu)
+        self.track = np.zeros(3)
+        self.air = np.zeros(4)
+        self.prev_c = np.ones(4, bool)
+        fixed = (options or {}).get("command")
+        self.fixed = fixed is not None
+        self.cmd = np.asarray(fixed, float) if self.fixed else self._sample_cmd()
+        self.max_ratio = np.zeros(m.nu)
+        return self._obs(), {"command": self.cmd.copy()}
+
+    def step(self, action):
+        m, d = self.m, self.d
+        a = np.clip(np.asarray(action, float), -1, 1)
+        d.ctrl[:] = np.clip(self.q_stance + SCALE * a, self.lo, self.hi)
+        energy, over = 0.0, 0.0
+        for _ in range(self.n_sub):
+            mujoco.mj_step(m, d)
+            tau = d.actuator_force
+            energy += float(np.sum(np.abs(tau * d.qvel[self.vadr]))) / self.n_sub
+            ratio = np.abs(tau) / self.tau_max
+            self.max_ratio = np.maximum(self.max_ratio, ratio)
+            over += float(np.sum(np.maximum(0.0, ratio - 0.5) ** 2)) / self.n_sub
+        self.steps += 1
+        R = self._rot()
+        v = R.T @ d.qvel[0:3]
+        w = d.qvel[3:6]
+        g = R.T @ np.array([0, 0, -1.0])
+        self.track += (np.array([v[0], v[1], w[2]]) - self.track) * min(1.0, self.dt / 0.2)
+        c, bad = self._contacts()
+        tilt = np.degrees(np.arccos(np.clip(-g[2], -1, 1)))
+        fallen = bool(bad or tilt > 50 or d.qpos[2] < 0.08)
+        moving = bool(np.any(np.abs(self.cmd) > 1e-6))
+        cv = self.cmd
+        s_v = max(self.kappa * np.linalg.norm(cv[:2]), 0.03)
+        s_w = max(self.kappa * abs(cv[2]), 0.1)
+        track = np.exp(-np.sum((self.track[:2] - cv[:2]) ** 2) / s_v ** 2 - (self.track[2] - cv[2]) ** 2 / s_w ** 2)
+        td = c & ~self.prev_c
+        air_bonus = float(np.sum(self.air[td] + self.dt - 0.15))
+        self.air[~c] += self.dt
+        self.air[c] = 0.0
+        self.prev_c = c
+        fv = self._foot_vel()
+        terms = dict(
+            track=track, alive=1.0, fall=float(fallen), tilt=g[0] ** 2 + g[1] ** 2, vz=v[2] ** 2,
+            ang_xy=w[0] ** 2 + w[1] ** 2, energy=energy, torque_over=over,
+            action_rate=float(np.sum((a - self.prev_a) ** 2)),
+            foot_slip=float(np.sum(np.sum(fv ** 2, axis=1)[c])),
+            air_time=air_bonus if moving else 0.0,
+            stand_still=0.0 if moving else float(np.sum(np.abs(d.qpos[self.qadr] - self.q_stance))))
+        wt = {k: W[k] * v_ * (self.penalty_scale if k in PENALTIES else 1.0) for k, v_ in terms.items()}
+        body = sum(v_ for k, v_ in wt.items() if k != "fall")
+        reward = max(0.0, body) + wt["fall"]
+        self.prev_a = a
+        if not self.fixed and self.steps % self.cmd_steps == 0:
+            self.cmd = self._sample_cmd()
+        trunc = self.steps >= self.max_steps
+        info = {"terms": wt, "v_body": v, "wz": w[2], "contacts": c, "max_torque_ratio": self.max_ratio.copy(),
+                "track": track, "fallen": fallen}
+        return self._obs(), float(reward), fallen, trunc, info
+
+    def render(self, cam_dist=0.9):
+        r = self.renderer
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = self.d.qpos[0:3]
+        cam.distance, cam.azimuth, cam.elevation = cam_dist, 135, -25
+        r.update_scene(self.d, cam)
+        return r.render()

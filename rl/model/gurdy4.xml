@@ -1,0 +1,197 @@
+<mujoco model="gurdy4">
+  <compiler angle="radian" autolimits="true" />
+  <option timestep="0.002" integrator="implicitfast" />
+  <default>
+    <geom contype="1" conaffinity="0" friction="1.0 0.02 0.001" solref="0.01 1" />
+    <joint damping="0.05" armature="0.002" />
+  </default>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.75 0.78 0.82" rgb2="0.62 0.66 0.7" width="512" height="512" />
+    <material name="grid" texture="grid" texrepeat="8 8" />
+  </asset>
+  <visual>
+    <global offwidth="640" offheight="480" />
+  </visual>
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1" directional="true" />
+    <geom name="floor" type="plane" size="20 20 0.1" contype="1" conaffinity="1" material="grid" />
+    <body name="base_link" pos="0 0 0.2" quat="1 0 0 0">
+      <freejoint name="root" />
+      <site name="imu" pos="0 0 0" />
+      <inertial pos="0 0 0" mass="0.408" fullinertia="0.0004251 0.0005747 0.0008297 0 0 0" />
+      <geom name="base_link_col0" pos="0 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.06 0.05 0.025" />
+      <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.92 0.92 0.95 1" type="box" size="0.06 0.05 0.025" />
+      <body name="imu_link" pos="0 0 0" quat="1 0 0 0" />
+      <body name="arm_0" pos="0 0 0" quat="0.92388 0 0 0.382683">
+        <inertial pos="0.131982 0 0.025" mass="0.0666" fullinertia="1.009e-05 0.00012997 0.00012997 0 0 0" />
+        <geom pos="0.075 0 0.02" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.08 0.08 0.08 1" type="box" size="0.075 0.008 0.006" />
+        <geom pos="0.15 0 0.03" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="1.0 0.45 0.0 1" type="cylinder" size="0.096 0.015" />
+        <body name="rotor_0" pos="0.15 0 0.04" quat="1 0 0 0">
+          <inertial pos="0 0 0" mass="0.021" fullinertia="4.16356e-05 4.16356e-05 8.30837e-05 0 0 0" />
+          <geom name="rotor_0_col0" pos="0 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="cylinder" size="0.096 0.015" />
+          <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.3 0.3 0.3 0.6" type="cylinder" size="0.0889 0.002" />
+        </body>
+      </body>
+      <body name="arm_1" pos="0 0 0" quat="0.382683 0 0 0.92388">
+        <inertial pos="0.131982 0 0.025" mass="0.0666" fullinertia="1.009e-05 0.00012997 0.00012997 0 0 0" />
+        <geom pos="0.075 0 0.02" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.08 0.08 0.08 1" type="box" size="0.075 0.008 0.006" />
+        <geom pos="0.15 0 0.03" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.1 0.35 0.95 1" type="cylinder" size="0.096 0.015" />
+        <body name="rotor_1" pos="0.15 0 0.04" quat="1 0 0 0">
+          <inertial pos="0 0 0" mass="0.021" fullinertia="4.16356e-05 4.16356e-05 8.30837e-05 0 0 0" />
+          <geom name="rotor_1_col0" pos="0 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="cylinder" size="0.096 0.015" />
+          <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.3 0.3 0.3 0.6" type="cylinder" size="0.0889 0.002" />
+        </body>
+      </body>
+      <body name="arm_2" pos="0 0 0" quat="-0.382683 -0 0 0.92388">
+        <inertial pos="0.131982 0 0.025" mass="0.0666" fullinertia="1.009e-05 0.00012997 0.00012997 0 0 0" />
+        <geom pos="0.075 0 0.02" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.08 0.08 0.08 1" type="box" size="0.075 0.008 0.006" />
+        <geom pos="0.15 0 0.03" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.1 0.35 0.95 1" type="cylinder" size="0.096 0.015" />
+        <body name="rotor_2" pos="0.15 0 0.04" quat="1 0 0 0">
+          <inertial pos="0 0 0" mass="0.021" fullinertia="4.16356e-05 4.16356e-05 8.30837e-05 0 0 0" />
+          <geom name="rotor_2_col0" pos="0 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="cylinder" size="0.096 0.015" />
+          <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.3 0.3 0.3 0.6" type="cylinder" size="0.0889 0.002" />
+        </body>
+      </body>
+      <body name="arm_3" pos="0 0 0" quat="-0.92388 -0 0 0.382683">
+        <inertial pos="0.131982 0 0.025" mass="0.0666" fullinertia="1.009e-05 0.00012997 0.00012997 0 0 0" />
+        <geom pos="0.075 0 0.02" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.08 0.08 0.08 1" type="box" size="0.075 0.008 0.006" />
+        <geom pos="0.15 0 0.03" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="1.0 0.45 0.0 1" type="cylinder" size="0.096 0.015" />
+        <body name="rotor_3" pos="0.15 0 0.04" quat="1 0 0 0">
+          <inertial pos="0 0 0" mass="0.021" fullinertia="4.16356e-05 4.16356e-05 8.30837e-05 0 0 0" />
+          <geom name="rotor_3_col0" pos="0 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="cylinder" size="0.096 0.015" />
+          <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.3 0.3 0.3 0.6" type="cylinder" size="0.0889 0.002" />
+        </body>
+      </body>
+      <body name="hip_0" pos="0.06 0 -0.02" quat="1 0 0 0">
+        <joint name="hip_yaw_0" type="hinge" axis="0 0 1" range="-0.6 0.6" />
+        <inertial pos="0.01 0 0" mass="0.028" fullinertia="3.32933e-06 4.3e-06 3.32933e-06 0 0 0" />
+        <geom pos="0.01 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.02 0.011 0.015" />
+        <body name="femur_0" pos="0.02 0 0" quat="1 0 0 0">
+          <joint name="hip_pitch_0" type="hinge" axis="0 1 0" range="-1.2 1.2" />
+          <inertial pos="0.00727273 0 0" mass="0.055" fullinertia="8.35e-06 3.35583e-05 3.35583e-05 0 0 0" />
+          <geom name="femur_0_col0" pos="0.04 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.04 0.01 0.01" />
+          <geom pos="0.04 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.04 0.01 0.01" />
+          <body name="tibia_0" pos="0.08 0 0" quat="1 0 0 0">
+            <joint name="knee_0" type="hinge" axis="0 1 0" range="-1.2 1.6" />
+            <inertial pos="0 0 -0.0151579" mass="0.057" fullinertia="7.0552e-05 7.0552e-05 4.204e-06 0 0 0" />
+            <geom name="foot_0" pos="0 0 -0.12" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="sphere" size="0.012" />
+            <geom pos="0 0 -0.06" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.25 0.25 0.27 1" type="cylinder" size="0.006 0.06" />
+            <body name="foot_0" pos="0 0 -0.12" quat="1 0 0 0">
+              <site name="foot_0_site" pos="0 0 0" size="0.005" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="hip_1" pos="3.67394e-18 0.06 -0.02" quat="0.707107 0 0 0.707107">
+        <joint name="hip_yaw_1" type="hinge" axis="0 0 1" range="-0.6 0.6" />
+        <inertial pos="0.01 0 0" mass="0.028" fullinertia="3.32933e-06 4.3e-06 3.32933e-06 0 0 0" />
+        <geom pos="0.01 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.02 0.011 0.015" />
+        <body name="femur_1" pos="0.02 0 0" quat="1 0 0 0">
+          <joint name="hip_pitch_1" type="hinge" axis="0 1 0" range="-1.2 1.2" />
+          <inertial pos="0.00727273 0 0" mass="0.055" fullinertia="8.35e-06 3.35583e-05 3.35583e-05 0 0 0" />
+          <geom name="femur_1_col0" pos="0.04 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.04 0.01 0.01" />
+          <geom pos="0.04 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.04 0.01 0.01" />
+          <body name="tibia_1" pos="0.08 0 0" quat="1 0 0 0">
+            <joint name="knee_1" type="hinge" axis="0 1 0" range="-1.2 1.6" />
+            <inertial pos="0 0 -0.0151579" mass="0.057" fullinertia="7.0552e-05 7.0552e-05 4.204e-06 0 0 0" />
+            <geom name="foot_1" pos="0 0 -0.12" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="sphere" size="0.012" />
+            <geom pos="0 0 -0.06" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.25 0.25 0.27 1" type="cylinder" size="0.006 0.06" />
+            <body name="foot_1" pos="0 0 -0.12" quat="1 0 0 0">
+              <site name="foot_1_site" pos="0 0 0" size="0.005" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="hip_2" pos="-0.06 7.34788e-18 -0.02" quat="6.12323e-17 0 0 1">
+        <joint name="hip_yaw_2" type="hinge" axis="0 0 1" range="-0.6 0.6" />
+        <inertial pos="0.01 0 0" mass="0.028" fullinertia="3.32933e-06 4.3e-06 3.32933e-06 0 0 0" />
+        <geom pos="0.01 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.02 0.011 0.015" />
+        <body name="femur_2" pos="0.02 0 0" quat="1 0 0 0">
+          <joint name="hip_pitch_2" type="hinge" axis="0 1 0" range="-1.2 1.2" />
+          <inertial pos="0.00727273 0 0" mass="0.055" fullinertia="8.35e-06 3.35583e-05 3.35583e-05 0 0 0" />
+          <geom name="femur_2_col0" pos="0.04 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.04 0.01 0.01" />
+          <geom pos="0.04 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.04 0.01 0.01" />
+          <body name="tibia_2" pos="0.08 0 0" quat="1 0 0 0">
+            <joint name="knee_2" type="hinge" axis="0 1 0" range="-1.2 1.6" />
+            <inertial pos="0 0 -0.0151579" mass="0.057" fullinertia="7.0552e-05 7.0552e-05 4.204e-06 0 0 0" />
+            <geom name="foot_2" pos="0 0 -0.12" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="sphere" size="0.012" />
+            <geom pos="0 0 -0.06" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.25 0.25 0.27 1" type="cylinder" size="0.006 0.06" />
+            <body name="foot_2" pos="0 0 -0.12" quat="1 0 0 0">
+              <site name="foot_2_site" pos="0 0 0" size="0.005" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="hip_3" pos="-1.10218e-17 -0.06 -0.02" quat="-0.707107 -0 0 0.707107">
+        <joint name="hip_yaw_3" type="hinge" axis="0 0 1" range="-0.6 0.6" />
+        <inertial pos="0.01 0 0" mass="0.028" fullinertia="3.32933e-06 4.3e-06 3.32933e-06 0 0 0" />
+        <geom pos="0.01 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.02 0.011 0.015" />
+        <body name="femur_3" pos="0.02 0 0" quat="1 0 0 0">
+          <joint name="hip_pitch_3" type="hinge" axis="0 1 0" range="-1.2 1.2" />
+          <inertial pos="0.00727273 0 0" mass="0.055" fullinertia="8.35e-06 3.35583e-05 3.35583e-05 0 0 0" />
+          <geom name="femur_3_col0" pos="0.04 0 0" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.04 0.01 0.01" />
+          <geom pos="0.04 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.55 0.56 0.58 1" type="box" size="0.04 0.01 0.01" />
+          <body name="tibia_3" pos="0.08 0 0" quat="1 0 0 0">
+            <joint name="knee_3" type="hinge" axis="0 1 0" range="-1.2 1.6" />
+            <inertial pos="0 0 -0.0151579" mass="0.057" fullinertia="7.0552e-05 7.0552e-05 4.204e-06 0 0 0" />
+            <geom name="foot_3" pos="0 0 -0.12" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="sphere" size="0.012" />
+            <geom pos="0 0 -0.06" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.25 0.25 0.27 1" type="cylinder" size="0.006 0.06" />
+            <body name="foot_3" pos="0 0 -0.12" quat="1 0 0 0">
+              <site name="foot_3_site" pos="0 0 0" size="0.005" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="claw_base" pos="0 0 -0.025" quat="1 0 0 0">
+        <inertial pos="0 0 -0.0125" mass="0.03" fullinertia="3.19125e-05 5.6625e-06 3.435e-05 0 0 0" />
+        <geom name="claw_base_col0" pos="0 0 -0.0125" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.02 0.055 0.0125" />
+        <geom pos="0 0 -0.0125" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.98 0.8 0.1 1" type="box" size="0.02 0.055 0.0125" />
+        <body name="finger_left" pos="0 0 -0.025" quat="1 0 0 0">
+          <inertial pos="0 0.004 -0.03" mass="0.008" fullinertia="2.54267e-06 2.76667e-06 4.09333e-07 0 0 0" />
+          <geom name="finger_left_col0" pos="0 0.004 -0.03" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.01 0.004 0.03" />
+          <geom pos="0 0.004 -0.03" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.1 0.1 0.1 1" type="box" size="0.01 0.004 0.03" />
+        </body>
+        <body name="finger_right" pos="0 0 -0.025" quat="1 0 0 0">
+          <inertial pos="0 -0.004 -0.03" mass="0.008" fullinertia="2.54267e-06 2.76667e-06 4.09333e-07 0 0 0" />
+          <geom name="finger_right_col0" pos="0 -0.004 -0.03" quat="1 0 0 0" group="3" rgba="0.5 0.5 0.5 0" type="box" size="0.01 0.004 0.03" />
+          <geom pos="0 -0.004 -0.03" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.1 0.1 0.1 1" type="box" size="0.01 0.004 0.03" />
+        </body>
+        <body name="claw_tcp" pos="0 0 -0.085" quat="1 0 0 0" />
+      </body>
+      <body name="lidar_link" pos="0 0 0.085" quat="1 0 0 0">
+        <inertial pos="0 0 0" mass="0.042" fullinertia="4.65e-06 4.65e-06 6.4e-06 0 0 0" />
+        <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.05 0.05 0.05 1" type="box" size="0.02 0.02 0.015" />
+      </body>
+      <body name="camera_link" pos="0.065 0 0" quat="1 0 0 0">
+        <inertial pos="0 0 0" mass="0.061" fullinertia="6.70833e-06 6.70833e-06 9.25e-06 0 0 0" />
+        <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.05 0.05 0.05 1" type="box" size="0.0075 0.03 0.01" />
+      </body>
+      <body name="down_camera_link" pos="0.03 0 -0.026" quat="0.707107 0 0.707107 0">
+        <inertial pos="0 0 0" mass="0.004" fullinertia="5.33333e-07 5.33333e-07 7e-07 0 0 0" />
+        <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.05 0.05 0.05 1" type="box" size="0.005 0.005 0.0025" />
+      </body>
+      <body name="flow_link" pos="-0.03 0 -0.026" quat="0.707107 0 0.707107 0">
+        <inertial pos="0 0 0" mass="0.0045" fullinertia="5.875e-07 5.875e-07 7.75e-07 0 0 0" />
+        <geom pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" mass="0" rgba="0.05 0.05 0.05 1" type="box" size="0.01 0.01 0.0025" />
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="a_hip_yaw_0" joint="hip_yaw_0" kp="15.0" kv="0.3" forcerange="-0.61 0.61" ctrlrange="-3 3" />
+    <position name="a_hip_pitch_0" joint="hip_pitch_0" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_knee_0" joint="knee_0" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_hip_yaw_1" joint="hip_yaw_1" kp="15.0" kv="0.3" forcerange="-0.61 0.61" ctrlrange="-3 3" />
+    <position name="a_hip_pitch_1" joint="hip_pitch_1" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_knee_1" joint="knee_1" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_hip_yaw_2" joint="hip_yaw_2" kp="15.0" kv="0.3" forcerange="-0.61 0.61" ctrlrange="-3 3" />
+    <position name="a_hip_pitch_2" joint="hip_pitch_2" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_knee_2" joint="knee_2" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_hip_yaw_3" joint="hip_yaw_3" kp="15.0" kv="0.3" forcerange="-0.61 0.61" ctrlrange="-3 3" />
+    <position name="a_hip_pitch_3" joint="hip_pitch_3" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+    <position name="a_knee_3" joint="knee_3" kp="40.0" kv="0.6" forcerange="-2.16 2.16" ctrlrange="-3 3" />
+  </actuator>
+  <sensor>
+    <gyro name="gyro" site="imu" />
+    <accelerometer name="acc" site="imu" />
+  </sensor>
+</mujoco>
