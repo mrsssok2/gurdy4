@@ -87,7 +87,10 @@ def decide(leg: LegInfo, state, cfg: dict, flags: dict, robot_cfg: dict) -> Deci
         d.walk_wh = walk_power_w(robot_cfg) * d.walk_s / 3600.0
         d.battery_after_walk_pct = state.battery_pct - pct_of_battery(robot_cfg, d.walk_wh * 3600.0)
         if leg.home_walk_m is None:
-            pass                               # walking there and not walking back: only a later flight could; not checked here
+            # home is not walkable from the goal: the walk back is not counted, but the reserve still holds (bug found
+            # by test_reserve_rules: this branch used to skip the check and accepted a walk ending at -29 %)
+            if d.battery_after_walk_pct < reserve:
+                wb.append(f"walking there would leave {d.battery_after_walk_pct:.0f} %, under the {reserve} % reserve")
         elif d.battery_after_walk_pct - home_pct < reserve:
             wb.append(f"walking there would leave {d.battery_after_walk_pct:.0f} %, not enough to walk home "
                       f"({home_pct:.0f} %) and keep the {reserve} % reserve")

@@ -238,7 +238,7 @@ landing spot is clear, and whether the instruction said "walk" or "fly". `decide
    * the flag is off;
    * the needed altitude (max of 0.6 m and the obstacle top + 0.3 m) is over the cap (min of 1.5 m and the ceiling
      minus 0.4 m: **0.6 m in lab4**);
-   * a gap is under 0.95 m (lab4 doors are 1.0 m);
+   * a gap is under 0.992 m (the 0.492 m guard footprint + 2 x 0.25 m; lab4 doors are 1.0 m);
    * a person is within 1.5 m of the path;
    * the landing spot is not clear;
    * the payload is over 100 g (or any payload with `carry_in_flight` off);
@@ -264,7 +264,7 @@ landing spot is clear, and whether the instruction said "walk" or "fly". `decide
      so the robot is **never stranded** where only flying gets it out.
 
 Every decision returns its reasons, which the agent reads out ("walking: flying would pass 0.8 m from a person").
-Tests: `test_decision.py` (26 tests).
+Tests: `test_decision.py` (25 tests) and `test_reserve_rules.py` (a 21 600-case sweep: the reserve rules hold for every decision; low battery never flies; this section matches modes.yaml).
 
 ## 9. Safety rules (flight)
 

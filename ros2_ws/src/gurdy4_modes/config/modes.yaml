@@ -34,7 +34,7 @@ landing:
   emergency_descent_mps: 0.3
 walk:
   max_step_m: 0.05                # highest step / obstacle the crawl gait climbs
-  min_width_m: 0.55               # 0.40 m footprint (rotor guards) + margin
+  min_width_m: 0.55               # was "0.40 m footprint + margin" (S0); guards are now 0.492 m: only 29 mm a side (review in S4)
   person_min_distance_m: 1.0      # walking keeps this far from a person (Gurdy 3.0 rule)
 decision:
   fly_penalty_s: 20.0             # extra cost of flying (noise, risk) so short or equal legs are walked

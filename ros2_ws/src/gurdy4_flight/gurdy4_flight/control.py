@@ -57,7 +57,21 @@ class Mixer:
     def __init__(self, rotor_pos, rotor_dir, km):
         self.A = np.vstack([np.ones(4), rotor_pos[:, 1], -rotor_pos[:, 0], -rotor_dir * km])
         self.Ainv = np.linalg.inv(self.A)
+        # collective-only direction: +1 N of thrust with ZERO torque. Not (1,1,1,1)/4 when the CoM is off the rotor
+        # centre; shifting all motors equally then adds a roll / pitch torque (bug found by test_mixer_pid saturation)
+        self.e_T = self.Ainv @ np.array([1.0, 0.0, 0.0, 0.0])
         self.saturated = 0
+
+    def _shift_range(self, f, f_max):
+        """[lo, hi] of s such that 0 <= f + s e_T <= f_max (empty if lo > hi). e_T > 0 for any sane layout."""
+        e = self.e_T
+        return float(np.max(-f / e)), float(np.min((f_max - f) / e))
+
+    def _fit(self, f, f_max):
+        lo, hi = self._shift_range(f, f_max)
+        if lo > hi + 1e-12:
+            return None
+        return f + min(max(0.0, lo), hi) * self.e_T            # the smallest collective change that fits
 
     def mix(self, T, tau, f_max):
         u = np.array([T, *tau])
@@ -65,27 +79,26 @@ class Mixer:
         if f.min() >= 0 and f.max() <= f_max:
             return f
         self.saturated += 1
-        # 1. drop yaw torque
-        u2 = u.copy()
-        u2[3] = 0.0
-        f = self.Ainv @ u2
-        # 2. shift the collective so the roll / pitch differences fit, then re-add as much yaw as fits
-        spread = f.max() - f.min()
-        if spread <= f_max:
-            if f.min() < 0:
-                f = f - f.min()
-            elif f.max() > f_max:
-                f = f - (f.max() - f_max)
+        # 1. drop yaw torque; 2. shift the collective (zero-torque direction) so roll / pitch fit, then re-add as much
+        # yaw as fits
+        f_rp = self.Ainv @ np.array([T, tau[0], tau[1], 0.0])
+        g = self._fit(f_rp, f_max)
+        if g is not None:
             fy = self.Ainv @ np.array([0.0, 0.0, 0.0, u[3]])
-            for s in (1.0, 0.5, 0.25, 0.0):
-                g = f + s * fy
-                if g.min() >= -1e-9 and g.max() <= f_max + 1e-9:
-                    return np.clip(g, 0, f_max)
-            return np.clip(f, 0, f_max)
-        # 3. scale roll / pitch to fit, keep the mean
-        mean = f.mean()
-        f = mean + (f - mean) * (f_max / spread)
-        return np.clip(f, 0, f_max)
+            for s in (1.0, 0.5, 0.25):
+                h = self._fit(f_rp + s * fy, f_max)
+                if h is not None:
+                    return np.clip(h, 0, f_max)
+            return np.clip(g, 0, f_max)
+        # 3. roll / pitch do not fit at any collective: scale them down (largest scale that fits, bisection)
+        f_c = self.Ainv @ np.array([T, 0.0, 0.0, 0.0])
+        f_t = f_rp - f_c
+        lo_k, hi_k = 0.0, 1.0
+        for _ in range(30):
+            k = 0.5 * (lo_k + hi_k)
+            lo_k, hi_k = (k, hi_k) if self._fit(f_c + k * f_t, f_max) is not None else (lo_k, k)
+        g = self._fit(f_c + lo_k * f_t, f_max)
+        return np.clip(g if g is not None else f_c, 0, f_max)
 
 
 class VelocityController:
