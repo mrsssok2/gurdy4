@@ -44,3 +44,17 @@ decision:
                                   # ~133 s). 0 = the old time-only rule. cost = time (+ fly_penalty_s) + price x Wh
 payload:
   grip_confirm_required: true     # no takeoff holding an object without a confirmed grip
+straddle:                         # land OVER an object to grasp it (flag straddle_grasp; design.md 4, strategy 2)
+  max_object_radius_m: 0.06       # object footprint radius: stays clear of the feet (0.159 m from the centre) with margin
+  max_object_height_m: 0.044      # claw fingertips are 0.054 m above the floor in the land pose (checks.py): 1 cm margin
+  center_tol_m: 0.03              # the landing point must be within this of the object centre
+claw:                             # belly claw logic (gurdy4_walk/claw.py, flag claw_controller)
+  force_limit_n: 5.0              # grip force limit; clamped to robot.yaml claw.grip_force_n (the servo rating)
+  min_hold_force_n: 2.0           # "secured" needs at least this squeeze (5 N x pad mu 1.0 x 2 = 10 N >> 100 g weight)
+  closed_empty_m: 0.004           # opening at or below this = closed on nothing
+  stall_mps: 0.002                # fingers stopped moving
+  secure_hold_s: 0.3              # stalled + force + object seen for this long -> secured
+  slip_m: 0.004                   # opening shrinks by more than this while holding -> slipping (lost)
+  close_speed_mps: 0.03
+  open_speed_mps: 0.05
+  require_camera: true            # the down camera must see the object between the fingers

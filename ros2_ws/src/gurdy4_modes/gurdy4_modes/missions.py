@@ -1,0 +1,321 @@
+"""Missions on top of the mode manager (pure Python, tick-driven: the same code runs on the mock, the numpy flight
+model and, later, the ROS backend).
+
+* RouteMission (flag `mode_switch_mission`): a route of legs; at the START of each leg the energy-aware decision
+  (decision.decide, with the battery at that moment) picks walk or fly. A flown leg = stop -> stable stance -> takeoff
+  (legs to the landing pose first, manager) -> fly_to -> land at the goal -> stand; then the next leg may walk again.
+* ClawMission (flags `claw_controller`, `carry_in_flight`, `straddle_grasp`): fly to the object -> straddle-land over
+  it -> crouch -> close -> "object secured" -> legs to the landing pose -> take off -> fly back -> land -> release.
+
+Every step goes through ModeManager requests, so all its guards apply; a refusal or an emergency ends the mission
+with the reason. Abort = manager.abort() (emergency descent in the air, never a motor cut).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from .decision import LegInfo, decide
+from .state import Mode, Result
+
+
+class StepFailed(Exception):
+    pass
+
+
+@dataclass
+class Ctx:
+    mm: object                      # ModeManager
+    claw: object | None = None      # gurdy4_walk.claw.Claw (ClawMission)
+    t: float = 0.0
+
+
+# ------------------------------------------------------------------ steps
+class Step:
+    timeout_s = 30.0
+    name = "step"
+
+    def start(self, c: Ctx) -> Result:
+        return Result(True)
+
+    def done(self, c: Ctx) -> bool:
+        return True
+
+    def __repr__(self):
+        return self.name
+
+
+def _air_fail(c: Ctx):
+    if c.mm.mode == Mode.EMERGENCY_LAND:
+        raise StepFailed("emergency landing: " + next((e[2] for e in reversed(c.mm.events) if e[1] == "mode"), ""))
+
+
+@dataclass
+class WalkTo(Step):
+    x: float
+    y: float
+    tol: float = 0.05
+    timeout_s: float = 600.0
+
+    @property
+    def name(self):
+        return f"walk to ({self.x:.2f}, {self.y:.2f})"
+
+    def start(self, c):
+        return Result(True)
+
+    def done(self, c):
+        s = c.mm.robot.state()
+        dx, dy = self.x - s.x, self.y - s.y
+        d = math.hypot(dx, dy)
+        if d < self.tol:
+            c.mm.stop()
+            return True
+        v = min(c.mm.rcfg["speeds"]["walk_mps"], 1.0 * d)
+        r = c.mm.walk(v * dx / d, v * dy / d)
+        if not r:
+            raise StepFailed(f"walk refused: {r.reason}")
+        return False
+
+
+@dataclass
+class WaitStable(Step):
+    """Standing still with a settled stance (the manager's takeoff precondition)."""
+    timeout_s: float = 5.0
+    name: str = "wait for a stable stance"
+
+    def start(self, c):
+        c.mm.stop()
+        return Result(True)
+
+    def done(self, c):
+        return c.mm.mode == Mode.STANDING and c.mm.stable_stance(c.mm.robot.state())[0]
+
+
+@dataclass
+class Takeoff(Step):
+    alt: float
+    timeout_s: float = 25.0
+
+    @property
+    def name(self):
+        return f"take off to {self.alt:.2f} m"
+
+    def start(self, c):
+        return c.mm.takeoff(self.alt)
+
+    def done(self, c):
+        _air_fail(c)
+        if c.mm.mode == Mode.STANDING:
+            raise StepFailed("takeoff cancelled: " + c.mm.events[-1][2])
+        return c.mm.mode == Mode.FLYING
+
+
+@dataclass
+class FlyTo(Step):
+    x: float
+    y: float
+    z: float
+    tol: float = 0.08
+    timeout_s: float = 60.0
+
+    @property
+    def name(self):
+        return f"fly to ({self.x:.2f}, {self.y:.2f}, {self.z:.2f})"
+
+    def start(self, c):
+        return c.mm.fly_to(self.x, self.y, self.z)
+
+    def done(self, c):
+        _air_fail(c)
+        if c.mm.mode != Mode.FLYING:
+            raise StepFailed(f"not flying any more ({c.mm.mode.value})")
+        s = c.mm.robot.state()
+        if c.mm._goal is None and math.hypot(self.x - s.x, self.y - s.y) > self.tol:
+            raise StepFailed("goal dropped (person ahead?)")
+        return (math.hypot(self.x - s.x, self.y - s.y) < self.tol and abs(self.z - s.z) < self.tol
+                and s.ground_speed < 0.1 and abs(s.vz) < 0.1)
+
+
+@dataclass
+class Land(Step):
+    x: float | None = None
+    y: float | None = None
+    straddle: str | None = None     # land over this object (flag straddle_grasp)
+    timeout_s: float = 40.0
+
+    @property
+    def name(self):
+        return "land" + (f" over {self.straddle}" if self.straddle else "")
+
+    def start(self, c):
+        return c.mm.land(self.x, self.y, straddle=self.straddle) if self.straddle else c.mm.land(self.x, self.y)
+
+    def done(self, c):
+        _air_fail(c)
+        return c.mm.mode == Mode.STANDING
+
+
+@dataclass
+class Legs(Step):
+    pose: str
+    timeout_s: float = 4.0
+
+    @property
+    def name(self):
+        return f"legs {self.pose}"
+
+    def start(self, c):
+        return c.mm.set_leg_pose(self.pose)
+
+    def done(self, c):
+        s = c.mm.robot.state()
+        return s.leg_pose == self.pose and not s.legs_moving
+
+
+@dataclass
+class ClawCmd(Step):
+    cmd: str                        # "open" | "close" | "release"
+    timeout_s: float = 6.0
+
+    @property
+    def name(self):
+        return f"claw {self.cmd}"
+
+    def start(self, c):
+        s = c.mm.robot.state()
+        if self.cmd == "open":
+            return c.claw.open(s)
+        if self.cmd == "close":
+            return c.claw.close()
+        return c.claw.release(s)
+
+    def done(self, c):
+        st = c.claw.state
+        if self.cmd == "close":
+            if st == "empty":
+                raise StepFailed("claw closed on nothing (object missed)")
+            return c.claw.secured
+        return st == "open"
+
+
+# ------------------------------------------------------------------ executor
+@dataclass
+class Mission:
+    ctx: Ctx
+    steps: list = field(default_factory=list)
+    flag: str = ""
+    i: int = -1
+    status: str = "idle"            # idle | running | done | failed | aborted
+    reason: str = ""
+    log: list = field(default_factory=list)
+    _t0: float = 0.0
+
+    def start(self) -> Result:
+        mm = self.ctx.mm
+        if self.flag and not mm.flags.get(self.flag):
+            self.status, self.reason = "failed", f"flag {self.flag} is off"
+            return Result(False, reason=self.reason)
+        self.status = "running"
+        self._next()
+        return Result(True)
+
+    def _note(self, text):
+        self.log.append((round(self.ctx.t, 2), text))
+
+    def _next(self):
+        self.i += 1
+        if self.i >= len(self.steps):
+            self.status = "done"
+            self._note("mission done")
+            return
+        st = self.steps[self.i]
+        self._t0 = self.ctx.t
+        self._note(f"start: {st.name}")
+        r = st.start(self.ctx)
+        if not r:
+            self._fail(f"{st.name}: refused: {r.reason}")
+
+    def _fail(self, why):
+        self.status, self.reason = "failed", why
+        self._note(f"FAILED: {why}")
+        mm = self.ctx.mm
+        if mm.mode in (Mode.TAKEOFF, Mode.FLYING, Mode.LANDING):
+            mm.abort()                       # never leave it hanging in the air: emergency descent
+
+    def abort(self, why="abort requested"):
+        if self.status == "running":
+            self.status, self.reason = "aborted", why
+            self._note(f"ABORT: {why}")
+            self.ctx.mm.abort()
+
+    def tick(self, dt):
+        self.ctx.t += dt
+        if self.status != "running":
+            return
+        st = self.steps[self.i]
+        try:
+            if st.done(self.ctx):
+                self._note(f"done: {st.name}")
+                self._next()
+            elif self.ctx.t - self._t0 > st.timeout_s:
+                self._fail(f"{st.name}: timeout {st.timeout_s:.0f} s")
+        except StepFailed as e:
+            self._fail(f"{st.name}: {e}")
+
+    @property
+    def finished(self):
+        return self.status in ("done", "failed", "aborted")
+
+
+@dataclass
+class RouteLeg:
+    goal: tuple                     # (x, y) ground goal
+    info: LegInfo
+
+
+class RouteMission(Mission):
+    """Steps are planned one leg at a time, with the decision made at the start of the leg (battery NOW)."""
+
+    def __init__(self, ctx: Ctx, legs: list, flag="mode_switch_mission"):
+        super().__init__(ctx, [], flag)
+        self.legs = list(legs)
+        self.decisions: list = []
+
+    def _plan_leg(self) -> bool:
+        if not self.legs:
+            return False
+        leg = self.legs.pop(0)
+        mm = self.ctx.mm
+        d = decide(leg.info, mm.robot.state(), mm.cfg, mm.flags, mm.rcfg)
+        self.decisions.append(d)
+        self._note(f"decision: {d.mode} ({'; '.join(d.reasons)})")
+        gx, gy = leg.goal
+        if d.mode == "walk":
+            self.steps += [WalkTo(gx, gy)]
+        elif d.mode == "fly":
+            self.steps += [WaitStable(), Takeoff(d.cruise_alt_m), FlyTo(gx, gy, d.cruise_alt_m), Land(gx, gy)]
+        else:
+            self._fail("refused: " + "; ".join(d.reasons))
+            return False
+        return True
+
+    def start(self):
+        mm = self.ctx.mm
+        if not mm.flags.get(self.flag):
+            self.status, self.reason = "failed", f"flag {self.flag} is off"
+            return Result(False, reason=self.reason)
+        self.status = "running"
+        if self._plan_leg():
+            self._next()
+        return Result(self.status == "running", reason=self.reason)
+
+    def _next(self):
+        if self.i + 1 >= len(self.steps) and self.status == "running":
+            if not self._plan_leg():
+                if self.status == "running":
+                    self.i = len(self.steps)
+                    self.status = "done"
+                    self._note("mission done")
+                return
+        super()._next()

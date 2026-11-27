@@ -52,16 +52,21 @@ class MockWorld:
     def ceiling_at(self, x, y) -> float:
         return self.ceiling_m
 
+    def obstacle(self, name):
+        return next((o for o in self.obstacles if o.name == name), None)
+
     def obstacle_top(self, x, y, radius=0.0) -> float:
         return max([o.h for o in self.obstacles if math.hypot(o.x - x, o.y - y) < o.r + radius] or [0.0])
 
     def nearest_person(self, x, y) -> float:
         return min([math.hypot(px - x, py - y) for px, py in self.people] or [math.inf])
 
-    def ground_clear(self, x, y, radius, max_slope_deg) -> tuple[bool, str]:
+    def ground_clear(self, x, y, radius, max_slope_deg, ignore=None) -> tuple[bool, str]:
         if not self.allowed(x, y):
             return False, "outside the allowed area"
         for o in self.obstacles:
+            if ignore is not None and o.name == ignore:
+                continue
             if math.hypot(o.x - x, o.y - y) < o.r + radius:
                 return False, f"obstacle {o.name or 'object'} within {radius:.2f} m"
         for px, py in self.people:

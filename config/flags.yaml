@@ -10,3 +10,5 @@ vln_3d: false                  # 3D VLN routes with per-step walk / fly
 px4_sitl: false                # PX4 SITL instead of the Gazebo velocity controller
 pos_integrator_steady: false   # position integrator also runs outside i_zone while the robot is steady (|v| < 0.05 m/s):
                                # removes a steady offset > 0.2 m (6 m/s wind: 0.45 m). Off: the tuned S0 behaviour
+mode_switch_mission: false     # RouteMission: per-leg walk/fly decision executed through the mode manager
+claw_controller: false         # belly claw open / close / hold logic (gurdy4_walk/claw.py). Off: claw commands refused

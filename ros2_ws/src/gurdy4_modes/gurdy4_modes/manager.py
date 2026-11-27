@@ -67,11 +67,13 @@ class ModeManager:
         f = self.cfg["flight"]
         return min(f["max_altitude_indoor_m"], self.world.ceiling_at(x, y) - f["ceiling_margin_m"])
 
-    def landing_ok(self, x, y) -> tuple[bool, str]:
+    def landing_ok(self, x, y, ignore=None) -> tuple[bool, str]:
         L = self.cfg["landing"]
         d = self._person_too_close(x, y)
         if d is not None:
             return False, f"a person is {d:.1f} m from it (minimum {self.cfg['flight']['person_min_distance_m']} m)"
+        if ignore is not None:
+            return self.world.ground_clear(x, y, L["clear_radius_m"], L["max_slope_deg"], ignore=ignore)
         return self.world.ground_clear(x, y, L["clear_radius_m"], L["max_slope_deg"])
 
     def stable_stance(self, s) -> tuple[bool, str]:
@@ -82,6 +84,8 @@ class ModeManager:
             return False, f"tilted {s.tilt_deg:.1f} deg"
         if s.ground_speed > st["max_speed_mps"] or abs(s.vz) > st["max_speed_mps"]:
             return False, "body not still"
+        if s.legs_moving:
+            return False, "legs still moving"
         if self._stable_since is None or self._t - self._stable_since < st["settle_s"]:
             return False, "stance not settled yet"
         return True, ""
@@ -193,7 +197,33 @@ class ModeManager:
         self._goal = (x, y, z)
         return Result(True)
 
-    def land(self, x=None, y=None) -> Result:
+    def set_leg_pose(self, pose: str) -> Result:
+        """Leg pose change: on the ground only (STANDING, still). In the air the legs stay in the landing pose."""
+        if pose not in self.rcfg["legs"]["poses"]:
+            return self._refuse(Code.WRONG_MODE, f"unknown leg pose {pose}")
+        if self.mode != Mode.STANDING:
+            return self._refuse(Code.WRONG_MODE, f"leg poses change only while standing, not while {self.mode.value}")
+        self.robot.set_leg_pose(pose)
+        self._stable_since = None                          # the stance must settle again before a takeoff
+        return Result(True)
+
+    def straddle_ok(self, x, y, name) -> tuple[bool, str]:
+        """Landing over a small object (flag straddle_grasp): it must sit between the feet, under the open claw."""
+        if not self.flags.get("straddle_grasp"):
+            return False, "landing over an object is switched off"
+        o = self.world.obstacle(name)
+        if o is None:
+            return False, f"no object called {name}"
+        S = self.cfg["straddle"]
+        if o.r > S["max_object_radius_m"]:
+            return False, f"{name} is too wide to land over ({o.r * 2 * 100:.0f} cm)"
+        if o.h > S["max_object_height_m"]:
+            return False, f"{name} is too tall to land over ({o.h * 100:.1f} cm, max {S['max_object_height_m'] * 100:.1f} cm)"
+        if math.hypot(o.x - x, o.y - y) > S["center_tol_m"]:
+            return False, f"the landing point is not centred on {name}"
+        return True, ""
+
+    def land(self, x=None, y=None, straddle: str | None = None) -> Result:
         s = self.robot.state()
         if self.mode == Mode.EMERGENCY_LAND:
             return self._refuse(Code.EMERGENCY, "emergency landing in progress")
@@ -207,7 +237,11 @@ class ModeManager:
             return self._refuse(Code.MOVING_TOO_FAST, why)
         x = s.x if x is None else x
         y = s.y if y is None else y
-        ok, why = self.landing_ok(x, y)
+        if straddle:
+            ok, why = self.straddle_ok(x, y, straddle)
+            if not ok:
+                return self._refuse(Code.LANDING_NOT_CLEAR, why)
+        ok, why = self.landing_ok(x, y, ignore=straddle)
         if not ok:
             return self._refuse(Code.LANDING_NOT_CLEAR, f"landing spot not clear: {why}")
         self._land_xy = (x, y)
@@ -266,7 +300,8 @@ class ModeManager:
         st, b, f = self.cfg["stance"], self.cfg["battery"], self.cfg["flight"]
 
         still = (s.feet_contact >= st["min_feet_contact"] and s.tilt_deg <= st["max_tilt_deg"]
-                 and s.ground_speed <= st["max_speed_mps"] and abs(s.vz) <= st["max_speed_mps"])
+                 and s.ground_speed <= st["max_speed_mps"] and abs(s.vz) <= st["max_speed_mps"]
+                 and not s.legs_moving)
         if still and self.mode in (Mode.STANDING, Mode.STOPPED):
             if self._stable_since is None:
                 self._stable_since = self._t
