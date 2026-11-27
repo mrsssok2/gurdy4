@@ -32,7 +32,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   * the walk/fly decision is now **energy-priced** (1 Wh = 133 s, the walking time it buys) with reserve rules (walk
     home + 15 %; never stranded below 40 % where only flying gets out). 3 lab4_air decisions changed fly -> walk
     (design.md 11; `scripts/mission_table.py`). 96 offline tests.
-* Next: S2 (ROS container, spawn, GzCli backend + measured reset timings).
+* 2026-11-27 offline flight prototype (`docs/flight_control.md`): numpy rigid body (URDF inertia per leg pose,
+  payload at the claw, motor lag, drag, feet contact, battery sag) + Lee velocity controller (the gz plugin's job) +
+  PI position loop + sequencer. 22 tests (about 35 s). Offline-tuned gains are in `gurdy4_flight/config/flight.yaml`
+  and `gurdy4.gazebo.xacro` (kept in sync by a test). Findings: integrator windup (fixed), the plugin has no
+  integrator (payload sag 8 cm without ours), a landing with an unknown payload needs the hover bias fed forward.
+  NOT run in Gazebo.
+* Next: S2 (ROS container, spawn, GzCli backend + measured reset timings), then S3 with `docs/flight_control.md` section 7.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

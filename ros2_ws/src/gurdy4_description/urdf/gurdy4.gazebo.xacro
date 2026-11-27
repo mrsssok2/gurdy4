@@ -40,17 +40,18 @@
   </xacro:macro>
   <xacro:motor_model i="0"/><xacro:motor_model i="1"/><xacro:motor_model i="2"/><xacro:motor_model i="3"/>
 
-  <!-- Velocity controller: gains are the gz-sim X3 example values (1.5 kg class) — retune in stage S3.
-       Enabled ONLY by the mode manager (enable topic) after the takeoff checks pass; disabled on the ground. -->
+  <!-- Velocity controller. Gains = gurdy4_flight/config/flight.yaml, tuned OFFLINE by scripts/tune_flight.py on the
+       rigid-body model (test_flight_xacro_gains keeps them in sync). Assumes the plugin keeps rotors_simulator's gain
+       normalisation (verify in S3). Enabled ONLY by the mode manager (enable topic) after the takeoff checks pass. -->
   <gazebo>
     <plugin filename="gz-sim-multicopter-control-system" name="gz::sim::systems::MulticopterVelocityControl">
       <robotNamespace>${ns}</robotNamespace>
       <commandSubTopic>gazebo/command/twist</commandSubTopic>
       <enableSubTopic>enable</enableSubTopic>
       <comLinkName>base_link</comLinkName>
-      <velocityGain>2.7 2.7 2.7</velocityGain>
-      <attitudeGain>2 3 0.15</attitudeGain>
-      <angularRateGain>0.4 0.52 0.18</angularRateGain>
+      <velocityGain>4.5 4.5 5.5</velocityGain>
+      <attitudeGain>0.8507 0.8885 0.2261</attitudeGain>
+      <angularRateGain>0.1191 0.1244 0.1131</angularRateGain>
       <maximumLinearAcceleration>2 2 2</maximumLinearAcceleration>
       <maximumLinearVelocity>${cfg['speeds']['fly_mps']} ${cfg['speeds']['fly_mps']} ${cfg['speeds']['climb_mps']}</maximumLinearVelocity>
       <maximumAngularVelocity>1.5 1.5 1.0</maximumAngularVelocity>

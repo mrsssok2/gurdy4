@@ -124,6 +124,35 @@ class URDFModel:
             mt += m
         return s / mt
 
+    def composite(self, q: dict | None = None, extra=(), exclude_prefix=()):
+        """Rigid-body mass, CoM and inertia (about the CoM, base_link axes) of the whole robot frozen in pose q.
+        extra = [(mass, xyz)] point masses (payload at the claw). Links whose name starts with exclude_prefix are skipped
+        (e.g. the spinning rotor links, whose mass the motor model carries separately)."""
+        T = self.link_tf(q)
+        items = []
+        for name, l in self.links.items():
+            i = l.find("inertial")
+            if i is None or name.startswith(tuple(exclude_prefix)):
+                continue
+            o = i.find("origin")
+            c = _vec(o.get("xyz") if o is not None else None)
+            rpy = _vec(o.get("rpy") if o is not None else None)
+            e = i.find("inertia")
+            I = np.array([[float(e.get("ixx")), float(e.get("ixy")), float(e.get("ixz"))],
+                          [float(e.get("ixy")), float(e.get("iyy")), float(e.get("iyz"))],
+                          [float(e.get("ixz")), float(e.get("iyz")), float(e.get("izz"))]])
+            R = T[name][:3, :3] @ _rpy(*rpy)
+            items.append((float(i.find("mass").get("value")), (T[name] @ np.append(c, 1.0))[:3], R @ I @ R.T))
+        for m, p in extra:
+            items.append((m, np.asarray(p, float), np.zeros((3, 3))))
+        M = sum(m for m, _, _ in items)
+        com = sum(m * p for m, p, _ in items) / M
+        J = np.zeros((3, 3))
+        for m, p, I in items:
+            d = p - com
+            J += I + m * (np.dot(d, d) * np.eye(3) - np.outer(d, d))
+        return M, com, J
+
     def point(self, link: str, q: dict | None = None, offset=(0, 0, 0)) -> np.ndarray:
         return (self.link_tf(q)[link] @ np.append(np.asarray(offset, float), 1.0))[:3]
 

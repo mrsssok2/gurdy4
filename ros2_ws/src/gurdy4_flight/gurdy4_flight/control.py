@@ -1,0 +1,194 @@
+"""Cascaded flight control: position -> velocity -> attitude -> rates -> motor mixing (numpy only).
+
+Two layers, split exactly where Gazebo will split them:
+  * VelocityController = what gz-sim's MulticopterVelocityControl plugin does (a Lee geometric controller):
+      input  : a twist (linear velocity in the HEADING frame like the plugin's cmd_vel, or world; yaw rate) + enable;
+      gains  : velocity_gain (N per m/s), attitude_gain (N.m per rad), angular_rate_gain (N.m per rad/s): the same
+               three vectors as the plugin's <velocityGain> / <attitudeGain> / <angularRateGain>, assuming the plugin
+               keeps rotors_simulator's normalisation (a_des = kv * e_v / m, alpha = J^-1 (kR e_R + kw e_w)).
+               VERIFY against the installed gz-sim source on the first Gazebo day (plan S3);
+      limits : max linear acceleration (the plugin's <maximumLinearAcceleration>), tilt limit, max angular rate.
+  * PositionLoop = ours (gurdy4_flight node later): PI position -> twist, with indoor limits (max speed, climb and
+    descent rates). The integral term matters: the plugin's velocity loop has no integrator and takes its mass from the
+    model, so an unmodelled payload makes it sag (see test_payload_*).
+  * Mixer: [T, tau_x, tau_y, tau_z] -> 4 rotor thrusts with saturation priority: keep roll / pitch, give up yaw first,
+    then shift the collective, then clip.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+G = 9.81
+
+
+@dataclass
+class VelGains:
+    velocity: tuple = (2.7, 2.7, 2.7)          # N/(m/s)
+    attitude: tuple = (2.0, 3.0, 0.15)         # N.m/rad
+    angular_rate: tuple = (0.4, 0.52, 0.18)    # N.m/(rad/s)
+    max_lin_acc: tuple = (2.0, 2.0, 2.0)       # m/s^2
+    max_tilt_deg: float = 25.0
+    max_rate: float = 4.0                      # rad/s (roll / pitch command bound)
+
+
+@dataclass
+class PosGains:
+    kp_xy: float = 1.0
+    ki_xy: float = 0.1
+    kp_z: float = 1.5
+    ki_z: float = 0.5
+    i_max: float = 0.5                          # m/s of integral authority
+    i_zone: float = 0.2                         # m: integrate only within this of the setpoint
+    v_max_xy: float = 0.8                       # indoor cruise (robot.yaml speeds.fly_mps)
+    v_up: float = 0.4                           # climb (speeds.climb_mps)
+    v_down: float = 0.3
+    kp_yaw: float = 1.0
+    yaw_rate_max: float = 1.0
+
+
+def vee(M):
+    return np.array([M[2, 1], M[0, 2], M[1, 0]])
+
+
+class Mixer:
+    def __init__(self, rotor_pos, rotor_dir, km):
+        self.A = np.vstack([np.ones(4), rotor_pos[:, 1], -rotor_pos[:, 0], -rotor_dir * km])
+        self.Ainv = np.linalg.inv(self.A)
+        self.saturated = 0
+
+    def mix(self, T, tau, f_max):
+        u = np.array([T, *tau])
+        f = self.Ainv @ u
+        if f.min() >= 0 and f.max() <= f_max:
+            return f
+        self.saturated += 1
+        # 1. drop yaw torque
+        u2 = u.copy()
+        u2[3] = 0.0
+        f = self.Ainv @ u2
+        # 2. shift the collective so the roll / pitch differences fit, then re-add as much yaw as fits
+        spread = f.max() - f.min()
+        if spread <= f_max:
+            if f.min() < 0:
+                f = f - f.min()
+            elif f.max() > f_max:
+                f = f - (f.max() - f_max)
+            fy = self.Ainv @ np.array([0.0, 0.0, 0.0, u[3]])
+            for s in (1.0, 0.5, 0.25, 0.0):
+                g = f + s * fy
+                if g.min() >= -1e-9 and g.max() <= f_max + 1e-9:
+                    return np.clip(g, 0, f_max)
+            return np.clip(f, 0, f_max)
+        # 3. scale roll / pitch to fit, keep the mean
+        mean = f.mean()
+        f = mean + (f - mean) * (f_max / spread)
+        return np.clip(f, 0, f_max)
+
+
+class VelocityController:
+    """Lee geometric velocity controller (the Gazebo plugin's job). command() mirrors the plugin's twist + enable."""
+
+    def __init__(self, P, gains: VelGains | None = None, mass_ctrl=None, frame="heading"):
+        self.P, self.g = P, gains or VelGains()
+        self.mass = P.mass if mass_ctrl is None else mass_ctrl      # the plugin uses the model mass at load time
+        self.J = P.J
+        self.mixer = Mixer(P.rotor_pos, P.rotor_dir, P.km)
+        self.frame = frame
+        self.enabled = False
+        self.v_cmd = np.zeros(3)
+        self.yaw_rate_cmd = 0.0
+        self.yaw_sp = None
+        self.collective_scale = 1.0          # touchdown: hold / ramp down the collective (sequencer)
+
+    def enable(self, on: bool):
+        self.enabled = on
+        if not on:
+            self.yaw_sp = None
+
+    def command(self, vx, vy, vz, yaw_rate=0.0):
+        self.v_cmd = np.array([vx, vy, vz], float)
+        self.yaw_rate_cmd = yaw_rate
+
+    def update(self, st, dt, f_max):
+        """st: (p, v, R, w) as measured (the plugin gets ground truth + optional noise). -> rotor thrusts (N)."""
+        if not self.enabled:
+            return np.zeros(4)
+        p, v, R, w = st
+        yaw = math.atan2(R[1, 0], R[0, 0])
+        if self.yaw_sp is None:
+            self.yaw_sp = yaw
+        self.yaw_sp += self.yaw_rate_cmd * dt
+        vc = self.v_cmd
+        if self.frame == "heading":
+            c, s = math.cos(yaw), math.sin(yaw)
+            vc = np.array([c * vc[0] - s * vc[1], s * vc[0] + c * vc[1], vc[2]])
+        kv = np.array(self.g.velocity)
+        a = -kv * (v - vc) / self.mass
+        a = np.clip(a, -np.array(self.g.max_lin_acc), np.array(self.g.max_lin_acc))
+        Fd = self.mass * (a + np.array([0, 0, G]))
+        Fd[2] = max(Fd[2], 0.1 * self.mass * G)
+        tmax = math.tan(math.radians(self.g.max_tilt_deg))
+        h = math.hypot(Fd[0], Fd[1])
+        if h > Fd[2] * tmax:
+            Fd[0] *= Fd[2] * tmax / h
+            Fd[1] *= Fd[2] * tmax / h
+        b3 = Fd / np.linalg.norm(Fd)
+        b1c = np.array([math.cos(self.yaw_sp), math.sin(self.yaw_sp), 0.0])
+        b2 = np.cross(b3, b1c)
+        b2 /= np.linalg.norm(b2)
+        Rd = np.column_stack([np.cross(b2, b3), b2, b3])
+        T = float(Fd @ R[:, 2]) * self.collective_scale
+        eR = 0.5 * vee(Rd.T @ R - R.T @ Rd)
+        w_des = np.array([0.0, 0.0, self.yaw_rate_cmd])
+        ew = w - R.T @ Rd @ w_des
+        tau = -np.array(self.g.attitude) * eR - np.array(self.g.angular_rate) * ew + np.cross(w, self.J @ w)
+        return self.mixer.mix(T, tau, f_max)
+
+
+class PositionLoop:
+    """PI position -> velocity command (world), indoor limits; yaw P -> yaw rate."""
+
+    def __init__(self, gains: PosGains | None = None):
+        self.g = gains or PosGains()
+        self.i = np.zeros(3)
+
+    def reset(self):
+        self.i[:] = 0.0
+
+    def update(self, p, p_sp, dt, yaw=0.0, yaw_sp=None):
+        g = self.g
+        e = np.asarray(p_sp, float) - p
+        v = np.array([g.kp_xy * e[0], g.kp_xy * e[1], g.kp_z * e[2]]) + self.i
+        n = math.hypot(v[0], v[1])
+        sat_xy = n > g.v_max_xy
+        if sat_xy:
+            v[:2] *= g.v_max_xy / n
+        sat_z = not (-g.v_down <= v[2] <= g.v_up)
+        v[2] = max(-g.v_down, min(g.v_up, v[2]))
+        # anti-windup: integrate only near the setpoint and while the output is not clamped (a climb or a long move
+        # must not charge the integrator: found by the offline z-step test, 12 cm hover offset + 20-30 % overshoot)
+        near = np.abs(e) < g.i_zone
+        ki = np.array([g.ki_xy, g.ki_xy, g.ki_z]) * near * np.array([not sat_xy, not sat_xy, not sat_z])
+        self.i = np.clip(self.i + e * dt * ki, -g.i_max, g.i_max)
+        yr = 0.0
+        if yaw_sp is not None:
+            yr = max(-g.yaw_rate_max, min(g.yaw_rate_max, g.kp_yaw * math.atan2(math.sin(yaw_sp - yaw), math.cos(yaw_sp - yaw))))
+        return v, yr
+
+
+def load_gains(path=None):
+    """(VelGains, PosGains) from config/flight.yaml (written by scripts/tune_flight.py)."""
+    from pathlib import Path
+
+    import yaml
+    p = Path(path) if path else Path(__file__).resolve().parents[1] / "config/flight.yaml"
+    d = yaml.safe_load(p.read_text())
+    vc, pl = d["velocity_controller"], d["position_loop"]
+    vg = VelGains(velocity=tuple(vc["velocityGain"]), attitude=tuple(vc["attitudeGain"]),
+                  angular_rate=tuple(vc["angularRateGain"]), max_lin_acc=tuple(vc["maximumLinearAcceleration"]),
+                  max_tilt_deg=vc["max_tilt_deg"])
+    pg = PosGains(**{k: pl[k] for k in ("kp_xy", "ki_xy", "kp_z", "ki_z", "i_max", "v_max_xy", "v_up", "v_down")})
+    return vg, pg

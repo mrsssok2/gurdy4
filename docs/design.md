@@ -183,6 +183,10 @@ Gazebo sensors default **off** (args `lidar`, `cameras`). Each test turns on onl
    gz-sim X3 example, retune). The mode manager switches it on (`enable`) only after the takeoff checks pass and off
    after touchdown. A small node in `gurdy4_flight` turns position / altitude goals into twists, and Gazebo's pose
    publisher provides odometry for now.
+   **Offline prototype (2026-11-27):** `docs/flight_control.md` covers the rigid-body model, the Lee velocity
+   controller (the plugin's job), the PI position loop, the sequencer, 22 tests and the offline-tuned gains now in
+   `gurdy4.gazebo.xacro` (velocityGain 4.5 / 4.5 / 5.5, attitudeGain 0.85 / 0.89 / 0.23, angularRateGain 0.12 / 0.12 /
+   0.11; the plugin's gain normalisation is still to verify).
 2. **Later (flag `px4_sitl`): PX4 SITL** with the same motor models, offboard velocity / position setpoints through the
    uXRCE-DDS bridge, and PX4's failsafes and estimator (flow + rangefinder). More realistic, heavier, and a closer path
    to real hardware.
