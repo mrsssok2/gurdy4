@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Mission tests: mode_switch (walk -> fly -> walk + an aborted flight) and claw (fly -> land over a box -> grab ->
+fly back -> release). Scenario + thresholds: ros2_ws/src/gurdy4_modes/config/mission_tests.yaml.
+
+    scripts/mission_test.py --mission mode_switch --offline      # numpy model, seconds (NOT a Gazebo result)
+    scripts/mission_test.py --mission claw --out DIR             # Gazebo (inside the container, via the .sh)
+
+Outputs in --out: summary.json, summary.md. Exit 0 PASS, 1 FAIL, 2 error. The flags these missions need are turned
+on for the run only (config/flags.yaml stays all-off).
+"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
+
+from gurdy4_flight.mission_runs import offline_backend, run_claw, run_mode_switch, summary_md  # noqa: E402
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--mission", choices=["mode_switch", "claw"], required=True)
+    ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--world", default="empty")
+    a = ap.parse_args(argv)
+    out = a.out or ROOT / "results" / f"{a.mission}_test" / time.strftime("%Y%m%d_%H%M%S")
+    out.mkdir(parents=True, exist_ok=True)
+    run = run_mode_switch if a.mission == "mode_switch" else run_claw
+    if a.offline:
+        res, backend = run(offline_backend), "offline numpy model (NOT Gazebo)"
+    else:
+        from gurdy4_flight.ros_robot import RosSession
+        with RosSession(world=a.world) as sess:
+            res, backend = run(sess.backend), "Gazebo"
+    res["backend"] = backend
+    (out / "summary.json").write_text(json.dumps(res, indent=2, default=str))
+    md = summary_md(res)
+    (out / "summary.md").write_text(md)
+    print(md)
+    print(f"results: {out}")
+    return 0 if res["pass"] else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:  # noqa: BLE001  (setup errors: exit 2 with the reason)
+        import traceback
+        traceback.print_exc()
+        print(f"ERROR: {e}")
+        sys.exit(2)

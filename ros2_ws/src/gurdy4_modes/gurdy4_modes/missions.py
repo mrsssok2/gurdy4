@@ -256,6 +256,10 @@ class Mission:
         if self.status != "running":
             return
         st = self.steps[self.i]
+        cl = self.ctx.claw
+        if cl is not None and cl.state == "lost":
+            self._fail(f"{st.name}: object lost from the claw")
+            return
         try:
             if st.done(self.ctx):
                 self._note(f"done: {st.name}")

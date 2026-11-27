@@ -1,0 +1,43 @@
+# Gazebo mission tests (scripts/mode_switch_test.sh, scripts/claw_mission_test.sh): scenario + PASS thresholds.
+# COMMITTED 2026-11-27 BEFORE ANY RUN (CLAUDE.md rule 1): do not loosen after seeing a result; a wrong threshold is
+# changed in its own commit with the reason. Dev runs: 1 run each. Same evaluator offline (numpy) and in Gazebo.
+world:                              # geofence for the Gazebo runs (empty.sdf): one 8 x 8 m room, no ceiling issue
+  rooms: {arena: [-3.0, -3.0, 5.0, 5.0]}
+  ceiling_m: 2.5
+
+mode_switch:
+  start: [0.0, 0.0]
+  route:                            # [goal x, goal y, walk_length_m (null = no walking path), fly_length_m]
+    - [1.0, 0.0, 1.0, 1.0]          # short: walk
+    - [1.0, 3.0, null, 3.0]         # trench: fly
+    - [0.0, 3.0, 1.0, 1.0]          # short: walk
+  expect_decisions: [walk, fly, walk]
+  expect_modes: [standing -> walking, walking -> standing, standing -> takeoff, takeoff -> flying,
+                 flying -> landing, landing -> standing, standing -> walking, walking -> standing]
+  abort_episode: true               # 2nd episode (after a reset): the fly leg is aborted mid-air -> emergency descent
+  pass:
+    final_pos_err_m: 0.15           # at the last goal
+    landing_offset_m: 0.15          # each landing vs its target
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0              # the plugin's 2 m/s^2 accel limit alone gives ~11.5 deg (offline 12.2 deg)
+    mission_time_max_s: 150.0
+    battery_used_max_pct: 15.0
+    motors_off_in_air: 0            # samples with z > 2 cm and motors disarmed: must be 0 (never a motor cut)
+    illegal_transitions: 0
+
+claw_mission:
+  start: [0.0, 0.0]
+  home: [0.0, 0.0]
+  object: {name: box, x: 1.5, y: 0.0, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}
+  alt_m: 0.6
+  pass:
+    landing_offset_over_object_m: 0.02   # the claw closes on a 50 mm box with 90 mm opening: +-20 mm
+    delivered_err_m: 0.15                # object position at the end vs home
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0
+    grip_force_max_n: 5.0                # never above the servo rating (claw.force_limit_n, robot.yaml)
+    secured_before_takeoff: 1            # the claw reported secured before the takeoff with the object
+    dropped_in_air: 0
+    motors_off_in_air: 0
+    illegal_transitions: 0
+    mission_time_max_s: 150.0

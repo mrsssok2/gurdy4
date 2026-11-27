@@ -387,7 +387,10 @@ class ModeManager:
             v = min(0.4, 1.0 * d)
             vx, vy = (v * dx / d, v * dy / d) if d > 1e-6 else (0.0, 0.0)
             if self.mode == Mode.EMERGENCY_LAND:
-                vz = -self.cfg["landing"]["emergency_descent_mps"] if d < 0.1 else 0.0
+                # fast to 0.3 m, then 0.2 m/s so the touchdown stays <= 0.3 m/s. Was a constant 0.3 m/s to the floor:
+                # 0.32 m/s at touchdown on the numpy model (motor lag), found by the mission_test abort episode
+                ed = self.cfg["landing"]["emergency_descent_mps"]
+                vz = (-ed if s.z > 0.3 else -min(ed, 0.2)) if d < 0.1 else 0.0
             else:
                 vz = (-0.3 if s.z > 0.15 else -0.12) if d < 0.1 else 0.0
             self.robot.set_velocity(vx, vy, vz)

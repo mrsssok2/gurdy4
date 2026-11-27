@@ -1,0 +1,262 @@
+"""Mission test scenarios + recorder + evaluator, backend-agnostic (offline NumpyRobot or the Gazebo RosRobot).
+Scenario and thresholds: gurdy4_modes/config/mission_tests.yaml (committed before any Gazebo run).
+
+Loop per tick: backend.step(dt) (offline: integrate physics; Gazebo: wait until sim time advanced dt) ->
+ModeManager.tick -> mission.tick -> Recorder.sample. The recorder only uses RobotState + manager events (+ the
+object position when the backend can give it), so both backends are graded the same way.
+"""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[4]
+for p in (ROOT, ROOT / "ros2_ws/src/gurdy4_modes", ROOT / "ros2_ws/src/gurdy4_walk"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from gurdy4_modes.config import load_all  # noqa: E402
+from gurdy4_modes.decision import LegInfo  # noqa: E402
+from gurdy4_modes.manager import ModeManager  # noqa: E402
+from gurdy4_modes.missions import CLAW_MISSION_FLAGS, Ctx, RouteLeg, RouteMission, claw_mission  # noqa: E402
+from gurdy4_modes.mock import MockWorld, Obstacle  # noqa: E402
+from gurdy4_modes.state import TRANSITIONS, Mode  # noqa: E402
+
+TESTS_YAML = ROOT / "ros2_ws/src/gurdy4_modes/config/mission_tests.yaml"
+ROUTE_FLAGS = dict(flight_enabled=True, auto_mode_choice=True, mode_switch_mission=True)
+CLAW_FLAGS = {k: True for k in CLAW_MISSION_FLAGS}
+
+
+def load_tests(path=None):
+    return yaml.safe_load(Path(path or TESTS_YAML).read_text())
+
+
+def make_world(T, obj=None) -> MockWorld:
+    w = MockWorld(rooms={k: tuple(v) for k, v in T["world"]["rooms"].items()}, ceiling_m=T["world"]["ceiling_m"])
+    if obj:
+        w.obstacles.append(Obstacle(obj["x"], obj["y"], obj["width_m"] / 2 * 1.42, obj["height_m"], obj["name"]))
+    return w
+
+
+class Recorder:
+    def __init__(self, mm, robot):
+        self.mm, self.r = mm, robot
+        self.t = 0.0
+        self.air = False
+        self._near_vz = 0.0
+        self.touchdowns = []
+        self.max_tilt = 0.0
+        self.motors_off_in_air = 0
+        self.max_grip = 0.0
+        self.landings = []            # (target, actual) at each landing -> standing
+        self._land_target = None
+        self.obj_track = []           # (t, mode, object xy, robot xy) while airborne after the grasp
+        self.battery0 = None
+        self.batt = None
+
+    def sample(self, dt):
+        self.t += dt
+        s = self.r.state()
+        if self.battery0 is None:
+            self.battery0 = s.battery_pct
+        self.batt = s.battery_pct
+        if s.z > 0.05 and s.feet_contact == 0:
+            self.air = True
+            self._near_vz = 0.0
+            self.max_tilt = max(self.max_tilt, s.tilt_deg)
+        elif self.air and s.feet_contact == 0:
+            # touchdown speed = the fastest descent in the last 5 cm (a 20 Hz sample at contact sees ~0: the feet
+            # stop the body within a few ms; first version recorded 0 m/s, found by the offline dry run)
+            self._near_vz = min(self._near_vz, s.vz)
+        elif s.feet_contact > 0 and self.air:
+            self.air = False
+            self.touchdowns.append(min(self._near_vz, s.vz))
+        if s.z > 0.02 and not s.armed:
+            self.motors_off_in_air += 1
+        plant = getattr(self.r, "plant", None)
+        if plant is not None:
+            self.max_grip = max(self.max_grip, plant.force())
+        mm = self.mm
+        if mm.mode in (Mode.LANDING, Mode.EMERGENCY_LAND) and mm._land_xy is not None:
+            self._land_target = mm._land_xy
+        if mm.mode == Mode.STANDING and self._land_target is not None:
+            self.landings.append((self._land_target, (s.x, s.y)))
+            self._land_target = None
+        op = getattr(self.r, "object_xy", None)
+        if op is not None and s.z > 0.05:
+            xy = op()
+            if xy is not None:
+                self.obj_track.append((self.t, xy, (s.x, s.y)))
+
+    def illegal(self):
+        n = sum(1 for e in self.mm.events if e[1] == "illegal")
+        for _, kind, text in self.mm.events:
+            if kind == "mode":
+                a, b = text.split(" (")[0].split(" -> ")
+                n += Mode(b) not in TRANSITIONS[Mode(a)]
+        return n
+
+    def modes(self):
+        return [e[2].split(" (")[0] for e in self.mm.events if e[1] == "mode"]
+
+
+def drive(robot, mm, mission, rec, seconds, dt=0.05, abort_when=None):
+    """Run until the mission finished AND the robot is back on the ground (a failure in the air lands first)."""
+    mission.start()
+    for _ in range(int(seconds / dt)):
+        robot.step(dt)
+        mm.tick(dt)
+        mission.tick(dt)
+        rec.sample(dt)
+        if abort_when and mission.status == "running" and abort_when(mm, robot):
+            mission.abort("test abort in the air")
+        if mission.finished and mm.mode in (Mode.STANDING, Mode.STOPPED):
+            break
+    return mission
+
+
+def _check(out, name, value, thr, ok, unit=""):
+    out[name] = {"value": None if value is None else round(float(value), 4), "threshold": thr, "ok": bool(ok),
+                 "unit": unit}
+
+
+# ------------------------------------------------------------------ mode switch
+def run_mode_switch(make_backend, T=None, seconds=None):
+    """make_backend(cfg, flags, rcfg, world, start_xy) -> robot. Returns a result dict with episodes + checks."""
+    T = T or load_tests()
+    M = T["mode_switch"]
+    P = M["pass"]
+    seconds = seconds or P["mission_time_max_s"] + 60
+    cfg, flags, rcfg = load_all(**ROUTE_FLAGS)
+    eps = {}
+    world = make_world(T)
+    r = make_backend(cfg, flags, rcfg, world, tuple(M["start"]))
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
+    legs = [RouteLeg((g[0], g[1]), LegInfo(walk_length_m=g[2], fly_length_m=g[3])) for g in M["route"]]
+    rec = Recorder(mm, r)
+    m = drive(r, mm, RouteMission(Ctx(mm), legs), rec, seconds)
+    s = r.state()
+    gx, gy = M["route"][-1][:2]
+    c = {}
+    _check(c, "completed", m.status == "done", 1, m.status == "done")
+    dec = [d.mode for d in m.decisions]
+    _check(c, "decisions_match", dec == M["expect_decisions"], 1, dec == M["expect_decisions"])
+    _check(c, "modes_match", rec.modes() == M["expect_modes"], 1, rec.modes() == M["expect_modes"])
+    err = math.hypot(s.x - gx, s.y - gy)
+    _check(c, "final_pos_err_m", err, P["final_pos_err_m"], err <= P["final_pos_err_m"], "m")
+    lo = max([math.hypot(a[0] - b[0], a[1] - b[1]) for a, b in rec.landings] or [math.inf])
+    _check(c, "landing_offset_m", lo, P["landing_offset_m"], lo <= P["landing_offset_m"], "m")
+    _touch_tilt(c, rec, P)
+    _check(c, "mission_time_s", rec.t, P["mission_time_max_s"], rec.t <= P["mission_time_max_s"], "s")
+    used = rec.battery0 - rec.batt
+    _check(c, "battery_used_pct", used, P["battery_used_max_pct"], used <= P["battery_used_max_pct"], "%")
+    _safety(c, rec, P)
+    eps["route"] = {"status": m.status, "reason": m.reason, "checks": c, "modes": rec.modes(), "decisions": dec,
+                    "log": m.log}
+
+    if M.get("abort_episode"):
+        world = make_world(T)
+        r2 = r.reset_to(tuple(M["start"]), world) if hasattr(r, "reset_to") else make_backend(cfg, flags, rcfg, world, tuple(M["start"]))
+        mm = ModeManager(r2, world, cfg, flags, rcfg)
+        mm.run(1.5) if hasattr(r2, "offline") else _settle(r2, mm)
+        sx, sy = M["start"]
+        fly = [RouteLeg((sx, sy + 3.0), LegInfo(walk_length_m=None, fly_length_m=3.0))]    # aborted at y > 1 m
+        rec2 = Recorder(mm, r2)
+        m2 = drive(r2, mm, RouteMission(Ctx(mm), fly), rec2, 90,
+                   abort_when=lambda mm_, rb: mm_.mode == Mode.FLYING and mm_._goal is not None and rb.state().y > 1.0)
+        c2 = {}
+        _check(c2, "aborted", m2.status == "aborted", 1, m2.status == "aborted")
+        el = "flying -> emergency_land" in rec2.modes()
+        _check(c2, "emergency_descent", el, 1, el)
+        landed = mm.mode == Mode.STANDING and not r2.state().armed
+        _check(c2, "landed_and_disarmed", landed, 1, landed)
+        _touch_tilt(c2, rec2, P)
+        _safety(c2, rec2, P)
+        eps["abort"] = {"status": m2.status, "reason": m2.reason, "checks": c2, "modes": rec2.modes(), "log": m2.log}
+    ok = all(ch["ok"] for e in eps.values() for ch in e["checks"].values())
+    return {"test": "mode_switch", "pass": ok, "episodes": eps}
+
+
+def _touch_tilt(c, rec, P):
+    tv = max([abs(v) for v in rec.touchdowns] or [math.inf])
+    _check(c, "touchdown_vz_max_mps", tv, P["touchdown_vz_max_mps"], tv <= P["touchdown_vz_max_mps"], "m/s")
+    _check(c, "tilt_max_deg", rec.max_tilt, P["tilt_max_deg"], rec.max_tilt <= P["tilt_max_deg"], "deg")
+
+
+def _safety(c, rec, P):
+    _check(c, "motors_off_in_air", rec.motors_off_in_air, P["motors_off_in_air"], rec.motors_off_in_air <= P["motors_off_in_air"])
+    il = rec.illegal()
+    _check(c, "illegal_transitions", il, P["illegal_transitions"], il <= P["illegal_transitions"])
+
+
+def _settle(r, mm, seconds=2.0, dt=0.05):
+    for _ in range(int(seconds / dt)):
+        r.step(dt)
+        mm.tick(dt)
+
+
+# ------------------------------------------------------------------ claw mission
+def run_claw(make_backend, T=None, seconds=None):
+    T = T or load_tests()
+    C = T["claw_mission"]
+    P = C["pass"]
+    seconds = seconds or P["mission_time_max_s"] + 60
+    cfg, flags, rcfg = load_all(**CLAW_FLAGS)
+    o = C["object"]
+    world = make_world(T, o)
+    r = make_backend(cfg, flags, rcfg, world, tuple(C["start"]), obj=o)
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
+    rec = Recorder(mm, r)
+    m = drive(r, mm, claw_mission(Ctx(mm, claw=r.claw), o["name"], (o["x"], o["y"]), tuple(C["home"]), C["alt_m"]),
+              rec, seconds)
+    c = {}
+    _check(c, "completed", m.status == "done", 1, m.status == "done")
+    over = [math.hypot(b[0] - o["x"], b[1] - o["y"]) for a, b in rec.landings
+            if math.hypot(a[0] - o["x"], a[1] - o["y"]) < 0.05]
+    lo = over[0] if over else math.inf
+    _check(c, "landing_offset_over_object_m", lo, P["landing_offset_over_object_m"], lo <= P["landing_offset_over_object_m"], "m")
+    oxy = r.object_xy() if hasattr(r, "object_xy") else None
+    de = math.hypot(oxy[0] - C["home"][0], oxy[1] - C["home"][1]) if oxy else math.inf
+    _check(c, "delivered_err_m", de, P["delivered_err_m"], de <= P["delivered_err_m"], "m")
+    _touch_tilt(c, rec, P)
+    _check(c, "grip_force_max_n", rec.max_grip, P["grip_force_max_n"], rec.max_grip <= P["grip_force_max_n"] + 1e-9, "N")
+    t_sec = next((t for t, e in m.log if e == "done: claw close"), None)
+    t_to2 = [t for t, e in m.log if e.startswith("start: take off")]
+    sec = t_sec is not None and len(t_to2) >= 2 and t_sec < t_to2[1]
+    _check(c, "secured_before_takeoff", sec, P["secured_before_takeoff"], sec)
+    # after the grasp, while airborne, the object must stay at the claw (recorder and mission clocks both start at 0)
+    dropped = sum(1 for t, oxy_, rxy in rec.obj_track
+                  if t_sec is not None and t > t_sec and math.hypot(oxy_[0] - rxy[0], oxy_[1] - rxy[1]) > 0.08)
+    _check(c, "dropped_in_air", dropped, P["dropped_in_air"], dropped <= P["dropped_in_air"])
+    _safety(c, rec, P)
+    _check(c, "mission_time_s", rec.t, P["mission_time_max_s"], rec.t <= P["mission_time_max_s"], "s")
+    ok = all(ch["ok"] for ch in c.values())
+    return {"test": "claw_mission", "pass": ok, "episodes": {"claw": {"status": m.status, "reason": m.reason,
+            "checks": c, "modes": rec.modes(), "log": m.log}}}
+
+
+# ------------------------------------------------------------------ offline backend factory
+def offline_backend(cfg, flags, rcfg, world, start_xy, obj=None):
+    from .numpy_robot import GraspObject, NumpyRobot
+    go = GraspObject(obj["name"], obj["x"], obj["y"], obj["width_m"], obj["height_m"], obj["mass_kg"]) if obj else None
+    r = NumpyRobot(rcfg, cfg, flags, world=world, x=start_xy[0], y=start_xy[1], obj=go, noise_v=0.03)
+    r.offline = True
+    r.object_xy = (lambda: (float(r.m.p[0]), float(r.m.p[1])) if go.held else (go.x, go.y)) if go else (lambda: None)
+    return r
+
+
+def summary_md(res) -> str:
+    L = [f"# {res['test']}: **{'PASS' if res['pass'] else 'FAIL'}** ({res.get('backend', '')})", ""]
+    for name, e in res["episodes"].items():
+        L += [f"## episode {name}: {e['status']}" + (f" ({e['reason']})" if e["reason"] else ""), "",
+              "| check | value | threshold | ok |", "|---|---|---|---|"]
+        for k, ch in e["checks"].items():
+            v = "n/a" if ch["value"] is None else f"{ch['value']:g} {ch['unit']}".strip()
+            L.append(f"| {k} | {v} | {ch['threshold']} | {'yes' if ch['ok'] else '**NO**'} |")
+        L += ["", "Modes: " + ", ".join(e["modes"]), ""]
+    return "\n".join(L) + "\n"

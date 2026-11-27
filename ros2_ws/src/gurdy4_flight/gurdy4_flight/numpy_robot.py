@@ -89,7 +89,11 @@ class NumpyRobot:
     def state(self) -> RobotState:
         m = self.m
         r, pi, _ = m.euler()
-        holding = self.claw.state in ("closing", "holding", "lost") and self.obj is not None and self.plant.in_grip
+        # "lost" still counts as holding with the believed mass and an UNCONFIRMED grip, so the manager's grip-lost rule
+        # fires. (First version required plant.in_grip: after a slip the robot looked empty and kept flying; found by
+        # test_grader_catches_a_drop_in_the_air.)
+        holding = self.obj is not None and (self.claw.state in ("holding", "lost")
+                                             or (self.claw.state == "closing" and self.plant.in_grip))
         return RobotState(
             t=self.t, x=float(m.p[0]), y=float(m.p[1]), z=max(0.0, m.feet_height() if m.contacts.sum() < 4 else 0.0),
             vx=float(m.v[0]) if self.armed else self.walk_cmd[0], vy=float(m.v[1]) if self.armed else self.walk_cmd[1],
