@@ -4,13 +4,13 @@
 set -uo pipefail
 OUT="$1"
 cd /home/ubuntu/gurdy4
-source /opt/ros/jazzy/setup.bash
+set +u; source /opt/ros/jazzy/setup.bash; set -u     # ROS setup files use unset variables (fails under set -u)
 step() { echo "[inside $(date +%H:%M:%S)] $*"; }
 
 step "colcon build (gurdy4_description, gurdy4_bringup) -> $OUT/build.log"
 ( cd ros2_ws && colcon build --packages-select gurdy4_description gurdy4_bringup ) > "$OUT/build.log" 2>&1 \
   || { step "BUILD FAILED (tail of build.log):"; tail -30 "$OUT/build.log"; exit 2; }
-source ros2_ws/install/setup.bash
+set +u; source ros2_ws/install/setup.bash; set -u
 
 step "xacro check (rigid land-pose legs)"
 xacro ros2_ws/src/gurdy4_description/urdf/gurdy4.urdf.xacro gazebo:=true rigid_legs:=land > "$OUT/gurdy4.urdf" 2> "$OUT/xacro.log" \
