@@ -23,30 +23,49 @@ SCENARIOS = [("forward 0.10 m/s", (0.10, 0.0, 0.0), 30.0), ("forward 0.15 m/s", 
              ("backward 0.10 m/s", (-0.10, 0.0, 0.0), 20.0), ("sideways 0.08 m/s", (0.0, 0.08, 0.0), 20.0),
              ("turn 0.4 rad/s", (0.0, 0.0, 0.4), 20.0), ("stand (zero command)", (0.0, 0.0, 0.0), 20.0)]
 JOINT_TYPES = ["hip_yaw", "hip_pitch", "knee"]
+REWARD = "v1"                                    # set by load() from the run's config.json
+
+
+def _reward_of(ckpt):
+    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ckpt))), "config.json")
+    return json.load(open(cfg)).get("reward", "v1") if os.path.exists(cfg) else "v1"
 
 
 def load(ckpt):
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
     from walk_env import WalkEnv
+    global REWARD
+    REWARD = _reward_of(ckpt)
     vn = ckpt.replace("ckpt_", "vecnorm_").replace(".zip", ".pkl").replace("final.pkl", "vecnorm_final.pkl")
     if os.path.basename(ckpt) == "final.zip":
         vn = os.path.join(os.path.dirname(ckpt), "vecnorm_final.pkl")
-    norm = VecNormalize.load(vn, DummyVecEnv([lambda: WalkEnv(obs_noise=False)]))
+    norm = VecNormalize.load(vn, DummyVecEnv([lambda: WalkEnv(obs_noise=False, reward=REWARD)]))
     norm.training, norm.norm_reward = False, False
     return PPO.load(ckpt, device="cpu"), norm
 
 
 def run(model, norm, cmd, seconds, frames=None, seed=0):
     from walk_env import WalkEnv
-    env = WalkEnv(obs_noise=False, render=frames is not None)
+    env = WalkEnv(obs_noise=False, render=frames is not None, reward=REWARD)
     obs, _ = env.reset(seed=seed, options={"command": cmd})
     n = int(seconds / env.dt)
     vel, falls, slip, ratio = [], 0, [], np.zeros(12)
+    since_reset, over90, nsamp = 0, 0, 0
+    verr, werr, tmean = [], [], []
     for k in range(n):
         a, _ = model.predict(norm.normalize_obs(obs[None]), deterministic=True)
+        env.max_ratio[:] = 0.0                       # per-step peak (the env keeps a running max)
         obs, r, term, trunc, info = env.step(a[0])
-        ratio = np.maximum(ratio, info["max_torque_ratio"])
+        since_reset += 1
+        if since_reset * env.dt > 1.0:               # skip the settle after a reset (drop from 0.16 m)
+            ratio = np.maximum(ratio, info["max_torque_ratio"])
+            over90 += int(np.any(info["max_torque_ratio"] > 0.9))
+            nsamp += 1
+            verr.append(float(np.linalg.norm(info["v_body"][:2] - np.asarray(cmd[:2]))))
+            werr.append(abs(float(info["wz"]) - cmd[2]))
+            rr = info["max_torque_ratio"]
+            tmean.append([rr[i::3].mean() for i in range(3)])
         if k * env.dt >= 2.0:
             vel.append([info["v_body"][0], info["v_body"][1], info["wz"]])
         if frames is not None and k % 3 == 0:
@@ -54,13 +73,18 @@ def run(model, norm, cmd, seconds, frames=None, seed=0):
         if term:
             falls += 1
             obs, _ = env.reset(seed=seed + 1 + falls, options={"command": cmd})
+            since_reset = 0
         elif trunc:
             obs, _ = env.reset(seed=seed + 100 + k, options={"command": cmd})   # episode cap: keep walking
     v = np.mean(vel, axis=0) if vel else np.zeros(3)
     per_type = {t: float(ratio[i::3].max()) for i, t in enumerate(JOINT_TYPES)}
     return {"command": list(cmd), "seconds": seconds, "mean_vx": float(v[0]), "mean_vy": float(v[1]),
             "mean_wz": float(v[2]), "falls": falls, "falls_per_min": falls / (seconds / 60.0),
-            "max_torque_over_rating": per_type}
+            "max_torque_over_rating": per_type, "share_steps_any_joint_over_90pct": over90 / max(1, nsamp),
+            "v_err_mps": float(np.mean(verr)) if verr else float("nan"),
+            "wz_err_rps": float(np.mean(werr)) if werr else float("nan"),
+            "torque_mean_pct": {t: float(np.mean(tmean, axis=0)[i] * 100) if tmean else float("nan")
+                                for i, t in enumerate(JOINT_TYPES)}}
 
 
 def score(res):
@@ -109,12 +133,16 @@ def main():
         print(f"gif: {len(frames)} frames")
     json.dump(out, open(os.path.join(rd, "eval.json"), "w"), indent=2)
     L = [f"# Gurdy 4.0 walking eval: `{a.run}` / `{out['ckpt']}` (MuJoCo, deterministic, no obs noise)", "",
-         "| scenario | command (vx, vy, wz) | mean (vx, vy, wz) | falls / min | max torque / rating: yaw, pitch, knee |",
-         "|---|---|---|---|---|"]
+         "| scenario | command (vx, vy, wz) | mean (vx, vy, wz) | tracking error: |v_xy| m/s, |wz| rad/s | falls / min | torque % of rating, mean: yaw, pitch, knee | torque % max | steps with a joint > 90 % |",
+         "|---|---|---|---|---|---|---|---|"]
     for name, s in out["scenarios"].items():
         t = s["max_torque_over_rating"]
+        tm = s["torque_mean_pct"]
         L.append(f"| {name} | {tuple(s['command'])} | ({s['mean_vx']:+.3f}, {s['mean_vy']:+.3f}, {s['mean_wz']:+.3f}) | "
-                 f"{s['falls_per_min']:.1f} | {t['hip_yaw']:.2f}, {t['hip_pitch']:.2f}, {t['knee']:.2f} |")
+                 f"{s['v_err_mps']:.3f}, {s['wz_err_rps']:.3f} | {s['falls_per_min']:.1f} | "
+                 f"{tm['hip_yaw']:.0f}, {tm['hip_pitch']:.0f}, {tm['knee']:.0f} | "
+                 f"{t['hip_yaw'] * 100:.0f}, {t['hip_pitch'] * 100:.0f}, {t['knee'] * 100:.0f} | "
+                 f"{s['share_steps_any_joint_over_90pct'] * 100:.0f} % |")
     open(os.path.join(rd, "eval.md"), "w").write("\n".join(L) + "\n")
     print("\n".join(L))
 

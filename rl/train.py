@@ -10,6 +10,7 @@ made falling beat surviving).
 """
 import argparse
 import csv
+import json
 import os
 import sys
 import time
@@ -20,11 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 
-def make_env(rank):
+def make_env(rank, reward="v1"):
     def _f():
         from stable_baselines3.common.monitor import Monitor
         from walk_env import WalkEnv
-        e = Monitor(WalkEnv())
+        e = Monitor(WalkEnv(reward=reward))
         e.reset(seed=1000 + rank)
         return e
     return _f
@@ -37,6 +38,7 @@ def main():
     ap.add_argument("--deadline", type=float, default=None, help="unix time to stop at")
     ap.add_argument("--envs", type=int, default=10)
     ap.add_argument("--ckpt-min", type=float, default=15.0)
+    ap.add_argument("--reward", default="v1", choices=["v1", "v2"])
     a = ap.parse_args()
     import torch
     torch.set_num_threads(2)
@@ -47,9 +49,11 @@ def main():
     run = os.path.join(HERE, "runs", a.name)
     ck = os.path.join(run, "checkpoints")
     os.makedirs(ck, exist_ok=True)
+    import json
+    json.dump({"reward": a.reward, "envs": a.envs, "deadline": a.deadline}, open(os.path.join(run, "config.json"), "w"))
     t0 = time.time()
     stop_at = a.deadline if a.deadline else t0 + 60 * (a.minutes or 5)
-    venv = VecNormalize(SubprocVecEnv([make_env(i) for i in range(a.envs)]), norm_obs=True, norm_reward=True,
+    venv = VecNormalize(SubprocVecEnv([make_env(i, a.reward) for i in range(a.envs)]), norm_obs=True, norm_reward=True,
                         clip_obs=10.0, gamma=0.99)
     model = PPO("MlpPolicy", venv, n_steps=1024, batch_size=2560, n_epochs=5, learning_rate=3e-4, gamma=0.99,
                 gae_lambda=0.95, clip_range=0.2, ent_coef=0.0, vf_coef=0.5, max_grad_norm=1.0, target_kl=0.03,
@@ -62,7 +66,8 @@ def main():
             self.next_ck = t0 + 60 * a.ckpt_min
             self.f = open(os.path.join(run, "progress.csv"), "w", newline="")
             self.w = csv.writer(self.f)
-            self.w.writerow(["minutes", "steps", "sps", "ep_rew_mean", "ep_len_mean_s", "penalty_scale"])
+            self.w.writerow(["minutes", "steps", "sps", "ep_rew_mean", "ep_len_mean_s", "penalty_scale", "terms_per_step"])
+            self.tacc, self.tn = {}, 0
 
         def _on_rollout_start(self):
             ps = min(1.0, 0.1 + 0.9 * self.num_timesteps / 4e6)
@@ -74,8 +79,10 @@ def main():
             rew = np.mean([e["r"] for e in buf]) if buf else float("nan")
             ln = np.mean([e["l"] for e in buf]) * 0.02 if buf else float("nan")
             el = time.time() - t0
+            terms = {k: round(v / max(1, self.tn), 4) for k, v in self.tacc.items()}
             self.w.writerow([round(el / 60, 2), self.num_timesteps, round(self.num_timesteps / el), round(rew, 3),
-                             round(ln, 2), round(getattr(self, "ps", 1.0), 3)])
+                             round(ln, 2), round(getattr(self, "ps", 1.0), 3), json.dumps(terms)])
+            self.tacc, self.tn = {}, 0
             self.f.flush()
             print(f"[{el / 60:6.1f} min] {self.num_timesteps:>10d} steps  {self.num_timesteps / el:6.0f} sps  "
                   f"ep_rew {rew:8.2f}  ep_len {ln:5.2f} s", flush=True)
@@ -87,6 +94,10 @@ def main():
                 self.next_ck += 60 * a.ckpt_min
 
         def _on_step(self):
+            for inf in self.locals.get("infos", []):
+                for k, v in inf.get("terms", {}).items():
+                    self.tacc[k] = self.tacc.get(k, 0.0) + float(v)
+                self.tn += 1
             return time.time() < stop_at
 
     try:
