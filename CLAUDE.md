@@ -67,8 +67,18 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   **Gazebo scripts (NOT RUN):** `scripts/mode_switch_test.sh`, `scripts/claw_mission_test.sh`. Thresholds are in
   `gurdy4_modes/config/mission_tests.yaml`, committed first; runbook `docs/mission_tests_runbook.md`. The offline dry
   runs pass.
-* Next: run `scripts/first_flight.sh`, then the two mission tests; then S2 (GzCli backend + measured reset timings)
-  and S3 with `docs/flight_control.md` section 7.
+* 2026-11-27 evening, **first Gazebo runs** (dev, 1 run each; results in `docs/results/`):
+  * first_flight **PASS**: altitude error 2 mm max, drift 3.7 cm, tilt 1.9 deg, touchdown 0.148 m/s;
+  * mode_switch **PASS** on run 2: walk-fly-walk + aborted flight, touchdown 0.154 / 0.184 m/s;
+  * claw_mission **FAIL**: the takeoff was cancelled by the leg gate (stand -> land pose not reached in 3 s).
+    Hips reached 0.15 rad; the knees stalled 0.04-0.10 rad short of -0.15 at the 0.61 N.m servo-rated effort cap
+    (probably foot friction while the feet slide outward). Not "fixed" by raising torque, lowering friction or
+    loosening the gate.
+
+  Setup fixes: `set -u` around setup.bash; colcon `--packages-up-to`; FlyTo re-issues the goal after an arrival
+  overshoot; the rigid-leg contact height.
+* Next: the claw leg-pose problem (S4: knee torque vs foot friction, leg-pose sequencing, or a stronger knee servo;
+  a design decision for the user). Then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

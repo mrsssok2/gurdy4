@@ -91,6 +91,7 @@ class RosRobot:
         self.obj = obj
         self.plant = GzClawPlant(self) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
+        self.diag: dict = {}
         self.teleport_to(*start_xy)
 
     def _height(self):
@@ -179,9 +180,12 @@ class RosRobot:
                 self.legs_moving = S.t < self.leg_target_t
             else:
                 tgt = self.rcfg["legs"]["poses"][self.leg_pose]
-                errs = [abs(S.joints.get(f"{j}_{i}", 1e9) - q) for i in range(self.rcfg["legs"]["count"])
-                        for j, q in zip(LEG_JOINTS, tgt)]
+                names = [f"{j}_{i}" for i in range(self.rcfg["legs"]["count"]) for j in LEG_JOINTS]
+                errs = [abs(S.joints.get(n, 1e9) - q) for n, q in zip(names, tgt * self.rcfg["legs"]["count"])]
                 self.legs_moving = max(errs) > 0.05 or S.t < self.leg_target_t
+                k = max(range(len(errs)), key=lambda i: errs[i])
+                self.diag["leg_err"] = {"pose": self.leg_pose, "worst_joint": names[k], "err_rad": round(errs[k], 4),
+                                        "joints": {n: round(S.joints.get(n, float("nan")), 4) for n in names}}
         if self.claw is not None:
             self.claw.update(dt)
         st = self.state()

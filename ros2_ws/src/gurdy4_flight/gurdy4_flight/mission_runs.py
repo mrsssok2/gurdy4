@@ -236,7 +236,7 @@ def run_claw(make_backend, T=None, seconds=None):
     _safety(c, rec, P)
     _check(c, "mission_time_s", rec.t, P["mission_time_max_s"], rec.t <= P["mission_time_max_s"], "s")
     ok = all(ch["ok"] for ch in c.values())
-    return {"test": "claw_mission", "pass": ok, "episodes": {"claw": {"status": m.status, "reason": m.reason,
+    return {"test": "claw_mission", "pass": ok, "diag": getattr(r, "diag", {}), "episodes": {"claw": {"status": m.status, "reason": m.reason,
             "checks": c, "modes": rec.modes(), "log": m.log}}}
 
 
