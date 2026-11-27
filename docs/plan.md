@@ -50,8 +50,9 @@ teleports whenever walking or flying is not what is being tested, and turns on c
 | servo torque at 56 % in the crawl stance with payload | servo overheating (hardware) | in sim: effort limits in the URDF; for hardware: bigger servos or a shorter femur |
 | gripping in Gazebo (light objects, friction, prismatic fingers) | flaky grasps | reuse Gurdy 3.0's grasp lessons (friction, mass, inertia); confirmed-grip rule |
 | downwash on the floor objects / claw | objects blown away | no hovering grasp in v1; land before grasping |
-| flight time of about 3.2 min (S1: racing motors hover at 22 % throttle, measured table) | missions run out of air time | walk by default; 30 % reserve rule; fly only short hops; S1b motor / battery options |
-| the time-only walk/fly cost flies most legs over about 5 m | battery used up on hops walking would do | the energy term option in the S8 decision; dev-set check |
+| flight time: 3.2 min with the S1 racing motors -> **6.5 min** with the F90 1300KV + 7-inch (efficiency pass) | missions run out of air time | walk by default; energy-priced decision; reserve rules; Li-ion option (about 15 min) if the mass target is relaxed |
+| the 7-inch footprint (0.492 m) leaves 8 mm spare in 1.0 m doors under the flight-width rule | real doors narrower than 1.0 m are walk-only | the door-width check in the offline checks; walk through narrow doors |
+| the energy price (133 s/Wh) is a design choice, not measured preference | walks legs the user would rather have flown | the user can say "fly"; tune the price on a dev set in S8 (never on held-out) |
 | the trench is invisible to the 2D LiDAR | walking into the trench in a real deployment | map / ground truth now; down-camera hole detection later |
 | the lab4 cap of 0.6 m (1.0 m walls) | "fly over" is mostly boxes, not walls; aerial search gain is small | `lab4_air` (2.5 m walls, cap 1.5 m) for flight tests; lab4 stays the Gurdy 3.0 baseline |
 | RAM: Gazebo + agent + Ollama on 8 GB WSL | OOM | one heavy job at a time; headless Gazebo; small cameras |

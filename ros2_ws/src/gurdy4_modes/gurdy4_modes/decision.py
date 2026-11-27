@@ -1,8 +1,17 @@
-"""Walk or fly, per route leg (design.md 7). Pure function of the leg geometry, the robot state, config and flags.
+"""Walk or fly, per route leg (design.md 8). Pure function of the leg geometry, the robot state, config and flags.
 
-The route planner (VLN / Nav2 later, a mock today) fills a LegInfo: the walking path (None = no walkable path) and the
-flying path, each with the facts that make it feasible or not. decide() applies the HARD rules first (safety, physics),
-then, only if both are feasible, a simple time cost with a fly penalty. Every reason is kept for the agent's reply.
+The route planner (World3D / VLN later) fills a LegInfo: the walking path (None = no walkable path) and the flying path,
+each with the facts that make it feasible or not. decide() applies the HARD rules first (safety, physics, battery
+reserves), then, only if both are feasible, a cost = time + energy price (+ a fly penalty). Every reason is kept for
+the agent's reply.
+
+Energy (from robot.yaml through state.py):
+  walking  Wh = walking power (27 W) x length / walk speed                       ~0.075 Wh per metre
+  flying   Wh = hover power at this payload x (length / fly speed + takeoff + landing time)
+Price of energy: decision.energy_s_per_wh; null = 3600 / walking power, i.e. 1 Wh is worth the walking time it would
+buy (about 133 s). Battery reserve rule: after the leg the battery must still cover WALKING HOME (LegInfo.home_walk_m)
+and keep battery.reserve_pct; if home cannot be walked to from the goal (a shelf top, past the trench) the flight must
+leave at least takeoff_min_pct, so the robot is never stranded where only flying gets it out.
 """
 from __future__ import annotations
 
@@ -24,6 +33,7 @@ class LegInfo:
     landing_clear: bool = True             # the end point is a clear landing spot
     via_avoided_room: bool = False         # either path enters / crosses an avoided room (planners should never return one)
     user_pref: str | None = None           # "walk" | "fly" from the instruction, or None
+    home_walk_m: float | None = 0.0        # walking distance goal -> home (0 = not checked; None = home not walkable)
 
 
 @dataclass
@@ -32,8 +42,13 @@ class Decision:
     reasons: list = field(default_factory=list)
     walk_s: float | None = None
     fly_s: float | None = None
+    walk_wh: float | None = None
+    fly_wh: float | None = None
+    walk_cost_s: float | None = None
+    fly_cost_s: float | None = None
     cruise_alt_m: float | None = None
     battery_after_fly_pct: float | None = None
+    battery_after_walk_pct: float | None = None
     fly_blockers: list = field(default_factory=list)
     walk_blockers: list = field(default_factory=list)
 
@@ -42,10 +57,18 @@ def _takeoff_land_s(robot_cfg, alt):
     return 3.0 + alt / robot_cfg["speeds"]["climb_mps"] + 2.0 + alt / 0.3 + 3.0
 
 
+def energy_price_s_per_wh(cfg, robot_cfg) -> float:
+    v = cfg["decision"].get("energy_s_per_wh")
+    return 3600.0 / walk_power_w(robot_cfg) if v is None else float(v)
+
+
 def decide(leg: LegInfo, state, cfg: dict, flags: dict, robot_cfg: dict) -> Decision:
     f, b, w, dc = cfg["flight"], cfg["battery"], cfg["walk"], cfg["decision"]
     sp = robot_cfg["speeds"]
     d = Decision(None)
+    reserve = b.get("reserve_pct", b["critical_pct"])
+    home_pct = (pct_of_battery(robot_cfg, walk_power_w(robot_cfg) * leg.home_walk_m / sp["walk_mps"])
+                if leg.home_walk_m else 0.0)
 
     if leg.via_avoided_room:
         d.reasons.append("the route goes through an avoided room: refused (an avoided room is never entered or flown over)")
@@ -60,10 +83,14 @@ def decide(leg: LegInfo, state, cfg: dict, flags: dict, robot_cfg: dict) -> Deci
             wb.append(f"a {leg.walk_max_step_m * 100:.0f} cm step (max {w['max_step_m'] * 100:.0f} cm)")
         if leg.walk_min_width_m < w["min_width_m"]:
             wb.append(f"a {leg.walk_min_width_m:.2f} m gap is too narrow to walk")
-        e_walk = walk_power_w(robot_cfg) * leg.walk_length_m / sp["walk_mps"]
-        if state.battery_pct - pct_of_battery(robot_cfg, e_walk) < b["critical_pct"]:
-            wb.append("not enough battery to walk it")
         d.walk_s = leg.walk_length_m / sp["walk_mps"]
+        d.walk_wh = walk_power_w(robot_cfg) * d.walk_s / 3600.0
+        d.battery_after_walk_pct = state.battery_pct - pct_of_battery(robot_cfg, d.walk_wh * 3600.0)
+        if leg.home_walk_m is None:
+            pass                               # walking there and not walking back: only a later flight could; not checked here
+        elif d.battery_after_walk_pct - home_pct < reserve:
+            wb.append(f"walking there would leave {d.battery_after_walk_pct:.0f} %, not enough to walk home "
+                      f"({home_pct:.0f} %) and keep the {reserve} % reserve")
 
     # ---------------- flying feasibility
     fb = d.fly_blockers
@@ -90,12 +117,16 @@ def decide(leg: LegInfo, state, cfg: dict, flags: dict, robot_cfg: dict) -> Deci
             fb.append("flying with an object is switched off")
         if state.battery_pct < b["takeoff_min_pct"]:
             fb.append(f"battery {state.battery_pct:.0f} % is below the {b['takeoff_min_pct']} % needed to take off")
-        t_air = leg.fly_length_m / sp["fly_mps"] + _takeoff_land_s(robot_cfg, alt)
-        used = pct_of_battery(robot_cfg, hover_power_w(robot_cfg, state.payload_kg) * t_air)
-        d.battery_after_fly_pct = state.battery_pct - used
+        d.fly_s = leg.fly_length_m / sp["fly_mps"] + _takeoff_land_s(robot_cfg, alt)
+        d.fly_wh = hover_power_w(robot_cfg, state.payload_kg) * d.fly_s / 3600.0
+        d.battery_after_fly_pct = state.battery_pct - pct_of_battery(robot_cfg, d.fly_wh * 3600.0)
         if d.battery_after_fly_pct < b["reserve_after_flight_pct"]:
-            fb.append(f"the flight would leave {d.battery_after_fly_pct:.0f} % (reserve {b['reserve_after_flight_pct']} %)")
-        d.fly_s = t_air
+            fb.append(f"the flight would leave {d.battery_after_fly_pct:.0f} % (flight reserve {b['reserve_after_flight_pct']} %)")
+        elif leg.home_walk_m is None and d.battery_after_fly_pct < b["takeoff_min_pct"]:
+            fb.append(f"it would land where it cannot walk out with {d.battery_after_fly_pct:.0f} %, below the "
+                      f"{b['takeoff_min_pct']} % needed to take off again (stranded)")
+        elif leg.home_walk_m and d.battery_after_fly_pct - home_pct < reserve:
+            fb.append(f"the flight would leave {d.battery_after_fly_pct:.0f} %, not enough to walk home and keep {reserve} %")
 
     can_walk, can_fly = not wb, not fb
     if not can_walk and not can_fly:
@@ -132,14 +163,19 @@ def decide(leg: LegInfo, state, cfg: dict, flags: dict, robot_cfg: dict) -> Deci
         d.mode = "walk"
         d.reasons.append("walking (automatic flying is switched off)")
         return d
-    fly_cost = d.fly_s + dc["fly_penalty_s"]
+    price = energy_price_s_per_wh(cfg, robot_cfg)
+    d.walk_cost_s = d.walk_s + price * d.walk_wh
+    d.fly_cost_s = d.fly_s + dc["fly_penalty_s"] + price * d.fly_wh
     if leg.fly_length_m < dc["min_fly_distance_m"]:
         d.mode = "walk"
         d.reasons.append(f"walking: {leg.fly_length_m:.1f} m is too short to be worth a takeoff")
-    elif fly_cost <= (1.0 - dc["fly_gain_min"]) * d.walk_s:
+    elif d.fly_cost_s <= (1.0 - dc["fly_gain_min"]) * d.walk_cost_s:
         d.mode = "fly"
-        d.reasons.append(f"flying: about {d.fly_s:.0f} s instead of {d.walk_s:.0f} s walking")
+        d.reasons.append(f"flying: about {d.fly_s:.0f} s and {d.fly_wh:.2f} Wh instead of {d.walk_s:.0f} s and "
+                         f"{d.walk_wh:.2f} Wh walking")
     else:
         d.mode = "walk"
-        d.reasons.append(f"walking: flying saves too little ({d.fly_s:.0f} s + takeoff cost vs {d.walk_s:.0f} s)")
+        why = "flying saves too little" if price == 0 else "flying costs too much battery for the time it saves"
+        d.reasons.append(f"walking: {why} ({d.fly_s:.0f} s / {d.fly_wh:.2f} Wh flying vs {d.walk_s:.0f} s / "
+                         f"{d.walk_wh:.2f} Wh walking)")
     return d

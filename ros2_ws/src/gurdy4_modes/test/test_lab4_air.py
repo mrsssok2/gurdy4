@@ -25,10 +25,10 @@ def world():
     return World3D.from_gt(GT, cfg, speeds=rcfg["speeds"])
 
 
-def go(world, start, goal, target=None, payload=0.0, user_pref=None, **flags):
+def go(world, start, goal, target=None, payload=0.0, user_pref=None, battery=100.0, home=None, **flags):
     cfg, f, rcfg = load_all(**flags)
-    info, wp, fp = world.leg(start, goal, target, user_pref)
-    d = decide(info, RobotState(payload_kg=payload, grip_confirmed=True), cfg, f, rcfg)
+    info, wp, fp = world.leg(start, goal, target, user_pref, home=home)
+    d = decide(info, RobotState(battery_pct=battery, payload_kg=payload, grip_confirmed=True), cfg, f, rcfg)
     return d, info, wp, fp
 
 
@@ -88,12 +88,23 @@ def test_go_to_the_toolbox_past_the_trench_flies(world):
     assert d.mode == "fly" and wp is None and "no walkable path" in d.reasons[0]
 
 
-def test_clutter_is_faster_to_fly_over(world):
+def test_clutter_is_faster_to_fly_over_but_walked_on_energy(world):
+    """Flying over the clutter is 4x faster (18 s vs 76 s) but costs ~2x the energy (1.16 vs 0.57 Wh): the time-only
+    rule flies, the default energy-priced rule walks (changed 2026-11-27, design.md 8)."""
+    from gurdy4_modes.config import with_changes
     barrel_front = (2.8, 4.85)                                       # 0.6 m standoff south of the red barrel
     d, info, wp, fp = go(world, (3.3, 0.0), barrel_front, **ON)
     assert wp is not None and fp is not None                         # walking IS possible (the east lane)
     assert wp.length > 1.3 * fp.length and fp.level == 0.6           # clutter tops 0.25 m: cleared at 0.6 m
-    assert d.mode == "fly"
+    assert d.mode == "walk" and "battery" in d.reasons[0]
+    cfg, f, rcfg = load_all(**ON)
+    d0 = decide(info, RobotState(), with_changes(cfg, **{"decision.energy_s_per_wh": 0}), f, rcfg)
+    assert d0.mode == "fly"
+
+
+def test_shelf_at_44_percent_would_strand_the_robot(world):
+    d, *_ = go(world, SPAWN, obj(world, "can_shelf"), "can_shelf", battery=44.0, home=SPAWN, **ON)
+    assert d.mode is None and any("stranded" in r for r in d.reasons)
 
 
 # ------------------------------------------------------------------ walking is right

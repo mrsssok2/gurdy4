@@ -25,6 +25,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     planner: 20 walk/fly mission tests;
   * world-reset harness `gurdy4_core/sim_reset.py` on FakeGz: 14 tests. GzCli **not run**;
   * 90 offline tests (about 2 s).
+* 2026-11-27 efficiency pass (light work):
+  * propulsion is now the **T-Motor F90 1300KV + Gemfan 7042** (7-inch, datasheet table): 1376 g, T/W 5.16, **6.5 min**
+    of flight with payload (was 3.2). The 0.492 m footprint leaves 8 mm in 1.0 m doors. Li-ion (about 15 min) was
+    rejected: 1.58 kg and T/W 2.2 at its 45 A limit. Comparison in `docs/parts.md`;
+  * the walk/fly decision is now **energy-priced** (1 Wh = 133 s, the walking time it buys) with reserve rules (walk
+    home + 15 %; never stranded below 40 % where only flying gets out). 3 lab4_air decisions changed fly -> walk
+    (design.md 11; `scripts/mission_table.py`). 96 offline tests.
 * Next: S2 (ROS container, spawn, GzCli backend + measured reset timings).
 
 ## The user

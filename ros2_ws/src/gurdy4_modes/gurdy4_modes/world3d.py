@@ -7,8 +7,8 @@ The grid is 5 cm; obstacles are inflated analytically (distance from each cell c
   walking:  walls, floor holes, platforms, objects taller than a step, people (+ walk person distance), avoided rooms;
             inflation = walk width / 2 (0.275 m) -> any gap the planner passes is >= 0.55 m wide.
   flying at level L: walls (z range overlapping 0..L), objects / platforms whose top + clearance > L, people
-            (+ 1.5 m), avoided rooms; inflation = footprint radius + 0.15 m (0.35 m) -> 1.0 m doors pass, the
-            0.95 m width rule is checked on the doors the path crosses.
+            (+ 1.5 m), avoided rooms; inflation = footprint radius + 0.15 m (0.40 m) -> 1.0 m doors pass, the
+            0.99 m width rule is checked on the doors the path crosses.
 Shortest paths: scipy csgraph Dijkstra on the 8-connected grid (milliseconds).
 Known simplifications (honest): flights are one constant level per leg (no climbing over just one obstacle),
 2D distance only (climb / descent costed in decide() via the takeoff/landing time), people are static.
@@ -218,7 +218,7 @@ class World3D:
         if key in self._cache:
             return self._cache[key]
         f = self.cfg["flight"]
-        infl = 0.225 + 0.15
+        infl = f["footprint_radius_m"] + 0.15
         clr = f["obstacle_clearance_m"]
         X, Y = self.X, self.Y
         m = ~np.vectorize(lambda x, y: self.room_of(x, y) is not None)(X, Y)
@@ -233,7 +233,7 @@ class World3D:
                 m |= _fp_dist(X, Y, o) <= infl
         for px, py in self.people:
             m |= np.hypot(X - px, Y - py) < f["person_min_distance_m"]
-        m |= self._avoid_mask(0.225)
+        m |= self._avoid_mask(f["footprint_radius_m"])
         self._cache[key] = m
         return m
 
@@ -297,10 +297,10 @@ class World3D:
                     doors.add(k)
             p.min_person_m = min(p.min_person_m, self.nearest_person(x, y))
             for o in self.gt["objects"]:
-                if o["name"] not in ignore and self._pt_fp_dist(x, y, o) < 0.225:
+                if o["name"] not in ignore and self._pt_fp_dist(x, y, o) < self.cfg["flight"]["footprint_radius_m"]:
                     top = max(top, o["top"])
             for pl in self.gt["platforms"]:
-                if pl["name"] not in ignore and float(_rect_dist(np.array(x), np.array(y), pl["rect"])) < 0.225:
+                if pl["name"] not in ignore and float(_rect_dist(np.array(x), np.array(y), pl["rect"])) < self.cfg["flight"]["footprint_radius_m"]:
                     top = max(top, pl["top"])
         p.doors, p.obstacle_top_m = sorted(doors), top
         return p
@@ -340,8 +340,8 @@ class World3D:
         p.obstacle_top_m = max(p.obstacle_top_m, g_top, s_top)
         return p
 
-    def leg(self, start, goal, target=None, user_pref=None):
-        """-> (LegInfo, walk Path2D | None, fly Path2D | None)."""
+    def leg(self, start, goal, target=None, user_pref=None, home=None):
+        """-> (LegInfo, walk Path2D | None, fly Path2D | None). home: (x, y) for the walk-home reserve rule."""
         w = self.walk_path(start, goal, target)
         fl = self.fly_path(start, goal, target)
         goal_room = self.room_of(*goal[:2])
@@ -367,4 +367,7 @@ class World3D:
             landing_clear=ok,
             via_avoided_room=via_avoid,
             user_pref=user_pref)
+        if home is not None:
+            hp = self.walk_path(goal, home)
+            info.home_walk_m = hp.length if hp else None
         return info, w, fl

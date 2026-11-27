@@ -9,7 +9,7 @@ between walking and flying.
 * The design, xacro, offline checks, mode manager, walk/fly decision, the `lab4_air` world + 3D route planner, and the
   world-reset harness exist. They are tested on mocks: 90 tests, about 2 s.
 * **Nothing has run in ROS or Gazebo yet.**
-* S1 picked real parts (`docs/parts.md`). Every number carries `src: datasheet | testbench | estimate`. Hover power
+* S1 picked real parts, and the efficiency pass replaced the propulsion (`docs/parts.md`). Every number carries `src: datasheet | testbench | estimate`. Hover power
   comes from a measured thrust/power table. Nothing has been bought or weighed by us.
 * The numbers come from `scripts/check_description.py`, which reads
   `ros2_ws/src/gurdy4_description/config/robot.yaml`. Re-run it after any change and paste the tables back in here.
@@ -18,8 +18,9 @@ between walking and flying.
 
 ## 1. Concept and requirements
 
-* **Body:** an X quadcopter. Wheelbase 0.25 m, 5.1-inch props (Gemfan 5149) with ring guards, Emax RSII 2306 motors,
-  and a 6S 1500 mAh battery on top (S1; S0 had 0.28 m / 6-inch / 4S).
+* **Body:** an X quadcopter. Wheelbase 0.30 m, 7-inch props (Gemfan 7042) with ring guards, T-Motor F90 1300KV motors,
+  and a 6S 1500 mAh battery on top. History: S0 had 0.28 m / 6-inch / 4S; S1 had 0.25 m / 5.1-inch / Emax 2306; the
+  efficiency pass moved to the F90.
 * **Legs:** 4 light legs with 3 joints each (hip yaw, hip pitch, knee). They walk (crawl gait) and act as landing gear.
   They are mounted **between** the arms (at 0 / 90 / 180 / 270 deg, while the rotors sit at 45 deg) so they stay out of the
   downwash. They can fold in flight (flag `leg_tuck_in_flight`, off by default: the legs stay in the landing pose).
@@ -34,14 +35,14 @@ between walking and flying.
 
 | group | mass (g) | what |
 |---|---|---|
-| frame + arms | 148 | carbon plates 100 (est.), 4 arms x 12 (est.) |
-| motors + props + guards | 176 | 4 x (Emax RSII 2306 27.4 testbench + Gemfan 5149 4.5 est. + guard 12 est.) |
+| frame + arms | 164 | carbon plates 100 (est.), 4 arms x 16 (est.) |
+| motors + props + guards | 286 | 4 x (T-Motor F90 1300KV 46.6 datasheet + Gemfan 7042 7 est. + guard 18 est.) |
 | battery | 232 | CNHL Black V2.0 6S 1500 mAh, 33.3 Wh (datasheet) |
 | avionics | 76 | Matek H743-SLIM 7 (ds), BLS 50A ESC 8 (est.), Pi Zero 2 W 16 (est.), wiring + BECs 45 (est.) |
 | legs (4 x 3 servos + links) | 460 | per leg: KST X12-508 yaw 20 + X15-1809 pitch 45 + X12-508 knee 20 (datasheets), links 30 (est.) |
 | claw | 46 | KST X12-508 20 (ds) + housing 10 + 2 fingers x 8 (est.) |
 | sensors | 112 | LD06 42, OAK-D Lite 61, MTF-01 4.5 (datasheets), down camera 4 (est.) |
-| **total (no payload)** | **1249** | S0 estimate was 1301 |
+| **total (no payload)** | **1376** | S0 estimate 1301; S1 (Emax 2306) 1249 |
 | design payload | 100 | lab4_fetch / lab4_air objects weigh 30-80 g |
 
 The URDF link masses are sums of these items: each item belongs to exactly one link, so the URDF total equals the
@@ -49,39 +50,36 @@ budget to 1e-9 kg (checked).
 
 ### 2.2 Thrust, power, endurance
 
-| quantity | value |
+| quantity | value (S1 Emax 2306 in brackets) |
 |---|---|
-| max thrust (4 x 1704 gf measured x 0.9 guard / sag derating) | 60.2 N (6133 gf) |
-| hover thrust per motor, with payload | 3.31 N (337 gf) |
-| **T/W empty / with payload** | **4.91 / 4.55** (target >= 2.0) |
-| hover throttle (thrust fraction), with payload | 0.22 |
-| hover power, empty / with payload (incl. 9 W avionics) | 470 / 505 W |
-| **flight time**, empty / with payload (80 % of the battery) | **3.4 / 3.2 min** |
+| max thrust (4 x 2117 gf datasheet x 0.9 guard / sag derating) | 74.8 N, 7621 gf (60.2 N) |
+| hover thrust per motor, with payload | 3.62 N, 369 gf |
+| **T/W empty / with payload** | **5.54 / 5.16** (4.91 / 4.55); target >= 2.0 |
+| hover thrust fraction, with payload | 0.19, about 35 % throttle in the table (0.22) |
+| hover power, empty / with payload (incl. 9 W avionics) | 226 / 246 W (470 / 505 W) |
+| **flight time**, empty / with payload (80 % of the battery) | **7.1 / 6.5 min** (3.4 / 3.2 min) |
 | walking power / time | 27 W / **59 min** |
 | standing still (servos holding) | 107 min |
-| energy per metre: fly (0.8 m/s) / walk (0.1 m/s) | 631 / 270 J/m |
-| one takeoff + landing to 0.8 m | 12.7 s, 6.4 kJ (= 24 m of walking) |
+| energy per metre at cruise: fly (0.8 m/s) / walk (0.1 m/s) | 308 / 270 J/m (631 / 270) |
+| one takeoff + landing to 0.8 m | 12.7 s, 3.1 kJ = 0.86 Wh = 12 m of walking (6.4 kJ) |
+| full-throttle current | 4 x 41.3 A = 165 A, 85 % of the 195 A battery rating (checked) |
 
-**Hover power.** It is interpolated linearly in the measured [thrust, electrical W] table of this motor + prop at 6S
-(miniquadtestbench: 204 g at 71 W, 594 g at 192 W, 1144 g at 450 W, 1704 g at 809 W). Each rotor must make its share
-of the thrust / 0.9 to cover guard losses. S0's momentum-theory model (FM 0.55 x eta 0.75) gave 304 W, which was
-**too optimistic**. Forward flight is costed at hover power, which is conservative at 0.8 m/s.
+**Hover power.** It is interpolated linearly in the manufacturer's [thrust, electrical W] table for the F90 KV1300 +
+GF 7042 at 6S (320 g at 43 W, 434 g at 63.5 W, 836 g at 174 W, 2117 g at 971 W). Each rotor must make its share of
+the thrust / 0.9 to cover guard losses. Forward flight is costed at hover power, which is conservative at 0.8 m/s.
 
 **What this means for the design.**
-* Flying is about 8x faster but costs about 2.3x more energy per metre, plus a fixed 6.4 kJ for each takeoff and
-  landing.
-* The racing-class motors give far more thrust than needed: hover is at 22 % throttle, where they are inefficient.
-  So flight time is short (about 3 min), while walking lasts about 1 hour.
-* The robot therefore **walks by default and flies short hops**. A 6 m hop takes about 20 s and uses about 8 % of
-  the battery.
-* Options are in `docs/parts.md`: a 6S 2200 mAh battery gives about 4.3 min; an efficient-hover motor + prop needs a
-  thrust-stand measurement first.
+* Per metre at cruise, flying (308 J/m) now costs about the same as walking (270 J/m).
+* What makes short hops expensive is the **fixed 0.86 Wh for each takeoff + landing**. It is why the energy-priced
+  decision (section 8) still walks most legs that can be walked.
+* Flight time is about 6.5 min with payload; walking lasts about 1 hour.
+* The option comparison (5.1-inch / 7-inch, LiPo / Li-ion) is in `docs/parts.md`, "Propulsion options".
 
 **What needs measuring (S1b / hardware):** motor + prop thrust and power on a stand with the guards, the real masses
 (frame, ESC, SBC, props, guards and links are estimates), the battery's usable energy, and the walking power.
 
 **Sensitivity (unit tests).**
-* A 0.60 kg battery gives 1.62 kg: over the mass target (`test_checks_catch_heavy_battery`).
+* A 0.60 kg battery gives about 1.75 kg: over the mass target (`test_checks_catch_heavy_battery`).
 * Motors with about 660 gf would fail T/W 2.0 with the payload (`test_checks_catch_weak_motors`).
 
 ## 3. Legs
@@ -99,10 +97,10 @@ of the thrust / 0.9 to cover guard losses. S0's momentum-theory model (FM 0.55 x
 | claw tip above the floor: stand / land / crouch | 0.042 / 0.054 / 0.007 m |
 | claw housing above the floor: tall | 0.159 m (clears a 15 cm object; check >= 0.155) |
 | 4-foot stance margin (CoM to the edge of the foot diamond) | 0.112 m |
-| footprint diameter (any yaw) | 0.40 m (rotor guards; feet 0.34 m) |
+| footprint diameter (any yaw) | 0.492 m (7-inch rotor guards; feet 0.34 m); flight width 0.992 m fits 1.0 m doors |
 
 Legs sit **between the arms**. The offline check samples points along every leg in the land, tuck and stand poses
-and confirms that all of them are outside every prop disc (closest: 2.3 cm). With the legs under the arms the check
+and confirms that all of them are outside every prop disc (closest: 1.7 cm with the 7-inch props). With the legs under the arms the check
 fails (unit test).
 
 ### 3.2 Loads and servos
@@ -180,7 +178,7 @@ Gazebo sensors default **off** (args `lidar`, `cameras`). Each test turns on onl
 
 ## 6. Flight control plan
 
-1. **Stage S3: Gazebo built-ins.** One `MulticopterMotorModel` per rotor (thrust = k_f w^2, k_f = 1.504e-5 for 15.04 N
+1. **Stage S3: Gazebo built-ins.** One `MulticopterMotorModel` per rotor (thrust = k_f w^2, k_f = 1.869e-5 for 18.69 N
    at w_max = 1000 rad/s in sim) plus `MulticopterVelocityControl` (twist in, motor speeds out; gains copied from the
    gz-sim X3 example, retune). The mode manager switches it on (`enable`) only after the takeoff checks pass and off
    after touchdown. A small node in `gurdy4_flight` turns position / altitude goals into twists, and Gazebo's pose
@@ -245,12 +243,24 @@ landing spot is clear, and whether the instruction said "walk" or "fly". `decide
 4. **The user's word wins if it is safe.** "fly" with flying not possible -> walk and say why. "walk" with walking not
    possible -> refuse; it never flies unasked.
 5. **Only one option works.** Use it. If only flying works but `auto_mode_choice` is off, ask the user to say "fly".
-6. **Both work** (and `auto_mode_choice` is on): walk if the leg is under 3 m. Fly only if fly time + 12.7 s
-   takeoff/landing + a 20 s penalty (noise, risk) is <= 75 % of the walking time. In lab4, A -> D (8 m walking, about
-   6 m flying) is flown. 3.5 m legs are walked.
+6. **Both work** (and `auto_mode_choice` is on):
+   * walk if the leg is under 3 m;
+   * otherwise compare **cost = time + energy price x Wh**, with a 20 s penalty (noise, risk) added to flying:
+     * walking Wh = 27 W x the walking time;
+     * flying Wh = the hover power at this payload x (flight time + 12.7 s takeoff / landing);
+     * the price (`decision.energy_s_per_wh: null`) = 3600 / walking power = **133 s per Wh**: 1 Wh is worth the
+       walking time it would buy. `0` gives back the old time-only rule.
+   * Fly only if the flying cost is <= 75 % of the walking cost. In practice flying wins when walking takes about
+     6x longer than flying (or walking is impossible).
+7. **Battery reserve rules** (hard; they run before the cost):
+   * walking: after the leg, the battery must still cover **walking home** (`LegInfo.home_walk_m`, planned by
+     World3D) and keep a 15 % reserve (`battery.reserve_pct`);
+   * flying: after the leg, at least the 30 % flight reserve;
+   * when home cannot be walked to from the goal (a shelf top, past the trench), at least 40 % (the takeoff minimum),
+     so the robot is **never stranded** where only flying gets it out.
 
 Every decision returns its reasons, which the agent reads out ("walking: flying would pass 0.8 m from a person").
-Tests: `test_decision.py` (21 tests).
+Tests: `test_decision.py` (26 tests).
 
 ## 9. Safety rules (flight)
 
@@ -349,24 +359,69 @@ doorways, and adds:
 * flying: at fixed levels 0.6 / 0.9 / 1.2 / 1.5 m, inflated by 0.375 m; anything whose top + 0.3 m is above the level
   is blocked, and people get +1.5 m.
 
-It finds shortest paths with Dijkstra (scipy, milliseconds), fills `LegInfo`, and `decide()` chooses. Results
-(`test_lab4_air.py`, 20 tests):
+It finds shortest paths with Dijkstra (scipy, milliseconds), fills `LegInfo` (including the walk-home distance), and
+`decide()` chooses. The table below is printed by `scripts/mission_table.py` (F90 propulsion; flags flight / auto
+choice / carry in flight on). Tests: `test_lab4_air.py` (21).
 
-| mission (start -> goal) | walk | fly | decision |
+**Energy-priced rule (default since 2026-11-27):**
+
+| mission | walk m / s / Wh | fly m / s / Wh (level) | decision | reason |
+|---|---|---|---|---|
+| bring me the can on the shelf (to the shelf) | none | 9.5 / 27 / 1.73 (1.5 m) | **fly** | flying: walking is impossible (no walkable path) |
+| ... back with the 60 g can | none | 8.9 / 27 / 1.82 (1.5 m) | **fly** | flying: walking is impossible (no walkable path) |
+| bring me the box on the table (to the table) | none | 10.4 / 28 / 1.76 (1.2 m) | **fly** | flying: walking is impossible (no walkable path) |
+| go to the toolbox past the trench | none | 5.9 / 19 / 1.19 (0.6 m) | **fly** | flying: walking is impossible (no walkable path) |
+| room B west -> red barrel (behind the clutter) | 7.6 / 76 / 0.57 | 5.6 / 18 / 1.16 (0.6 m) | **walk** | walking: flying costs too much battery for the time it saves (18 s / 1.16 Wh flying vs 76 s / 0.57 Wh walking) |
+| spawn -> red barrel | 11.0 / 110 / 0.82 | 9.1 / 23 / 1.44 (0.6 m) | **walk** | walking: flying costs too much battery for the time it saves (23 s / 1.44 Wh flying vs 110 s / 0.82 Wh walking) |
+| go to room B | 3.7 / 37 / 0.28 | 3.8 / 16 / 1.02 (0.6 m) | **walk** | walking: flying costs too much battery for the time it saves (16 s / 1.02 Wh flying vs 37 s / 0.28 Wh walking) |
+| go to room C | 3.6 / 36 / 0.27 | 11.2 / 25 / 1.60 (0.6 m) | **walk** | walking: flying costs too much battery for the time it saves (25 s / 1.60 Wh flying vs 36 s / 0.27 Wh walking) |
+| go to room D | 7.4 / 74 / 0.56 | 7.6 / 21 / 1.32 (0.6 m) | **walk** | walking: flying costs too much battery for the time it saves (21 s / 1.32 Wh flying vs 74 s / 0.56 Wh walking) |
+| go to room D at 45 % battery | 7.4 / 74 / 0.56 | 7.6 / 21 / 1.32 (0.6 m) | **walk** | walking: flying costs too much battery for the time it saves (21 s / 1.32 Wh flying vs 74 s / 0.56 Wh walking) |
+| toolbox past the trench at 45 % battery | none | 5.9 / 19 / 1.19 (0.6 m) | **fly** | flying: walking is impossible (no walkable path) |
+| go to room D at 16 % battery | 7.4 / 74 / 0.56 | 7.6 / 21 / 1.32 (0.6 m) | **refused** | cannot walk: walking there would leave 14 %, not enough to walk home (2 %) and keep the 15 % reserve; cannot fly: battery 16 % is below the 40 % needed to take off; the flight would leave 12 % (flight reserve 30 %) |
+| bring me the can on the shelf at 44 % battery | none | 9.5 / 27 / 1.73 (1.5 m) | **refused** | cannot walk: no walkable path; cannot fly: it would land where it cannot walk out with 39 %, below the 40 % needed to take off again (stranded) |
+| go to room D, avoid room B | none | none | **refused** | cannot walk: no walkable path; cannot fly: no flying path in the allowed area |
+
+**The old time-only rule** (`--energy-weight 0`), for comparison:
+
+| mission | walk m / s / Wh | fly m / s / Wh (level) | decision | reason |
+|---|---|---|---|---|
+| bring me the can on the shelf (to the shelf) | none | 9.5 / 27 / 1.73 (1.5 m) | **fly** | flying: walking is impossible (no walkable path) |
+| ... back with the 60 g can | none | 8.9 / 27 / 1.82 (1.5 m) | **fly** | flying: walking is impossible (no walkable path) |
+| bring me the box on the table (to the table) | none | 10.4 / 28 / 1.76 (1.2 m) | **fly** | flying: walking is impossible (no walkable path) |
+| go to the toolbox past the trench | none | 5.9 / 19 / 1.19 (0.6 m) | **fly** | flying: walking is impossible (no walkable path) |
+| room B west -> red barrel (behind the clutter) | 7.6 / 76 / 0.57 | 5.6 / 18 / 1.16 (0.6 m) | **fly** | flying: about 18 s and 1.16 Wh instead of 76 s and 0.57 Wh walking |
+| spawn -> red barrel | 11.0 / 110 / 0.82 | 9.1 / 23 / 1.44 (0.6 m) | **fly** | flying: about 23 s and 1.44 Wh instead of 110 s and 0.82 Wh walking |
+| go to room B | 3.7 / 37 / 0.28 | 3.8 / 16 / 1.02 (0.6 m) | **walk** | walking: flying saves too little (16 s / 1.02 Wh flying vs 37 s / 0.28 Wh walking) |
+| go to room C | 3.6 / 36 / 0.27 | 11.2 / 25 / 1.60 (0.6 m) | **walk** | walking: flying saves too little (25 s / 1.60 Wh flying vs 36 s / 0.27 Wh walking) |
+| go to room D | 7.4 / 74 / 0.56 | 7.6 / 21 / 1.32 (0.6 m) | **fly** | flying: about 21 s and 1.32 Wh instead of 74 s and 0.56 Wh walking |
+| go to room D at 45 % battery | 7.4 / 74 / 0.56 | 7.6 / 21 / 1.32 (0.6 m) | **fly** | flying: about 21 s and 1.32 Wh instead of 74 s and 0.56 Wh walking |
+| toolbox past the trench at 45 % battery | none | 5.9 / 19 / 1.19 (0.6 m) | **fly** | flying: walking is impossible (no walkable path) |
+| go to room D at 16 % battery | 7.4 / 74 / 0.56 | 7.6 / 21 / 1.32 (0.6 m) | **refused** | cannot walk: walking there would leave 14 %, not enough to walk home (2 %) and keep the 15 % reserve; cannot fly: battery 16 % is below the 40 % needed to take off; the flight would leave 12 % (flight reserve 30 %) |
+| bring me the can on the shelf at 44 % battery | none | 9.5 / 27 / 1.73 (1.5 m) | **refused** | cannot walk: no walkable path; cannot fly: it would land where it cannot walk out with 39 %, below the 40 % needed to take off again (stranded) |
+| go to room D, avoid room B | none | none | **refused** | cannot walk: no walkable path; cannot fly: no flying path in the allowed area |
+
+**Decisions that changed, and why.**
+
+| mission | time-only | energy-priced | why |
 |---|---|---|---|
-| "bring me the can on the shelf" (spawn -> shelf) | none | 9.5 m at 1.5 m | **fly** (auto off: "say 'fly'") |
-| ... and back with the 60 g can | none (off a shelf) | 8.9 m | fly only with `carry_in_flight`; otherwise refused, with the reason |
-| "bring me the box on the table" | none | 10.4 m at 1.2 m, round via B and D | **fly**, >= 1.5 m from the mannequin, never through C-A |
-| "go to the toolbox past the trench" | none | 5.9 m | **fly** |
-| room B west -> red barrel behind the clutter | 7.6 m | 5.6 m at 0.6 m | **fly** (18 s vs 76 s) |
-| "go to room B" | 3.7 m | 3.8 m | **walk** |
-| "go to room C" | 3.6 m (through C-A, >= 1.0 m from the person) | 11.1 m round | **walk** |
-| "go to room D, avoid room B" | none (clutter at D-C) | none (person at C-A) | refused with both reasons |
-| the shelf with lab4's 1.0 m walls | none | needs 1.3 m > the 0.6 m cap | refused: altitude limit |
+| room B west -> red barrel (behind the clutter) | fly | **walk** | flying is 4x faster (18 vs 76 s) but uses 2x the energy (1.16 vs 0.57 Wh) |
+| spawn -> red barrel | fly | **walk** | 23 vs 110 s, but 1.44 vs 0.82 Wh |
+| go to room D (and at 45 %) | fly | **walk** | 21 vs 74 s, but 1.32 vs 0.56 Wh |
 
-**Note on the time rule.** Walking is slow (0.1 m/s), so with `auto_mode_choice` on, most legs over about 5 m are
-flown: for example spawn -> room D is 7.5 m walking vs 7.6 m flying, and it is flown. Energy is checked only through
-the 30 % reserve. If that flies too often, add an energy term to the cost (S8 decision).
+In each case the 0.86 Wh takeoff + landing is more than the whole walking leg, and at 133 s/Wh it is not worth about
+1 minute. These moves are walkable in 1-2 minutes.
+
+**Unchanged:** everything walking cannot do still flies (shelf, table, trench, the can back); short legs still walk
+(rooms B and C); refusals stay refusals.
+
+**New reserve refusals:**
+* room D at 16 %: walking there and home would leave under 15 %;
+* the shelf at 44 %: it would land at 39 %, below the 40 % needed to take off again. Before this pass it would have
+  flown and been stranded.
+
+**Earlier propulsion (S1 Emax).** The time-only table flew the same legs. The F90 changed only the energy numbers
+(flight Wh about -50 %).
 
 ## 12. World-reset harness (`gurdy4_core/sim_reset.py`)
 

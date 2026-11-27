@@ -1,7 +1,7 @@
 # Gurdy 4.0 — S1 parts pick (2026-11-27)
 
 The masses and data go into `ros2_ws/src/gurdy4_description/config/robot.yaml` (each item carries `src:`). The
-budget and checks come from `scripts/check_description.py` (26/26 pass). **Nothing has been bought, weighed or
+budget and checks come from `scripts/check_description.py` (28/28 pass). **Nothing has been bought, weighed or
 measured by us.**
 
 * **datasheet:** the maker's or a retailer's spec sheet. Where listings disagree, the most common figure is used and
@@ -13,15 +13,16 @@ measured by us.**
 
 | item | part | key numbers | mass used | src |
 |---|---|---|---|---|
-| motors (4) | **Emax RSII 2306 1750KV** (1760 KV measured) | 6S, Gemfan 5149: **1704 g max** @ 809 W; 594 g @ 192 W (50 %) | 27.4 g each | testbench (miniquadtestbench uid=240) |
-| props (4) | **Gemfan 5149** (5.1 x 4.9 x 3) | the prop of the thrust rows above | 4.5 g each | estimate |
-| motor bell (rotating part) | (part of the motor) | for the URDF rotor link | 9 g | estimate |
-| prop guards (4) | printed rings, r = 75 mm | about 10 % thrust loss assumed | 12 g each | estimate |
+| motors (4) | **T-Motor F90 2806.5 1300KV** (adopted in the efficiency pass, below) | 6S, GF 7042: **2117 g max** @ 971 W; 434 g @ 63.5 W (35 %, 6.8 g/W) | 46.6 g each incl. cable | datasheet (T-Hobby / LIGPOWER test table) |
+| props (4) | **Gemfan 7042** (7 inch, 2-blade) | the prop of the thrust rows above | 7 g each | estimate |
+| motor bell (rotating part) | (part of the motor) | for the URDF rotor link | 14 g | estimate |
+| prop guards (4) | printed rings, r = 96 mm | about 10 % thrust loss assumed | 18 g each | estimate |
+| *(replaced)* | Emax RSII 2306 1750KV + Gemfan 5149 | 6S: 1704 g max @ 809 W; 594 g @ 192 W | 27.4 g | testbench (miniquadtestbench uid=240) |
 | ESC | **SpeedyBee BLS 50A 4-in-1**, 3-6S | 50 A per motor, more than the 34 A measured at full throttle | 8 g (about 4 g inferred + wires) | estimate (from a stack weight) |
 | flight controller | **Matek H743-SLIM** (IMU, baro), 2-8S | runs PX4 / ArduPilot (PX4 SITL path) | 7 g | datasheet |
 | battery | **CNHL Black Series V2.0 6S 1500 mAh 130C XT60** | 22.2 V, 33.3 Wh | 232 g (listings: 230-251 g) | datasheet |
 | companion computer | **Raspberry Pi Zero 2 W** + heatsink | ROS 2 bridge for LiDAR / flow / camera; the LLM, VLN and agent stay off-board (Gurdy 3.0 host) | 16 g | estimate (no weight found) |
-| frame | custom carbon plates, 250 mm wheelbase, 4 arms | 5-inch frames weigh about 100-120 g | 100 g + 4 x 12 g | estimate |
+| frame | custom carbon plates, 300 mm wheelbase, 4 arms | | 100 g + 4 x 16 g | estimate |
 | wiring + BECs | 5 V BEC, **8.4 V >= 10 A servo BEC** | | 45 g | estimate |
 | hip yaw servos (4) | **KST X12-508** | 6.2 kg.cm @ 8.4 V, 0.07 s/60 | 20 g | datasheet |
 | hip pitch servos (4) | **KST X15-1809** (brushless) | 18 / 22 / 24 kg.cm @ 6.0 / 7.4 / 8.4 V | 45 g | datasheet (retailer listings) |
@@ -51,7 +52,7 @@ measured by us.**
    momentum theory with an assumed figure of merit. The measured data show that S0's model was **too optimistic**: at
    about 340 g per motor the measured efficiency is about 3 g/W.
 
-## Budget with these parts
+## Budget with these parts (S1, before the efficiency pass; current numbers: "Propulsion options" below)
 
 | quantity | S0 estimate | **S1 parts** |
 |---|---|---|
@@ -96,3 +97,47 @@ The velocity controller's gains will need retuning for T/W 4.5 (S3).
 * MTF-01: [ArduPilot](https://ardupilot.org/copter/docs/common-mtf-01.html), [Rotorama](https://rotorama.com/product/micoair-mtf-01-optical-flow-a-range-sensor)
 * Battery: [CNHL Black Series V2.0 6S 1500](https://chinahobbyline.com/id/products/4-packs-cnhl-black-series-v2-0-1500mah-22-2v-6s-lipo-battery-130c-with-xt60-plug), [GetFPV](https://www.getfpv.com/cnhl-black-series-v2-0-1500mah-22-2v-6s-130c-lipo-battery-xt60.html)
 * Matek H743-SLIM: [GetFPV](https://www.getfpv.com/matek-h743-slim-flight-controller.html); SpeedyBee BLS 50A: [FPVFaster](https://www.fpvfaster.com.au/collections/esc/products/speedybee-bls-50a-4in1-esc-30-5x30-5mm), [Oscar Liang review](https://oscarliang.com/speedybee-f405-v3/)
+
+
+## Propulsion options (efficiency pass, 2026-11-27 afternoon)
+
+**Problem.** The Emax 2306 + 5.1-inch racing setup hovered at 22 % of its thrust and gave about 3.2 min of flight.
+**Goal:** >= 5 min with T/W >= 2.0 at the 100 g payload, props clear of the legs, mass <= 1.5 kg.
+
+**Method.** Same budget code (`gurdy4_core.robot.budget`) with each option's part masses and the measured thrust/power
+table. The motor masses are datasheet values; the 7-inch prop, guard, arm and bell masses are estimates. For Li-ion,
+T/W is limited by the cell's 45 A continuous rating: 45 A x ~21 V under load (estimate) shared by 4 motors.
+
+| option | mass | T/W with 100 g | hover W (payload) | flight empty / payload | footprint | verdict |
+|---|---|---|---|---|---|---|
+| A: Emax RSII 2306 + Gemfan 5149, 6S 1500 LiPo (S1) | 1249 g | 4.55 | 505 | 3.4 / 3.2 min | 0.40 m | too short |
+| B: **T-Motor F90 1300KV + HQ 7040** (3-blade), 6S 1500 LiPo | 1382 g | 5.73 | 269 | 6.5 / 5.9 min | 0.49 m | OK |
+| **C: T-Motor F90 1300KV + Gemfan 7042** (2-blade), 6S 1500 LiPo | **1376 g** | **5.16** | **246** | **7.1 / 6.5 min** | 0.49 m | **adopted** |
+| D: F90 + GF 7042, 6S1P Molicel P42A Li-ion (90.7 Wh, ~433 g est.) | 1577 g | 2.20 (45 A limit) | 295 | 16.3 / 14.7 min | 0.49 m | over 1.5 kg; T/W margin thin |
+| E: Emax 2306 + 5149, 6S1P P42A Li-ion | 1450 g | 1.59 (45 A limit) | 574 | 8.1 / 7.6 min | 0.40 m | fails T/W |
+
+**Why C.** It meets every target with margin and needs only datasheet-backed motor data:
+* flight time is 2x A's;
+* T/W is 5.2;
+* 1.38 kg is inside 1.2-1.5 kg;
+* full-throttle current is 4 x 41.3 A = 165 A, 85 % of the battery's 195 A rating;
+* the 2-blade 7042 is about 9 % more efficient than the 3-blade 7040 at hover;
+* hover sits at about 35 % throttle, where the F90 is at about 6.8 g/W (the Emax was at about 3 g/W).
+
+**What C costs:**
+* +127 g;
+* a bigger footprint: 0.492 m vs 0.40 m. The flight-width rule (footprint + 2 x 0.25 m) becomes 0.992 m, so lab4's
+  1.0 m doors pass with only **8 mm** to spare. A new check enforces it (`flight width fits a 1.0 m door`);
+* props 1.7 cm clear of the legs (was 2.3 cm), still checked.
+
+**Li-ion (D)** is the long-endurance path: about 15 min with payload. It needs the mass target relaxed to about
+1.6 kg, and its 45 A limit leaves only T/W 2.2. Not adopted.
+
+**Sources:**
+* T-Motor F90 KV1300 test table (HQ 70403, GF 7042, ~24 V): [T-Hobby / LIGPOWER F90 page](https://www.ligpower.com/product/f90-fpv-motor.html).
+  Its 30 % row (353 g, 51.97 W, 6.80 g/W) matches the T-Motor store listing.
+* Other motors considered: [iFlight XING2 2809 1250KV](https://www.readymaderc.com/products/details/86752-iflight-xing2-2809-fpv-motor-unibell-1250kv)
+  (60.7 g, 8-inch class; its manual PDFs would not load). [Molicel P42A](https://www.18650batterystore.com/products/molicel-p42a):
+  4.2 Ah, 45 A, about 67-70 g.
+* [Tyto F90 + 7042 test](https://database.tytorobotics.com/tests/xmre/tmotor-f90-1300kv-with-gemfan-7042x2): its data
+  is rendered client-side and could not be read.

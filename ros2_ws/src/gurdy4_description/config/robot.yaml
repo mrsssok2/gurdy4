@@ -14,10 +14,11 @@ components:            # kg EACH x count; every item belongs to exactly one URDF
   esc_4in1:          {mass: 0.008, link: base_link, src: estimate,  note: "SpeedyBee BLS 50A 4-in-1, 3-6S (stack 13.8 g - FC 9.6 g = ~4 g inferred; +4 g wires)"}
   companion_sbc:     {mass: 0.016, link: base_link, src: estimate,  note: "Raspberry Pi Zero 2 W + heatsink (no weight found); bridges LiDAR / flow / OAK to ROS"}
   wiring_bec:        {mass: 0.045, link: base_link, src: estimate,  note: "wiring, XT60, 5 V BEC + 8.4 V >= 10 A servo BEC"}
-  arms:              {mass: 0.012, link: arm,       count: 4, src: estimate,  note: "carbon arm"}
-  motor_stator:      {mass: 0.0184, link: arm,      count: 4, src: testbench, note: "Emax RSII 2306 1750KV: 27.4 g motor (testbench); stator part = 27.4 - 9 g bell"}
-  prop_guard:        {mass: 0.012, link: arm,       count: 4, src: estimate,  note: "printed ring guard for 5.1-inch props"}
-  motor_bell_prop:   {mass: 0.0135, link: rotor,    count: 4, src: estimate,  note: "spinning part: bell ~9 g (est.) + Gemfan 5149 prop ~4.5 g (est.)"}
+  # propulsion (efficiency pass 2026-11-27, docs/parts.md "Propulsion options"): T-Motor F90 1300KV + Gemfan 7042, 6S
+  arms:              {mass: 0.016, link: arm,       count: 4, src: estimate,  note: "carbon arm, 150 mm"}
+  motor_stator:      {mass: 0.0326, link: arm,      count: 4, src: datasheet, note: "T-Motor F90 2806.5 1300KV: 46.6 g incl. cable (datasheet); stator part = 46.6 - 14 g bell (est.)"}
+  prop_guard:        {mass: 0.018, link: arm,       count: 4, src: estimate,  note: "printed ring guard for 7-inch props"}
+  motor_bell_prop:   {mass: 0.021, link: rotor,     count: 4, src: estimate,  note: "spinning part: bell ~14 g (est.) + Gemfan 7042 2-blade ~7 g (est.)"}
   hip_yaw_servo:     {mass: 0.020, link: hip,       count: 4, src: datasheet, note: "KST X12-508: 20 g, 6.2 kg.cm @ 8.4 V, 0.07 s/60"}
   hip_bracket:       {mass: 0.008, link: hip,       count: 4, src: estimate}
   hip_pitch_servo:   {mass: 0.045, link: femur,     count: 4, src: datasheet, note: "KST X15-1809 (brushless): ~45 g, 22 kg.cm @ 7.4 V, 24 @ 8.4 V"}
@@ -42,18 +43,21 @@ body:                  # central box (plates + electronics + battery)
 
 rotors:
   count: 4
-  radius_from_centre: 0.125   # m; wheelbase 0.25 m (adjacent guards 2 x 0.075 + 0.027 gap)
+  radius_from_centre: 0.150   # m; wheelbase 0.30 m (adjacent guards 2 x 0.096 + 0.020 gap)
   angles_deg: [45, 135, 225, 315]        # front-left etc. (X configuration)
   directions: [1, -1, 1, -1]             # +1 = CCW seen from above (PX4 quad-X order is different; mapping in gurdy4_flight)
   z: 0.040                               # prop plane height above base_link origin
-  prop_radius: 0.065                     # Gemfan 5149 (5.1 inch)
-  guard_radius: 0.075
+  prop_radius: 0.0889                    # Gemfan 7042 (7 inch)
+  guard_radius: 0.096
   guard_top_z: 0.055
-  # Measured: Emax RSII 2306 (1760 KV measured) + Gemfan 5149, ~24 V (6S), miniquadtestbench.com uid=240 (testbench).
-  # [thrust g, electrical W] at idle / 25 / 50 / 75 / 100 % throttle. Power at a thrust = linear interpolation (gurdy4_core.robot).
-  thrust_table: [[58, 40.3], [204, 71], [594, 192], [1144, 450], [1704, 809]]
+  # Manufacturer test: T-Motor F90 KV1300 + GF 7042 at ~24 V (6S), T-Hobby / LIGPOWER product page (datasheet).
+  # [thrust g, electrical W] at 30 / 35 / 40 / 45 / 50 / 55 / 60 / 70 / 80 / 90 / 100 % throttle; linear interpolation.
+  # Below 320 g the 30 % power is used (conservative). Previous: Emax RSII 2306 + Gemfan 5149 (testbench), docs/parts.md.
+  thrust_table: [[319.66, 43.23], [433.50, 63.49], [552.09, 93.35], [697.52, 126.13], [836.04, 174.32], [988.93, 222.65],
+                 [1196.60, 292.09], [1474.19, 437.12], [1783.25, 584.30], [1969.91, 760.06], [2116.55, 971.16]]
+  full_throttle_current_a: 41.26         # per motor at 100 % (datasheet); 4 x = 165 A < battery max_current_a
   guard_thrust_factor: 0.90              # estimate: ring guards + battery sag cost ~10 % thrust (rotor must make thrust / 0.9)
-  max_thrust_n: 15.04                    # per motor = 1704 gf x 0.90 (derated; testbench max)
+  max_thrust_n: 18.69                    # per motor = 2116.55 gf x 0.90 (derated)
   max_rot_velocity: 1000.0               # rad/s in the Gazebo model (thrust = k_f * w^2; sim value, not the real rpm)
   moment_constant: 0.016                 # m (yaw torque / thrust), estimate
   time_constant_up: 0.0125
@@ -99,6 +103,7 @@ sensors:
 
 power:
   battery_wh: 33.3                       # datasheet: 6S 22.2 V x 1.5 Ah (nominal)
+  battery_max_current_a: 195             # datasheet rating 130C x 1.5 Ah (marketing C ratings are optimistic: treat as a ceiling)
   usable_fraction: 0.80                  # estimate: never below ~20 % (landing reserve)
   avionics_w: 9.0                        # estimate: FC 1 + Pi Zero 2 W 2 + LD06 1 + OAK-D Lite ~4.5 + flow / cam 0.5
   servo_walk_w: 18.0                     # 12 leg servos while walking (average, estimate)

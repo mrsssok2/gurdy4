@@ -30,10 +30,41 @@ def test_defaults_always_walk():
     assert d.mode == "walk" and "flight is switched off" in d.fly_blockers
 
 
-def test_long_leg_is_flown_when_auto_choice_on():
-    d = run(open_leg(walk=8.0, fly=6.0), **ON)
+def test_long_leg_time_only_rule_flies():
+    """energy_s_per_wh = 0 is the old time-only rule: 8 m walking (80 s) vs 6 m flying (~20 s) is flown."""
+    from gurdy4_modes.config import with_changes
+    cfg, f, rcfg = load_all(**ON)
+    d = decide(open_leg(walk=8.0, fly=6.0), RobotState(), with_changes(cfg, **{"decision.energy_s_per_wh": 0}), f, rcfg)
     assert d.mode == "fly", d.reasons
-    assert d.fly_s < d.walk_s
+
+
+def test_long_leg_with_energy_price_walks():
+    """Default price (1 Wh = the walking time it buys): 8 m vs 6 m is walked, and the reason says why."""
+    d = run(open_leg(walk=8.0, fly=6.0), **ON)
+    assert d.mode == "walk" and "battery" in d.reasons[0], d.reasons
+    assert d.fly_wh > d.walk_wh and d.walk_cost_s < d.fly_cost_s
+
+
+def test_big_detour_is_flown_even_with_energy_price():
+    d = run(open_leg(walk=40.0, fly=6.0), **ON)                  # 400 s walking vs ~20 s flying
+    assert d.mode == "fly", d.reasons
+    assert d.fly_cost_s <= 0.75 * d.walk_cost_s
+
+
+def test_walk_home_reserve():
+    # 16 %: walking 7.5 m (~1.7 %) there and 7.5 m home leaves ~12.6 % < the 15 % reserve
+    d = run(open_leg(walk=7.5, fly=7.5, home_walk_m=7.5), battery=16.0, **ON)
+    assert d.mode is None and any("walk home" in b for b in d.walk_blockers)
+    d = run(open_leg(walk=7.5, fly=7.5, home_walk_m=7.5), battery=25.0, **ON)
+    assert d.mode == "walk"
+
+
+def test_never_stranded_where_only_flying_gets_out():
+    # goal not walkable from home (shelf): the flight must leave >= 40 % to take off again
+    d = run(open_leg(walk=None, fly=9.5, home_walk_m=None, fly_obstacle_top_m=1.0), battery=44.0, **ON)
+    assert d.mode is None and any("stranded" in b for b in d.fly_blockers)
+    d = run(open_leg(walk=None, fly=9.5, home_walk_m=None, fly_obstacle_top_m=1.0), battery=60.0, **ON)
+    assert d.mode == "fly"
 
 
 def test_short_leg_is_walked():
@@ -114,7 +145,7 @@ def test_payload_rules(payload, carry, expect):
 
 
 def test_light_payload_can_fly_when_enabled():
-    d = run(open_leg(walk=10.0, fly=6.0), payload=0.06, carry_in_flight=True, **ON)
+    d = run(open_leg(walk=40.0, fly=6.0), payload=0.06, carry_in_flight=True, **ON)
     assert d.mode == "fly"
 
 
@@ -133,3 +164,10 @@ def test_hover_model_matches_budget_module():
     _, _, rcfg = load_all()
     b = budget(rcfg)
     assert math.isclose(hover_power_w(rcfg, 0.1), b.hover_w_payload, rel_tol=1e-9)
+
+
+def test_flight_footprint_matches_robot_geometry():
+    cfg, _, rcfg = load_all()
+    r = rcfg["rotors"]
+    assert math.isclose(cfg["flight"]["footprint_radius_m"], r["radius_from_centre"] + r["guard_radius"], abs_tol=1e-3)
+    assert cfg["flight"]["min_width_m"] >= 2 * cfg["flight"]["footprint_radius_m"] + 0.5 - 1e-3

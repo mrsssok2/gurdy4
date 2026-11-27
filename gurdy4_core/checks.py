@@ -23,6 +23,8 @@ DOWNWASH_MARGIN = 0.0       # m: leg points outside every prop disc (xy) in the 
 LIDAR_ABOVE_GUARD_MIN = 0.02
 WALK_STATIC_EFFORT_MAX = 0.6   # worst 3-leg stance hip torque / servo effort
 LANDING_EFFORT_MAX = 0.5
+DOOR_W = 1.0                # m: lab4 / lab4_air doorways
+FLY_SIDE_MARGIN = 0.25      # m each side when flying through a gap (modes.yaml flight.min_width_m = footprint + 2 x this)
 TALL_HOUSING_CLEAR_MIN = 0.155  # m: claw housing above the floor in the `tall` pose (tallest pickable: 15 cm extinguisher)
 
 
@@ -101,7 +103,14 @@ def run_checks(cfg=None, model=None) -> list[Check]:
     span_rotor = 2 * (R["radius_from_centre"] + R["guard_radius"])
     feet = [model.point(f"foot_{i}", poses["land"]) for i in range(L["count"])]
     span_feet = 2 * max(float(np.hypot(f[0], f[1])) + L["foot_radius"] for f in feet)
-    out.append(Check("footprint diameter (any yaw)", max(span_rotor, span_feet), "info", True, "m"))
+    fp = max(span_rotor, span_feet)
+    out.append(Check("footprint diameter (any yaw)", fp, "info", True, "m"))
+    out.append(Check("flight width fits a 1.0 m door", fp + 2 * FLY_SIDE_MARGIN, f"<= {DOOR_W}", fp + 2 * FLY_SIDE_MARGIN <= DOOR_W, "m"))
+    pw = cfg["power"]
+    if "full_throttle_current_a" in R and "battery_max_current_a" in pw:
+        amps = R["count"] * R["full_throttle_current_a"]
+        out.append(Check("full-throttle current / battery max", amps / pw["battery_max_current_a"], "<= 1.0",
+                         amps <= pw["battery_max_current_a"]))
 
     # static stability, 4 feet (diamond): CoM margin to the 4-foot polygon edge
     fs = [model.point(f"foot_{i}", poses["stand"])[:2] for i in range(L["count"])]
