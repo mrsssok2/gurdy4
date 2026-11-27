@@ -113,3 +113,13 @@ def test_finger_gain_matches_the_xacro():
     f = [p for p in root.iter("plugin") if p.findtext("joint_name") == "finger_left_joint"][0]
     assert float(f.findtext("p_gain")) == FINGER_P_GAIN
     assert float(f.findtext("cmd_max")) == RCFG["claw"]["grip_force_n"]
+
+
+def test_rigid_legs_always_use_the_land_height():
+    s = FakeSession(rigid=True)
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    r.set_leg_pose("stand")
+    for _ in range(14):
+        r.step(0.05)
+    st = r.state()
+    assert st.feet_contact == 4 and st.z == 0.0

@@ -93,6 +93,13 @@ class RosRobot:
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.teleport_to(*start_xy)
 
+    def _height(self):
+        """Standing base height for the pose the legs are REALLY in: always land with rigid_legs (the manager may
+        command 'stand' after a landing; with rigid legs that pose never happens. First Gazebo run: the contact
+        estimate used the stand height, the robot never counted as standing, takeoff timed out)."""
+        pose = "land" if self.s.rigid else self.leg_pose
+        return self.heights.get(pose, self.heights["land"])
+
     # ---------------------------------------------------------------- live data (from the session)
     @property
     def p(self):
@@ -113,7 +120,7 @@ class RosRobot:
     def state(self) -> RobotState:
         S = self.s
         r, pi, _ = S.rpy
-        feet_h = S.p[2] - self.heights.get(self.leg_pose, self.heights["land"])
+        feet_h = S.p[2] - self._height()
         on_ground = feet_h < 0.01 and abs(S.v[2]) < 0.1
         holding = self.claw is not None and self.claw.state in ("holding", "lost")
         return RobotState(
@@ -141,7 +148,7 @@ class RosRobot:
         self.walk_cmd = (vx, vy)
 
     def teleport_to(self, x, y):
-        z = self.heights.get(self.leg_pose, self.heights["land"]) + 0.01
+        z = self._height() + 0.01
         self.s.set_pose("gurdy4", x, y, z)
 
     def set_leg_pose(self, name):

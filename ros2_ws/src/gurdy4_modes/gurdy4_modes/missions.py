@@ -142,7 +142,13 @@ class FlyTo(Step):
             raise StepFailed(f"not flying any more ({c.mm.mode.value})")
         s = c.mm.robot.state()
         if c.mm._goal is None and math.hypot(self.x - s.x, self.y - s.y) > self.tol:
-            raise StepFailed("goal dropped (person ahead?)")
+            last = next((e for e in reversed(c.mm.events) if e[1] in ("hold", "arrived")), None)
+            if last is not None and last[1] == "hold":
+                raise StepFailed("goal dropped: person ahead, holding position")
+            # the manager cleared the goal on arrival, then the body overshot past tol (Gazebo, first run): re-issue
+            r = c.mm.fly_to(self.x, self.y, self.z)
+            if not r:
+                raise StepFailed(f"fly_to refused: {r.reason}")
         return (math.hypot(self.x - s.x, self.y - s.y) < self.tol and abs(self.z - s.z) < self.tol
                 and s.ground_speed < 0.1 and abs(s.vz) < 0.1)
 
