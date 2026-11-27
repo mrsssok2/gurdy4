@@ -1,0 +1,209 @@
+"""NumpyRobot: the mode manager's robot backend (same calls as gurdy4_modes.mock.MockRobot) on the numpy rigid-body
+flight model, with the belly claw and one graspable object. Offline stand-in for Gazebo: flight physics, payload
+mass and battery are modelled; walking, leg kinematics and grasp contact are NOT (see the limits below).
+
+Layers, as they will be split on the real stack:
+  ModeManager.set_velocity(world v)  ->  flight-node velocity layer (here: v_cmd + integral of the velocity error,
+  only while airborne)  ->  heading-frame twist  ->  VelocityController (the gz MulticopterVelocityControl stand-in)
+  -> mixer -> QuadModel.
+The velocity integrator is needed because the plugin's velocity loop has none: without it a hover with an object
+sinks at about 0.18 m/s (100 g, kv_z 5.5) and the manager's "arrived" check never passes (test_numpy_missions).
+
+Limits (honest): leg poses only change a flag after leg_move_s (the physics keeps the land-pose inertia; crouch
+height is not modelled); walking is kinematic (the body slides at the walk speed); the object is attached to the
+physics when the claw reports secured (mass at the claw), no contact grasp; the claw plant is MockClawPlant.
+"""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[4]
+for p in (ROOT, ROOT / "ros2_ws/src/gurdy4_modes", ROOT / "ros2_ws/src/gurdy4_walk"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from gurdy4_modes.state import RobotState, stand_power_w, walk_power_w  # noqa: E402
+from gurdy4_walk.claw import Claw, MockClawPlant  # noqa: E402
+
+from .control import VelocityController, load_gains  # noqa: E402
+from .quad_model import QuadModel, make_params  # noqa: E402
+
+
+class GraspObject:
+    def __init__(self, name, x, y, width_m, height_m, mass_kg, perceived_mass_kg=None):
+        self.name, self.x, self.y = name, x, y
+        self.width, self.height, self.mass = width_m, height_m, mass_kg
+        self.perceived = mass_kg if perceived_mass_kg is None else perceived_mass_kg     # class mass table (YOLO)
+        self.held = False
+        self.dropped_in_air = False
+
+
+class NumpyRobot:
+    def __init__(self, robot_cfg, modes_cfg, flags, world=None, x=0.0, y=0.0, battery_pct=100.0, obj=None,
+                 ki_v=1.5, dt=0.002, noise_v=0.0, seed=0):
+        self.cfg, self.world, self.obj = robot_cfg, world, obj
+        self.vg, _ = load_gains()
+        self.P0 = make_params("land", robot_cfg=robot_cfg)
+        self.m = QuadModel(self.P0, p0=(x, y, None), soc0=battery_pct / 100.0)
+        self.vc = VelocityController(self.P0, self.vg)
+        self.dt, self.div = dt, 2
+        self.armed = False
+        self.ctrl = False
+        self.cmd = np.zeros(3)
+        self.vi = np.zeros(3)
+        self.ki_v = ki_v
+        self.walk_cmd = (0.0, 0.0)
+        self.leg_pose, self.legs_moving, self.leg_move_s, self._leg_t = "stand", False, 0.6, 0.0
+        self.f = np.zeros(4)
+        self.log: list = []
+        self.rng = np.random.default_rng(seed)
+        self.noise_v = noise_v
+        self._k = 0
+        self.t = 0.0
+        # metrics
+        self.max_tilt_air = 0.0
+        self.touchdowns: list = []           # vz at first foot contact after being airborne
+        self._air = False
+        self.max_grip_force = 0.0
+        self.min_battery = battery_pct
+        self.plant = MockClawPlant(max_opening=robot_cfg["claw"]["max_opening"], reach_ok=self._reach_ok)
+        if obj is not None:
+            self.plant.place_object(obj.width)
+        self.claw = Claw(self.plant, modes_cfg, robot_cfg, flags)
+
+    # ------------------------------------------------------------------ claw geometry
+    def _reach_ok(self):
+        o = self.obj
+        if o is None or o.held:
+            return o is not None and o.held
+        p = self.m.p
+        tol = (self.cfg["claw"]["max_opening"] - o.width) / 2.0
+        return (self.leg_pose == "crouch" and not self.legs_moving and self.m.contacts.sum() == 4
+                and math.hypot(o.x - p[0], o.y - p[1]) < tol)
+
+    # ------------------------------------------------------------------ MockRobot interface
+    def state(self) -> RobotState:
+        m = self.m
+        r, pi, _ = m.euler()
+        holding = self.claw.state in ("closing", "holding", "lost") and self.obj is not None and self.plant.in_grip
+        return RobotState(
+            t=self.t, x=float(m.p[0]), y=float(m.p[1]), z=max(0.0, m.feet_height() if m.contacts.sum() < 4 else 0.0),
+            vx=float(m.v[0]) if self.armed else self.walk_cmd[0], vy=float(m.v[1]) if self.armed else self.walk_cmd[1],
+            vz=float(m.v[2]) if self.armed or m.contacts.sum() < 4 else 0.0, roll=r, pitch=pi,
+            feet_contact=int(m.contacts.sum()), battery_pct=100.0 * m.soc,
+            payload_kg=self.obj.perceived if (holding and self.obj) else 0.0,
+            grip_confirmed=self.claw.secured, armed=self.armed, leg_pose=self.leg_pose,
+            legs_moving=self.legs_moving, holding=holding)
+
+    def arm(self):
+        self.armed = True
+        self.log.append("arm")
+
+    def disarm(self):
+        self.armed, self.ctrl = False, False
+        self.vc.enable(False)
+        self.cmd[:] = 0.0
+        self.f = np.zeros(4)
+        self.log.append("disarm")
+
+    def enable_flight_controller(self, on):
+        self.ctrl = bool(on and self.armed)
+        self.vc.enable(self.ctrl)
+        self.vi[:] = 0.0
+        self.log.append(f"controller {'on' if on else 'off'}")
+
+    def set_velocity(self, vx, vy, vz):
+        self.cmd = np.array([vx, vy, vz], float)
+
+    def walk(self, vx, vy):
+        self.walk_cmd = (vx, vy)
+
+    def set_leg_pose(self, name):
+        if name != self.leg_pose or self.legs_moving:
+            self.legs_moving, self._leg_t = True, self.leg_move_s
+        self.leg_pose = name
+        self.log.append(f"legs {name}")
+
+    # ------------------------------------------------------------------ simulation
+    def _attach(self, on):
+        o = self.obj
+        if on and not o.held:
+            o.held = True
+            self.m.P = make_params("land", payload_kg=o.mass, robot_cfg=self.cfg)
+            if self.world is not None:
+                self.world.obstacles = [w for w in self.world.obstacles if w.name != o.name]
+            self.log.append(f"object {o.name} attached ({o.mass * 1000:.0f} g)")
+        elif not on and o.held:
+            o.held = False
+            o.x, o.y = float(self.m.p[0]), float(self.m.p[1])
+            if self.m.contacts.sum() < 4:
+                o.dropped_in_air = True
+            self.m.P = self.P0
+            if self.world is not None:
+                from gurdy4_modes.mock import Obstacle
+                self.world.obstacles.append(Obstacle(o.x, o.y, o.width / 2 * 1.42, o.height, o.name))
+            self.plant.remove_object() if o.dropped_in_air else None
+            self.log.append(f"object {o.name} released at ({o.x:.2f}, {o.y:.2f})")
+
+    def step(self, dt):
+        n = max(1, int(round(dt / self.dt)))
+        for _ in range(n):
+            self._substep(self.dt)
+
+    def _substep(self, dt):
+        m = self.m
+        self.t += dt
+        if self.legs_moving:
+            self._leg_t -= dt
+            if self._leg_t <= 0:
+                self.legs_moving = False
+        # claw at 100 Hz
+        if self._k % 5 == 0:
+            self.claw.update(dt * 5)
+            self.plant.step(dt * 5)
+            self.max_grip_force = max(self.max_grip_force, self.plant.force())
+            if self.obj is not None:
+                if self.claw.secured and not self.obj.held:
+                    self._attach(True)
+                elif self.obj.held and self.claw.state in ("opening", "open", "lost"):
+                    self._attach(False)
+        airborne_ctrl = self.ctrl and self.armed
+        if self._k % self.div == 0:
+            if airborne_ctrl:
+                v_meas = m.v + (self.rng.normal(0, self.noise_v, 3) if self.noise_v else 0.0)
+                if m.contacts.sum() == 0:           # integrate only in the air (on the ground it would wind up)
+                    self.vi = np.clip(self.vi + self.ki_v * (self.cmd - m.v) * dt * self.div, -0.5, 0.5)
+                vw = self.cmd + self.vi
+                yaw = math.atan2(m.R[1, 0], m.R[0, 0])
+                c, s = math.cos(yaw), math.sin(yaw)
+                self.vc.command(c * vw[0] + s * vw[1], -s * vw[0] + c * vw[1], vw[2])
+                self.f = self.vc.update((m.p, v_meas, m.R, m.w), dt * self.div, m.thrust_max_now())
+            else:
+                self.f = np.zeros(4)
+        if not airborne_ctrl and m.contacts.sum() == 4 and any(self.walk_cmd):
+            vmax = self.cfg["speeds"]["walk_mps"]
+            vx, vy = self.walk_cmd
+            nn = math.hypot(vx, vy)
+            if nn > vmax:
+                vx, vy = vx * vmax / nn, vy * vmax / nn
+            m.p[0] += vx * dt
+            m.p[1] += vy * dt
+        m.step(dt, self.f)
+        if not airborne_ctrl:                        # servo power on the ground (the model counts avionics only)
+            extra = (walk_power_w(self.cfg) if any(self.walk_cmd) else stand_power_w(self.cfg)) - self.cfg["power"]["avionics_w"]
+            m.soc = max(0.0, m.soc - extra * dt / (m.P.battery_wh * 3600.0))
+        nc = m.contacts.sum()
+        if nc == 0 and m.feet_height() > 0.05:
+            self._air = True
+            self.max_tilt_air = max(self.max_tilt_air, m.tilt_deg())
+        elif nc > 0 and self._air:
+            self._air = False
+            self.touchdowns.append(float(m.v[2]))
+        if self.obj is not None and self.obj.held and self.claw.state == "lost" and nc < 4:
+            self.obj.dropped_in_air = True
+        self.min_battery = min(self.min_battery, 100.0 * m.soc)
+        self._k += 1

@@ -213,8 +213,10 @@ class Mission:
 
     def start(self) -> Result:
         mm = self.ctx.mm
-        if self.flag and not mm.flags.get(self.flag):
-            self.status, self.reason = "failed", f"flag {self.flag} is off"
+        need = (self.flag,) if isinstance(self.flag, str) else tuple(self.flag)
+        off = [f for f in need if f and not mm.flags.get(f)]
+        if off:
+            self.status, self.reason = "failed", f"flag {', '.join(off)} is off"
             return Result(False, reason=self.reason)
         self.status = "running"
         self._next()
@@ -319,3 +321,18 @@ class RouteMission(Mission):
                     self._note("mission done")
                 return
         super()._next()
+
+
+CLAW_MISSION_FLAGS = ("flight_enabled", "claw_controller", "carry_in_flight", "straddle_grasp")
+
+
+def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: float = 0.6) -> Mission:
+    """fly to the object -> land over it -> crouch -> close (secured) -> legs to the landing pose -> take off ->
+    fly back -> land -> release -> stand. The takeoff with the object passes the manager's payload checks
+    (<= 100 g, carry_in_flight, grip confirmed = claw.secured) or the mission fails on the ground."""
+    ox, oy = obj_xy
+    hx, hy = home_xy
+    steps = [WaitStable(), ClawCmd("open"), Takeoff(alt), FlyTo(ox, oy, alt), Land(ox, oy, straddle=obj_name),
+             Legs("crouch"), ClawCmd("close"), Legs("land"), WaitStable(), Takeoff(alt), FlyTo(hx, hy, alt),
+             Land(hx, hy), ClawCmd("release"), Legs("stand")]
+    return Mission(ctx, steps, CLAW_MISSION_FLAGS)
