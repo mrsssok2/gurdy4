@@ -8,7 +8,7 @@ in gurdy3).
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -21,11 +21,12 @@ def generate_launch_description():
     rigid_legs = LaunchConfiguration("rigid_legs")
     spawn_z = LaunchConfiguration("spawn_z")
     joint_ctrl = LaunchConfiguration("joint_ctrl")
+    gui = LaunchConfiguration("gui")
     xacro_file = PathJoinSubstitution([FindPackageShare("gurdy4_description"), "urdf", "gurdy4.urdf.xacro"])
     desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl]), value_type=str)
     gz = IncludeLaunchDescription(
         PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]),
-        launch_arguments={"gz_args": ["-r -s ", world]}.items())          # headless server; GUI only when asked
+        launch_arguments={"gz_args": ["-r ", PythonExpression(["'' if '", gui, "' == 'true' else '-s '"]), world]}.items())  # headless unless gui:=true
     return LaunchDescription([
         DeclareLaunchArgument("world", default_value="empty.sdf"),
         DeclareLaunchArgument("lidar", default_value="false"),
@@ -33,7 +34,8 @@ def generate_launch_description():
         # "" = normal revolute legs (need leg controllers, stage S4); "land" = legs fixed in the land pose (first flight)
         DeclareLaunchArgument("rigid_legs", default_value=""),
         DeclareLaunchArgument("spawn_z", default_value="0.16"),
-        DeclareLaunchArgument("joint_ctrl", default_value="false"),    # gz joint position controllers (claw test)
+        DeclareLaunchArgument("joint_ctrl", default_value="false"),
+        DeclareLaunchArgument("gui", default_value="false"),           # viewing only (scripts/view_first_flight.sh)    # gz joint position controllers (claw test)
         gz,
         Node(package="robot_state_publisher", executable="robot_state_publisher",
              parameters=[{"robot_description": desc, "use_sim_time": True}]),
