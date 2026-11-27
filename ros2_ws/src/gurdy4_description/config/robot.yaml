@@ -23,7 +23,7 @@ components:            # kg EACH x count; every item belongs to exactly one URDF
   hip_bracket:       {mass: 0.008, link: hip,       count: 4, src: estimate}
   hip_pitch_servo:   {mass: 0.045, link: femur,     count: 4, src: datasheet, note: "KST X15-1809 (brushless): ~45 g, 22 kg.cm @ 7.4 V, 24 @ 8.4 V"}
   femur_link:        {mass: 0.010, link: femur,     count: 4, src: estimate}
-  knee_servo:        {mass: 0.020, link: tibia,     count: 4, src: datasheet, note: "KST X12-508 (knee torque is small: tibia near vertical)"}
+  knee_servo:        {mass: 0.045, link: tibia,     count: 4, src: datasheet, note: "KST X15-1809 (brushless): 45 g, 22 kg.cm @ 7.4 V, 24 @ 8.4 V. Was X12-508 (0.61 N.m): at its cap standing in Gazebo (docs/knee_trade_study.md)"}
   tibia_foot:        {mass: 0.012, link: tibia,     count: 4, src: estimate,  note: "tube + rubber foot (+ optional 3 cm spring)"}
   claw_servo_mount:  {mass: 0.030, link: claw_base, src: estimate,  note: "KST X12-508 (20 g, datasheet) + 10 g rack-and-pinion housing (est.)"}
   claw_fingers:      {mass: 0.008, link: finger,    count: 2, src: estimate, note: "printed finger with rubber pad"}
@@ -78,7 +78,7 @@ legs:
     hip_yaw:   [-0.6, 0.6]
     hip_pitch: [-1.2, 1.2]               # + = femur tip DOWN
     knee:      [-1.2, 1.6]               # + = tibia tip swings inward
-  effort:   {hip_yaw: 0.61, hip_pitch: 2.16, knee: 0.61}   # N.m: X12-508 6.2 kg.cm @ 8.4 V; X15-1809 22 kg.cm @ 7.4 V (datasheets; servo bus 8.4 V)
+  effort:   {hip_yaw: 0.61, hip_pitch: 2.16, knee: 2.16}   # N.m: X12-508 6.2 kg.cm @ 8.4 V; X15-1809 22 kg.cm @ 7.4 V (datasheets; servo bus 8.4 V; the X15-1809 rated conservatively at 7.4 V)
   velocity: {hip_yaw: 6.0, hip_pitch: 6.0, knee: 6.0}      # rad/s no-load
   poses:                                 # [hip_yaw, hip_pitch, knee] for every leg
     stand:  [0.0, 0.0, 0.0]

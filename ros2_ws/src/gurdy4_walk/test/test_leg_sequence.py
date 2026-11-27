@@ -9,15 +9,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_modes"))
 sys.path.insert(0, str(ROOT))
 
+from gurdy4_core.leg_load import LegKin  # noqa: E402
+from gurdy4_core.urdf_model import URDFModel  # noqa: E402
 from gurdy4_modes.config import load_all  # noqa: E402
 from gurdy4_walk.leg_sequence import LegSequence  # noqa: E402
 
 CFG, _, RCFG = load_all()
 POSES, ANG = RCFG["legs"]["poses"], RCFG["legs"]["angles_deg"]
+KIN = LegKin(URDFModel.from_xacro())
 
 
 def seq(a="stand", b="land", **p):
-    return LegSequence([list(POSES[a])] * 4, [list(POSES[b])] * 4, ANG, {**CFG["leg_sequence"], **p})
+    return LegSequence([list(POSES[a])] * 4, [list(POSES[b])] * 4, ANG, {**CFG["leg_sequence"], **p}, kin=KIN)
 
 
 def run(s, rate=2.0, dt=0.01, stuck=None, T=30.0):
@@ -58,8 +61,8 @@ def test_reaches_the_target_exactly_with_one_foot_up_at_a_time():
     assert all(any(lifted(qq, "land")[i] for _, qq in trace) for i in range(4))
 
 
-def test_support_shift_yaws_the_neighbours_towards_the_lifted_leg():
-    s = seq()
+def test_old_support_yaw_mode_yaws_the_neighbours_towards_the_lifted_leg():
+    s = seq(mode="support_yaw")
     lift0 = dict(s.phases)["leg 0: lift"]
     # leg 0 at 0 deg; neighbours 1 (90 deg) and 3 (270 deg) yaw towards it: -0.25 and +0.25
     assert math.isclose(lift0[1][0], -0.25) and math.isclose(lift0[3][0], 0.25) and lift0[2][0] == 0.0
@@ -122,3 +125,35 @@ def test_flag_off_keeps_the_old_simultaneous_move():
     r = NumpyRobot(rcfg, cfg, flags, world=MockWorld())
     r.set_leg_pose("land")
     assert r.seq is None and r.legs_moving
+
+
+def test_body_shift_keeps_every_planted_foot_in_place():
+    """In each shift / unshift phase the PLANTED feet do not move in the world: body-frame foot = old foot - shift.
+    So no loaded foot slides (the hip-yaw load problem of the support_yaw mode)."""
+    import numpy as np
+    s = seq()
+    ph = dict(s.phases)
+    start = [list(POSES["stand"])] * 4
+    for i in (0, 2, 1, 3):
+        a = math.radians(ANG[i])
+        sv = np.array([-0.04 * math.cos(a), -0.04 * math.sin(a), 0.0])
+        before = start if i == 0 else ph[f"leg {[0, 2, 1, 3][[0, 2, 1, 3].index(i) - 1]}: unshift"]
+        sh = ph[f"leg {i}: shift"]
+        for k in range(4):
+            moved = KIN.foot(k, sh[k]) - (KIN.foot(k, before[k]) - sv)
+            assert np.linalg.norm(moved) < 1e-5, (i, k, moved)
+        un = ph[f"leg {i}: unshift"]
+        pl = ph[f"leg {i}: place"]
+        for k in range(4):
+            if k != i:
+                assert np.linalg.norm(KIN.foot(k, un[k]) - (KIN.foot(k, pl[k]) + sv)) < 1e-5
+
+
+def test_body_shift_load_model_puts_hip_yaw_under_its_rating_with_margin():
+    from gurdy4_core.leg_load import margins
+    from gurdy4_core.robot import load_robot
+    r, m = margins(KIN.model, load_robot(), mode="body_shift", shift_m=CFG["leg_sequence"]["shift_m"])
+    assert r["hip_yaw"]["lifted_x"] >= 2.0 and r["knee"]["lifted_x"] >= 2.0 and r["knee"]["stand_x"] >= 2.0
+    assert m >= 0.02                                                      # CoM >= 2 cm inside the 3-foot support
+    r_old, _ = margins(KIN.model, load_robot(), mode="support_yaw", support_yaw=0.25)
+    assert r_old["hip_yaw"]["lifted_x"] < 1.0                             # the old sequence overloaded hip yaw

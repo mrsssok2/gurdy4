@@ -1,5 +1,18 @@
 # Knee servo / leg geometry trade study (2026-11-27, CPU only)
 
+> **Decision (user, 2026-11-27):**
+> * knees -> **KST X15-1809**, now in robot.yaml at 22 kg.cm @ 7.4 V = 2.16 N.m (conservative, the same rating as the
+>   hip-pitch entry);
+> * hip yaw stays **KST X12-508**, and the leg sequence changes instead (see "Hip yaw: the body-shift sequence" at the
+>   end).
+> * Margins with robot.yaml as committed (offline checks, estimates):
+>   * knee 3.1x standing / 2.3x with a leg lifted;
+>   * hip yaw 5.3x / 3.9x;
+>   * hip pitch 1.8x / 1.3x (open risk, under the 2x target);
+>   * 1476 g, T/W 4.84 with 100 g, hover 6.0 min.
+> * The tables below were made BEFORE that change, with the first (support-yaw) sequence. The X15-1809 row there uses
+>   24 kg.cm @ 8.4 V.
+
 **Why:** in the Gazebo claw runs the loaded knee (KST X12-508, 0.61 N.m) sat at its effort cap while the robot was
 just **standing**, so the one-leg-at-a-time pose change faulted in its first phase. **Target:** knee rated torque
 >= 2x the worst case **at stand AND with one leg lifted**. robot.yaml is **not changed**: every variant is a modified
@@ -124,3 +137,29 @@ Sources:
 * [X12-508 datasheet](https://cdn.shopify.com/s/files/1/0570/1766/3541/files/X12-508-2022411-101131322.pdf),
   [Amain](https://amainhobbies.com/kst-x12508-micro-digital-metal-gear-servo-kstx12-508/p700412),
   [HeliDirect](https://helidirect.com/products/kst-x12-508-micro-coreless-hv-servo-1)
+
+
+## Hip yaw: the body-shift sequence (after the decision)
+
+**Why the support-yaw sequence overloaded hip yaw.** To keep the CoM inside the 3-foot support, it yawed the two
+LOADED neighbour legs 0.25 rad. A planted, loaded foot that is yawed slides, and the hip-yaw servo then carries the
+full friction torque: mu N x 0.1 m = 0.82 N.m worst, against a 0.61 N.m rating.
+
+**The new sequence (`leg_sequence.mode: body_shift`).**
+* All four feet stay planted while inverse kinematics moves the BODY 4 cm away from the leg that will lift.
+* No planted foot slides, so a hip-yaw servo only holds. The model gives a holding allowance of 0.2 x mu N
+  (estimate, for servo tracking error). Gazebo standing showed hip-yaw position errors of about 0.0003 rad, i.e.
+  about zero twist load.
+* The CoM margin rises from 2.0 to 3.3 cm. The knee and hip-pitch loads also drop a little, because the loads are more
+  even.
+
+| sequence (X15-1809 knees, 100 g) | hip yaw worst, 1 leg lifted | hip yaw margin | knee lifted margin | hip pitch lifted margin | CoM margin |
+|---|---|---|---|---|---|
+| support yaw 0.25 rad (old) | 0.82 N.m | 0.74x | 2.17x | 1.23x | 2.0 cm |
+| body shift 3 cm | 0.16 N.m | 3.8x | 2.21x | 1.28x | 2.4 cm |
+| **body shift 4 cm (chosen)** | **0.16 N.m** | **3.9x** | **2.31x** | **1.35x** | **3.3 cm** |
+
+All are estimates (`gurdy4_core/leg_load.py`; offline checks `hip_yaw rating / friction load`). **Sensitivity:**
+hip yaw stays >= 2x up to a holding allowance of 0.38 x mu N and >= 1x up to 0.76 x mu N. If Gazebo shows planted
+feet creeping more than that, upgrade the hip yaw servo after all. **Open risk:** hip pitch with a leg lifted is
+1.35x, above its rating but below the 2x target.

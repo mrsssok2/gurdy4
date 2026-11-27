@@ -167,8 +167,12 @@ class RosRobot:
         if not self.s.rigid and self.flags.get("leg_step_sequence"):
             n = self.rcfg["legs"]["count"]
             q0 = self._q_meas() or [list(self.rcfg["legs"]["poses"]["stand"]) for _ in range(n)]
+            if getattr(self, "_legkin", None) is None:
+                from gurdy4_core.leg_load import LegKin
+                from gurdy4_core.urdf_model import URDFModel
+                self._legkin = LegKin(URDFModel.from_xacro(), n)
             self.seq = LegSequence(q0, [list(self.rcfg["legs"]["poses"][name]) for _ in range(n)],
-                                   self.rcfg["legs"]["angles_deg"], self.cfg.get("leg_sequence"))
+                                   self.rcfg["legs"]["angles_deg"], self.cfg.get("leg_sequence"), kin=self._legkin)
             return
         if not self.s.rigid:
             for i in range(self.rcfg["legs"]["count"]):

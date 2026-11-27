@@ -7,9 +7,14 @@ The servo rating, foot friction and the manager's leg check (tolerance, "all leg
 unchanged; the robot backend only reports the pose reached when the whole sequence is done.
 
 Per leg i (order front, back, left, right):
-  shift   the two NEIGHBOUR legs yaw support_yaw_rad towards leg i. The feet form a diamond, so with leg i lifted the
-          centre of mass would sit exactly on the line between the neighbours (marginal); the shift moves that line
-          past the CoM (about 4 cm of margin at 0.25 rad).
+  shift   the feet form a diamond, so with leg i lifted the CoM would sit exactly on the line between its neighbours
+          (marginal). Two modes (modes.yaml leg_sequence.mode):
+          * "body_shift" (default): all four feet stay PLANTED; inverse kinematics moves the body shift_m away from
+            leg i (CoM ~3.3 cm inside the 3-foot support at 4 cm). No planted foot slides, so the hip-yaw servos only
+            hold (model: 0.16 N.m worst, 3.9x the X12-508 rating; gurdy4_core/leg_load.py);
+          * "support_yaw" (first version): the two neighbour legs yaw support_yaw_rad towards leg i. Their LOADED feet
+            slide: hip-yaw torque mu N r = 0.82 N.m worst, over the 0.61 N.m rating (knee trade study). Kept for
+            comparison only.
   lift    leg i: hip pitch -lift_rad (femur up), knee +lift_rad (tibia stays vertical): foot ~1.6 cm off the floor
   swing   leg i to its target pose, still lifted
   place   leg i at its target pose
@@ -22,8 +27,8 @@ from __future__ import annotations
 import math
 
 JOINTS = ("hip_yaw", "hip_pitch", "knee")
-DEFAULTS = dict(lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3, phase_timeout_s=2.0,
-                settle_s=0.5, order=(0, 2, 1, 3))
+DEFAULTS = dict(mode="body_shift", shift_m=0.04, lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3,
+                phase_timeout_s=2.0, settle_s=0.5, order=(0, 2, 1, 3))
 
 
 def names(n_legs=4):
@@ -31,9 +36,12 @@ def names(n_legs=4):
 
 
 class LegSequence:
-    def __init__(self, q_from: list, q_to: list, leg_angles_deg: list, params: dict | None = None):
-        """q_from / q_to: per leg [hip_yaw, hip_pitch, knee] (4 x 3)."""
+    def __init__(self, q_from: list, q_to: list, leg_angles_deg: list, params: dict | None = None, kin=None):
+        """q_from / q_to: per leg [hip_yaw, hip_pitch, knee] (4 x 3). kin: gurdy4_core.leg_load.LegKin (foot FK / IK
+        in the body frame); needed for mode body_shift."""
         p = {**DEFAULTS, **(params or {})}
+        if p["mode"] == "body_shift" and kin is None:
+            raise ValueError("body_shift needs leg kinematics (kin=LegKin(model))")
         self.p = p
         n = len(q_to)
         self.cmd = [list(map(float, q)) for q in q_from]
@@ -42,24 +50,36 @@ class LegSequence:
         cur = [list(q) for q in self.cmd]
         a = [math.radians(x) for x in leg_angles_deg]
         for i in p["order"]:
-            nb = [(i - 1) % n, (i + 1) % n]
-            shifted = [list(q) for q in cur]
-            for k in nb:
-                d = math.atan2(math.sin(a[i] - a[k]), math.cos(a[i] - a[k]))
-                shifted[k][0] = cur[k][0] + math.copysign(p["support_yaw_rad"], d)
+            if p["mode"] == "body_shift":
+                sv = [-p["shift_m"] * math.cos(a[i]), -p["shift_m"] * math.sin(a[i]), 0.0]   # body moves away from i
+                def moved(qq, sign):
+                    return [kin.ik(k, kin.foot(k, qq[k]) - [sign * c for c in sv], qq[k]) for k in range(n)]
+                shifted = moved(cur, +1)
+                tgt_i = kin.ik(i, kin.foot(i, self.to[i]) - sv, self.to[i])      # target, seen from the shifted body
+            else:
+                nb = [(i - 1) % n, (i + 1) % n]
+                shifted = [list(q) for q in cur]
+                for k in nb:
+                    d = math.atan2(math.sin(a[i] - a[k]), math.cos(a[i] - a[k]))
+                    shifted[k][0] = cur[k][0] + math.copysign(p["support_yaw_rad"], d)
+                tgt_i = list(self.to[i])
             self.phases.append((f"leg {i}: shift", shifted))
             lift = [list(q) for q in shifted]
-            lift[i] = [cur[i][0], cur[i][1] - p["lift_rad"], cur[i][2] + p["lift_rad"]]
+            lift[i] = [shifted[i][0], shifted[i][1] - p["lift_rad"], shifted[i][2] + p["lift_rad"]]
             self.phases.append((f"leg {i}: lift", lift))
             swing = [list(q) for q in lift]
-            swing[i] = [self.to[i][0], self.to[i][1] - p["lift_rad"], self.to[i][2] + p["lift_rad"]]
+            swing[i] = [tgt_i[0], tgt_i[1] - p["lift_rad"], tgt_i[2] + p["lift_rad"]]
             self.phases.append((f"leg {i}: swing", swing))
             place = [list(q) for q in swing]
-            place[i] = list(self.to[i])
+            place[i] = list(tgt_i)
             self.phases.append((f"leg {i}: place", place))
-            un = [list(q) for q in place]
-            for k in nb:
-                un[k][0] = cur[k][0]
+            if p["mode"] == "body_shift":
+                un = moved(place, -1)                                           # body back; leg i lands on its target
+                un[i] = list(self.to[i])
+            else:
+                un = [list(q) for q in place]
+                for k in nb:
+                    un[k][0] = cur[k][0]
             self.phases.append((f"leg {i}: unshift", un))
             cur = un
         self.k = 0

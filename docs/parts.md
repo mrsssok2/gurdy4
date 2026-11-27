@@ -26,7 +26,7 @@ measured by us.**
 | wiring + BECs | 5 V BEC, **8.4 V >= 10 A servo BEC** | | 45 g | estimate |
 | hip yaw servos (4) | **KST X12-508** | 6.2 kg.cm @ 8.4 V, 0.07 s/60 | 20 g | datasheet |
 | hip pitch servos (4) | **KST X15-1809** (brushless) | 18 / 22 / 24 kg.cm @ 6.0 / 7.4 / 8.4 V | 45 g | datasheet (retailer listings) |
-| knee servos (4) | **KST X12-508** | 6.2 kg.cm @ 8.4 V | 20 g | datasheet |
+| knee servos (4) | **KST X15-1809** (was X12-508: at its 0.61 N.m cap standing in Gazebo) | 22 / 24 kg.cm @ 7.4 / 8.4 V | 45 g | datasheet; choice: `docs/knee_trade_study.md` |
 | claw servo | **KST X12-508** + rack-and-pinion housing | about 5 N grip (estimate) | 20 g + 10 g | datasheet + estimate |
 | leg links, brackets, feet, fingers | printed / carbon tube | | 8 + 10 + 12 g per leg; 2 x 8 g | estimate |
 | 2D LiDAR | **LDROBOT LD06** | 360 deg, 12 m | 42 g (without cable) | datasheet |
@@ -42,6 +42,9 @@ measured by us.**
    * hip pitch: KST X15-1809 (45 g, 22 kg.cm), which does the real work;
    * hip yaw and knee: KST X12-508 (20 g, 6.2 kg.cm), because the tibia is near vertical and the knee torque is
      small. A new check covers it: knee torque with the tibia 20 deg off vertical = 45 % of 6.2 kg.cm.
+   * **Revised 2026-11-27 (Gazebo):** that check missed the friction-locked feet. The knee sat at its cap standing.
+     Knees are now KST X15-1809. Hip yaw stays X12-508, because the body-shift leg sequence keeps loaded feet from
+     sliding (`docs/knee_trade_study.md`).
 
    Legs: 372 -> 460 g. The hip pitch margin is now large: crawl stance at 25 % (was 56 %), and a motor cut at 0.15 m
    at 48 % (was 111 %).

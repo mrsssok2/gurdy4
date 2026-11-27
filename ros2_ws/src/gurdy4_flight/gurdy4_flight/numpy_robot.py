@@ -135,13 +135,21 @@ class NumpyRobot:
     def set_leg_pose(self, name):
         tgt = [list(self.cfg["legs"]["poses"][name]) for _ in range(self.cfg["legs"]["count"])]
         if self.flags.get("leg_step_sequence"):
-            self.seq = LegSequence(self.q, tgt, self.cfg["legs"]["angles_deg"], self.mcfg.get("leg_sequence"))
+            self.seq = LegSequence(self.q, tgt, self.cfg["legs"]["angles_deg"], self.mcfg.get("leg_sequence"),
+                                   kin=self._kin())
             self.legs_moving = True
         elif name != self.leg_pose or self.legs_moving:
             self.legs_moving, self._leg_t = True, self.leg_move_s
             self.q_cmd = tgt
         self.leg_pose = name
         self.log.append(f"legs {name}")
+
+    def _kin(self):
+        if getattr(self, "_legkin", None) is None:
+            from gurdy4_core.leg_load import LegKin
+            from gurdy4_core.urdf_model import URDFModel
+            self._legkin = LegKin(URDFModel.from_xacro(), self.cfg["legs"]["count"])
+        return self._legkin
 
     # ------------------------------------------------------------------ simulation
     def _attach(self, on):

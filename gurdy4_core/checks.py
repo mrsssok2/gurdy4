@@ -127,6 +127,17 @@ def run_checks(cfg=None, model=None) -> list[Check]:
         else:
             label = ll.case if ll.case.startswith("knee") else f"hip torque / effort: {ll.case}"
             out.append(Check(label if not ll.case.startswith("knee") else f"knee torque / effort: {ll.case[6:]}", ll.effort_fraction, f"<= {lim}", ll.effort_fraction <= lim))
+
+    # friction-aware static leg loads (gurdy4_core/leg_load.py, calibrated on Gazebo 2026-11-27; estimates), with the
+    # body-shift leg sequence and the 100 g payload. The simpler model above missed the friction-locked feet.
+    from .leg_load import margins as leg_margins
+    lm, cm = leg_margins(model, cfg, payload_kg=cfg["payload"]["limit_kg"], mode="body_shift", shift_m=0.04)
+    for j, need in (("knee", 2.0), ("hip_yaw", 2.0), ("hip_pitch", 1.0)):
+        for case in ("stand", "lifted"):
+            v = lm[j][f"{case}_x"]
+            out.append(Check(f"{j} rating / friction load ({'standing' if case == 'stand' else '1 leg lifted'})", v,
+                             f">= {need}" + ("" if need >= 2 else " (target 2: open risk)"), v >= need))
+    out.append(Check("CoM margin, 1 leg lifted (body shift 4 cm)", cm, ">= 0.02", cm >= 0.02, "m"))
     return out
 
 

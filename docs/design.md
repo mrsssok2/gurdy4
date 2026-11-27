@@ -39,10 +39,10 @@ between walking and flying.
 | motors + props + guards | 286 | 4 x (T-Motor F90 1300KV 46.6 datasheet + Gemfan 7042 7 est. + guard 18 est.) |
 | battery | 232 | CNHL Black V2.0 6S 1500 mAh, 33.3 Wh (datasheet) |
 | avionics | 76 | Matek H743-SLIM 7 (ds), BLS 50A ESC 8 (est.), Pi Zero 2 W 16 (est.), wiring + BECs 45 (est.) |
-| legs (4 x 3 servos + links) | 460 | per leg: KST X12-508 yaw 20 + X15-1809 pitch 45 + X12-508 knee 20 (datasheets), links 30 (est.) |
+| legs (4 x 3 servos + links) | 560 | per leg: KST X12-508 yaw 20 + X15-1809 pitch 45 + **X15-1809 knee 45** (datasheets; was X12-508 20, see `knee_trade_study.md`), links 30 (est.) |
 | claw | 46 | KST X12-508 20 (ds) + housing 10 + 2 fingers x 8 (est.) |
 | sensors | 112 | LD06 42, OAK-D Lite 61, MTF-01 4.5 (datasheets), down camera 4 (est.) |
-| **total (no payload)** | **1376** | S0 estimate 1301; S1 (Emax 2306) 1249 |
+| **total (no payload)** | **1476** | 1376 before the knee change (2026-11-27); S0 estimate 1301; S1 (Emax 2306) 1249 |
 | design payload | 100 | lab4_fetch / lab4_air objects weigh 30-80 g |
 
 The URDF link masses are sums of these items: each item belongs to exactly one link, so the URDF total equals the
@@ -53,15 +53,15 @@ budget to 1e-9 kg (checked).
 | quantity | value (S1 Emax 2306 in brackets) |
 |---|---|
 | max thrust (4 x 2117 gf datasheet x 0.9 guard / sag derating) | 74.8 N, 7621 gf (60.2 N) |
-| hover thrust per motor, with payload | 3.62 N, 369 gf |
-| **T/W empty / with payload** | **5.54 / 5.16** (4.91 / 4.55); target >= 2.0 |
-| hover thrust fraction, with payload | 0.19, about 35 % throttle in the table (0.22) |
-| hover power, empty / with payload (incl. 9 W avionics) | 226 / 246 W (470 / 505 W) |
-| **flight time**, empty / with payload (80 % of the battery) | **7.1 / 6.5 min** (3.4 / 3.2 min) |
+| hover thrust per motor, with payload | 3.86 N, 394 gf |
+| **T/W empty / with payload** | **5.16 / 4.84** (1376 g: 5.54 / 5.16); target >= 2.0 |
+| hover thrust fraction, with payload | 0.21 |
+| hover power, empty / with payload (incl. 9 W avionics) | 246 / 267 W (1376 g: 226 / 246 W) |
+| **flight time**, empty / with payload (80 % of the battery) | **6.5 / 6.0 min** (1376 g: 7.1 / 6.5 min) |
 | walking power / time | 27 W / **59 min** |
 | standing still (servos holding) | 107 min |
-| energy per metre at cruise: fly (0.8 m/s) / walk (0.1 m/s) | 308 / 270 J/m (631 / 270) |
-| one takeoff + landing to 0.8 m | 12.7 s, 3.1 kJ = 0.86 Wh = 12 m of walking (6.4 kJ) |
+| energy per metre at cruise: fly (0.8 m/s) / walk (0.1 m/s) | 334 / 270 J/m |
+| one takeoff + landing to 0.8 m | 12.7 s, 3.4 kJ = 0.94 Wh = 13 m of walking |
 | full-throttle current | 4 x 41.3 A = 165 A, 85 % of the 195 A battery rating (checked) |
 
 **Hover power.** It is interpolated linearly in the manufacturer's [thrust, electrical W] table for the F90 KV1300 +
@@ -72,7 +72,9 @@ the thrust / 0.9 to cover guard losses. Forward flight is costed at hover power,
 * Per metre at cruise, flying (308 J/m) now costs about the same as walking (270 J/m).
 * What makes short hops expensive is the **fixed 0.86 Wh for each takeoff + landing**. It is why the energy-priced
   decision (section 8) still walks most legs that can be walked.
-* Flight time is about 6.5 min with payload; walking lasts about 1 hour.
+* Flight time is about 6.0 min with payload (6.5 before the knee servo change); walking lasts about 1 hour.
+* The section 11 mission tables were computed at 1376 g. Re-run at 1476 g (2026-11-27): every decision is the same;
+  the flight Wh are about 8 % higher.
 * The option comparison (5.1-inch / 7-inch, LiPo / Li-ion) is in `docs/parts.md`, "Propulsion options".
 
 **What needs measuring (S1b / hardware):** motor + prop thrust and power on a stand with the guards, the real masses

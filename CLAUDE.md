@@ -91,7 +91,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     4.84, hover 6.0 min, +$200.
   * Geometry changes break the claw checks.
   * New risk: the hip yaw X12-508 is overloaded with a leg lifted (0.82 vs 0.61 N.m).
-* Next: the user decides the knee servo + the hip yaw option; then robot.yaml + the claw run in Gazebo. Then S2 / S3.
+* 2026-11-27 night (CPU only), user decisions:
+  * **knees = KST X15-1809** in robot.yaml: 1476 g, T/W 4.84 with 100 g, 6.0 min hover; all offline checks pass;
+  * **hip yaw stays X12-508** with a new leg sequence `body_shift`: feet planted, the body moves 4 cm by IK, no
+    loaded foot slides. Model: hip yaw 0.16 N.m lifted (3.9x), knee 2.3x, hip pitch 1.35x (open risk);
+  * friction-aware leg loads are now offline checks (`gurdy4_core/leg_load.py`);
+  * offline claw dry run PASS.
+* Next: `scripts/gazebo_retest.sh` (one command: claw with the new knees + sequence, then first_flight +
+  mode_switch). NOT RUN yet. Then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
@@ -132,6 +139,7 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 scripts/setup_venv.sh                         # host venv (pytest, numpy, pyyaml, xacro)
 scripts/test_host.sh                          # all offline tests + description checks (about 2 min)
 scripts/first_flight.sh                       # Gazebo first flight (Docker; DRY=1 = preflight + offline dry run)
+scripts/gazebo_retest.sh                      # claw + first_flight + mode_switch in Gazebo, one after the other
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
 ```
