@@ -54,7 +54,10 @@ def run(model, norm, cmd, seconds, frames=None, seed=0):
     since_reset, over90, nsamp = 0, 0, 0
     verr, werr, tmean = [], [], []
     for k in range(n):
-        a, _ = model.predict(norm.normalize_obs(obs[None]), deterministic=True)
+        if model is None:                            # scripted gait alone (v4 env, zero residual)
+            a = np.zeros((1, 12))
+        else:
+            a, _ = model.predict(norm.normalize_obs(obs[None]), deterministic=True)
         env.max_ratio[:] = 0.0                       # per-step peak (the env keeps a running max)
         obs, r, term, trunc, info = env.step(a[0])
         since_reset += 1
@@ -99,6 +102,7 @@ def main():
     ap.add_argument("--ckpt", default=None)
     ap.add_argument("--pick", action="store_true")
     ap.add_argument("--gif", action="store_true")
+    ap.add_argument("--scripted", action="store_true", help="scripted crawl alone (zero residual), out: runs/scripted_crawl")
     a = ap.parse_args()
     rd = os.path.join(HERE, "runs", a.run)
     out = {}
@@ -117,7 +121,13 @@ def main():
         ckpt = os.path.join(rd, "checkpoints", table[0][1])
         out["pick"] = [{"ckpt": t[1], "score": t[0], "forward_0.10": t[2]} for t in table]
         print("best:", table[0][1])
-    model, nrm = load(ckpt)
+    global REWARD
+    if a.scripted:
+        REWARD, model, nrm, ckpt = "v4", None, None, "scripted_crawl"
+        rd = os.path.join(HERE, "runs", "scripted_crawl")
+        os.makedirs(rd, exist_ok=True)
+    else:
+        model, nrm = load(ckpt)
     out["ckpt"] = os.path.basename(ckpt)
     out["scenarios"] = {}
     for name, cmd, sec in SCENARIOS:
