@@ -149,14 +149,14 @@ class ModeManager:
             return self._refuse(Code.MOVING_TOO_FAST, why)
         if self.mode != Mode.STANDING:
             return self._refuse(Code.WRONG_MODE, f"take off only from standing, not while {self.mode.value}")
+        if s.battery_pct < b["takeoff_min_pct"]:            # before the stance check: the more useful reason
+            return self._refuse(Code.BATTERY_LOW, f"battery {s.battery_pct:.0f} % (take off needs {b['takeoff_min_pct']} %)")
         ok, why = self.stable_stance(s)
         if not ok:
             return self._refuse(Code.NOT_STABLE, why)
         p = self.payload_ok_for_flight(s)
         if not p:
             return self._refuse(p.code, p.reason)
-        if s.battery_pct < b["takeoff_min_pct"]:
-            return self._refuse(Code.BATTERY_LOW, f"battery {s.battery_pct:.0f} % (take off needs {b['takeoff_min_pct']} %)")
         if not self.world.allowed(s.x, s.y):
             return self._refuse(Code.NO_FLY_ZONE, "not allowed to fly here")
         d = self._person_too_close(s.x, s.y)
