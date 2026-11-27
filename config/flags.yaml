@@ -8,3 +8,5 @@ straddle_grasp: false          # land over a small object and grasp it between t
 aerial_landmark_search: false  # fly up to look for a VLN landmark / answer a VLM question from above
 vln_3d: false                  # 3D VLN routes with per-step walk / fly
 px4_sitl: false                # PX4 SITL instead of the Gazebo velocity controller
+pos_integrator_steady: false   # position integrator also runs outside i_zone while the robot is steady (|v| < 0.05 m/s):
+                               # removes a steady offset > 0.2 m (6 m/s wind: 0.45 m). Off: the tuned S0 behaviour

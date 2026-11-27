@@ -38,7 +38,21 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   and `gurdy4.gazebo.xacro` (kept in sync by a test). Findings: integrator windup (fixed), the plugin has no
   integrator (payload sag 8 cm without ours), a landing with an unknown payload needs the hover bias fed forward.
   NOT run in Gazebo.
-* Next: S2 (ROS container, spawn, GzCli backend + measured reset timings), then S3 with `docs/flight_control.md` section 7.
+* 2026-11-27 first-flight prep (CPU only): new unit tests for the mixer, a 1-D cascaded-loop model, a 21 600-case
+  reserve-rule sweep and `scripts/tw_sanity.py`. They found 4 bugs, all fixed:
+  * walking to a dead end skipped the battery reserve;
+  * the mixer's saturation shift added roll/pitch torque when the CoM is off-centre;
+  * touchdown speed was not measured on tilted landings;
+  * design.md had a 0.95 m flying gap where modes.yaml says 0.992 m.
+
+  Known limit: in a steady wind the position hold sits off the setpoint whenever the offset is over the 0.2 m
+  i_zone (0.45 m at 6 m/s). Flag `pos_integrator_steady` (off) only partly removes it.
+
+  **One-command first flight:** `scripts/first_flight.sh` (runbook `docs/first_flight_runbook.md`, thresholds in
+  `gurdy4_flight/config/first_flight.yaml`, committed before the run). Xacro arg `rigid_legs:=land` + odometry
+  publisher. **NOT RUN** (first Docker / Gazebo run of this repo). Its offline dry run passes.
+* Next: run `scripts/first_flight.sh`; then S2 (GzCli backend + measured reset timings) and S3 with
+  `docs/flight_control.md` section 7.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
@@ -77,7 +91,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 ## Commands
 ```
 scripts/setup_venv.sh                         # host venv (pytest, numpy, pyyaml, xacro)
-scripts/test_host.sh                          # all offline tests + description checks (about 1-2 s)
+scripts/test_host.sh                          # all offline tests + description checks (about 2 min)
+scripts/first_flight.sh                       # Gazebo first flight (Docker; DRY=1 = preflight + offline dry run)
+.venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
 ```
 

@@ -1,0 +1,29 @@
+# First flight (Gazebo, scripts/first_flight.sh): sequence + pass/fail thresholds. COMMITTED BEFORE THE FIRST RUN
+# (2026-11-27); do not loosen after seeing a result (CLAUDE.md rule 1). docs/first_flight_runbook.md explains each one.
+# Altitudes are base_link heights above the floor (Gazebo odometry z), not feet heights.
+sequence:
+  target_alt_m: 1.0           # hover height (base_link); standing height with rigid land-pose legs = 0.164 m
+  arm_s: 1.0                  # enable on, zero twist, before climbing
+  climb_timeout_s: 15.0
+  settle_s: 3.0               # after reaching altitude, before the measured window
+  hover_s: 10.0               # measured window
+  land_timeout_s: 30.0
+  disarm_wait_s: 2.0
+  total_timeout_s: 90.0
+  slow_descent_above_ground_m: 0.15   # below start z + this: -0.12 m/s (above: -0.3 m/s), as flight_sim
+  touchdown_band_m: 0.02      # landed = z <= start z + this ...
+  touchdown_still_mps: 0.1    # ... and |vz| below this ...
+  touchdown_hold_s: 0.3       # ... for this long
+  control_hz: 50
+pass:                         # all must hold
+  alt_err_max_m: 0.10         # |z - target| over the 10 s window
+  alt_err_rms_m: 0.05
+  xy_drift_max_m: 0.20        # horizontal distance from the window's first sample, over the window
+  tilt_max_deg: 15.0          # whole flight
+  touchdown_vz_max_mps: 0.30  # vertical speed when first back at the start height
+  landing_offset_max_m: 0.30  # landed this close (horizontal) to the takeoff point
+abort:                        # any of these in the air -> emergency descent (never a motor cut), result FAIL
+  alt_max_m: 1.6              # base_link z (indoor cap 1.5 m AGL + margin)
+  tilt_deg: 35.0
+  xy_m: 1.0                   # from the takeoff point
+  odom_stale_s: 0.5

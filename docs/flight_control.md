@@ -97,6 +97,16 @@ and 25, so the tuner chose the gentlest. The S0 placeholder gains (the gz X3 exa
 6. **Battery sag.** At 15 % charge the loaded voltage is about 20.3 V. The thrust ceiling drops from 5.5x to 3.9x
    the weight, still >= 2x; hover is unaffected.
 
+### Found later (first-flight prep, `test_mixer_pid.py`, `test_first_flight.py`)
+
+* **Mixer saturation shift** moved every motor by the same amount. That only adds no torque when the CoM is exactly at
+  the rotor centre; with the URDF CoM it added roll/pitch torque at full throttle. It now shifts along the
+  zero-torque collective direction.
+* **A steady offset over i_zone is never integrated away:** 6 m/s of wind leaves the hold 0.45 m downwind
+  (kp_xy x kv sets the offset). Flag `pos_integrator_steady` (off) also integrates while |v| < 0.05 m/s. In 13 s it
+  removes only part of the offset (ki_xy 0.05 is slow; i_max 0.5 m/s is just under what 6 m/s needs). Indoors there
+  is no wind, so this does not matter for the first flight.
+
 ## 6. Limits (honest)
 
 * No ground effect, blade flapping, prop wash on the legs and claw, rotor-rotor interaction or vibration.

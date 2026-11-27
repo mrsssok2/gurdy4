@@ -42,6 +42,8 @@ class PosGains:
     ki_z: float = 0.5
     i_max: float = 0.5                          # m/s of integral authority
     i_zone: float = 0.2                         # m: integrate only within this of the setpoint
+    i_steady_mps: float | None = None           # flag pos_integrator_steady (default off): ALSO integrate outside
+                                                # i_zone while |v| < this (a steady offset, e.g. wind > i_zone)
     v_max_xy: float = 0.8                       # indoor cruise (robot.yaml speeds.fly_mps)
     v_up: float = 0.4                           # climb (speeds.climb_mps)
     v_down: float = 0.3
@@ -171,8 +173,9 @@ class PositionLoop:
     def reset(self):
         self.i[:] = 0.0
 
-    def update(self, p, p_sp, dt, yaw=0.0, yaw_sp=None):
+    def update(self, p, p_sp, dt, yaw=0.0, yaw_sp=None, v=None):
         g = self.g
+        v_meas = v
         e = np.asarray(p_sp, float) - p
         v = np.array([g.kp_xy * e[0], g.kp_xy * e[1], g.kp_z * e[2]]) + self.i
         n = math.hypot(v[0], v[1])
@@ -184,6 +187,8 @@ class PositionLoop:
         # anti-windup: integrate only near the setpoint and while the output is not clamped (a climb or a long move
         # must not charge the integrator: found by the offline z-step test, 12 cm hover offset + 20-30 % overshoot)
         near = np.abs(e) < g.i_zone
+        if g.i_steady_mps is not None and v_meas is not None:
+            near = near | (np.abs(np.asarray(v_meas, float)) < g.i_steady_mps)   # steady offset: integrate it away
         ki = np.array([g.ki_xy, g.ki_xy, g.ki_z]) * near * np.array([not sat_xy, not sat_xy, not sat_z])
         self.i = np.clip(self.i + e * dt * ki, -g.i_max, g.i_max)
         yr = 0.0
