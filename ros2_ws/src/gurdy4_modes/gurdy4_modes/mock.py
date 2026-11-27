@@ -100,6 +100,9 @@ class MockRobot:
         self.cmd = (0.0, 0.0, 0.0)
         self.walk_cmd = (0.0, 0.0)
         self.lag_s = 0.3
+        self.leg_move_s = 0.6            # time for a leg pose change (servo slew, est.)
+        self.leg_fault = False           # test: legs never reach the commanded pose
+        self._leg_t = 0.0
         self.log: list = []
 
     # ---- interface used by the mode manager (the ROS backend implements the same calls)
@@ -127,12 +130,19 @@ class MockRobot:
         self.walk_cmd = (vx, vy)
 
     def set_leg_pose(self, name: str):
+        if name != self.s.leg_pose or self.s.legs_moving:
+            self.s.legs_moving = True
+            self._leg_t = self.leg_move_s
         self.s.leg_pose = name
         self.log.append(f"legs {name}")
 
     # ---- simulation
     def step(self, dt: float):
         s = self.s
+        if s.legs_moving and not self.leg_fault:
+            self._leg_t -= dt
+            if self._leg_t <= 0:
+                s.legs_moving = False
         flying = self.ctrl_enabled and s.armed
         if flying:
             a = min(1.0, dt / self.lag_s)

@@ -20,6 +20,19 @@ class Mode(str, Enum):
 
 AIRBORNE = {Mode.TAKEOFF, Mode.FLYING, Mode.LANDING, Mode.EMERGENCY_LAND}
 
+# The ONLY legal mode changes (design.md 6). Everything else is refused by ModeManager._set. Notably:
+# WALKING -> TAKEOFF (stop first), FLYING -> STANDING / WALKING (land first), any airborne mode -> STOPPED (that would
+# be a motor cut: e-stop in the air is an emergency landing), EMERGENCY_LAND -> anything but STANDING (on the ground).
+TRANSITIONS = {
+    Mode.STANDING: {Mode.WALKING, Mode.TAKEOFF, Mode.STOPPED},
+    Mode.WALKING: {Mode.STANDING, Mode.STOPPED},
+    Mode.TAKEOFF: {Mode.FLYING, Mode.LANDING, Mode.EMERGENCY_LAND, Mode.STANDING},   # -> STANDING only before arming
+    Mode.FLYING: {Mode.LANDING, Mode.EMERGENCY_LAND},
+    Mode.LANDING: {Mode.STANDING, Mode.EMERGENCY_LAND},
+    Mode.EMERGENCY_LAND: {Mode.STANDING},
+    Mode.STOPPED: {Mode.STANDING},
+}
+
 
 class Code(str, Enum):
     OK = "ok"
@@ -38,6 +51,7 @@ class Code(str, Enum):
     LANDING_NOT_CLEAR = "landing_not_clear"
     EMERGENCY = "emergency_in_progress"
     STOPPED = "stopped"
+    LEGS_NOT_READY = "legs_not_ready"
 
 
 @dataclass
@@ -57,6 +71,7 @@ class RobotState:
     grip_confirmed: bool = False
     armed: bool = False
     leg_pose: str = "stand"
+    legs_moving: bool = False    # a leg pose change is still in progress
 
     @property
     def ground_speed(self) -> float:

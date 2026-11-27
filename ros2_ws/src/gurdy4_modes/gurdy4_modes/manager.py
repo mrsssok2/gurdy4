@@ -3,7 +3,9 @@
 Pure Python; talks to a robot backend (MockRobot today, a ROS backend later: same calls) and a world view (MockWorld
 today, the VLN world + semantic map later). Every refusal returns a Code + a plain-English reason for the agent's reply.
 
-Requests: walk(vx, vy) | stop() | takeoff(altitude) | fly_to(x, y, z) | land(x=None, y=None) | estop() | reset()
+Requests: walk(vx, vy) | stop() | takeoff(altitude) | fly_to(x, y, z) | land(x=None, y=None) | estop() | reset() | abort()
+Mode changes go through _set, which refuses anything not in state.TRANSITIONS (logged as "illegal").
+Takeoff has two stages: "legs" (legs to the landing pose, motors NOT armed; cancel -> STANDING) and "climb" (armed).
 tick(dt): called at a fixed rate; runs the takeoff / landing sequences and the automatic rules:
   airborne, battery < land_pct -> LANDING at the nearest clear spot; < emergency_land_pct -> EMERGENCY_LAND now;
   airborne outside the allowed area (geofence / avoided room) -> EMERGENCY_LAND (honest: should never happen);
@@ -13,7 +15,9 @@ from __future__ import annotations
 
 import math
 
-from .state import AIRBORNE, Code, Mode, Result
+from .state import AIRBORNE, TRANSITIONS, Code, Mode, Result
+
+LEG_MOVE_TIMEOUT_S = 3.0
 
 
 class ModeManager:
@@ -27,6 +31,7 @@ class ModeManager:
         self._land_xy: tuple | None = None
         self._phase_t0 = 0.0
         self._t = 0.0
+        self.takeoff_stage: str | None = None              # "legs" | "climb" while in TAKEOFF
 
     # ------------------------------------------------------------------ helpers
     def _ev(self, kind, text):
@@ -36,11 +41,18 @@ class ModeManager:
         self._ev("refused", f"{code.value}: {reason}")
         return Result(False, code, reason, data)
 
-    def _set(self, mode: Mode, why: str = ""):
-        if mode != self.mode:
-            self._ev("mode", f"{self.mode.value} -> {mode.value}" + (f" ({why})" if why else ""))
-            self.mode = mode
-            self._phase_t0 = self._t
+    def _set(self, mode: Mode, why: str = "") -> bool:
+        if mode == self.mode:
+            return True
+        if mode not in TRANSITIONS[self.mode]:
+            self._ev("illegal", f"{self.mode.value} -> {mode.value} refused" + (f" ({why})" if why else ""))
+            return False
+        self._ev("mode", f"{self.mode.value} -> {mode.value}" + (f" ({why})" if why else ""))
+        self.mode = mode
+        self._phase_t0 = self._t
+        if mode != Mode.TAKEOFF:
+            self.takeoff_stage = None
+        return True
 
     def _moving_fast(self, s) -> str | None:
         sw = self.cfg["switch"]
@@ -109,6 +121,8 @@ class ModeManager:
         if self.mode in (Mode.STANDING, Mode.WALKING):
             self.robot.walk(0.0, 0.0)
             self._set(Mode.STANDING, "stop")
+        elif self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
+            self._cancel_takeoff("stop before the motors armed")
         elif self.mode in (Mode.FLYING, Mode.TAKEOFF):
             self._goal = None
             self.robot.set_velocity(0.0, 0.0, 0.0)
@@ -151,11 +165,17 @@ class ModeManager:
         if top > 0:
             return self._refuse(Code.CEILING_LOW, "something is above or right next to the robot")
         self._target_alt = alt
+        # legs to the landing pose FIRST; the motors arm only once the legs report the pose reached (_fly_step)
         self.robot.set_leg_pose("land")
-        self.robot.arm()
-        self.robot.enable_flight_controller(True)
-        self._set(Mode.TAKEOFF, f"to {alt:.2f} m")
+        self._set(Mode.TAKEOFF, f"to {alt:.2f} m: legs to the landing pose")
+        self.takeoff_stage = "legs"
         return Result(True)
+
+    def _cancel_takeoff(self, why):
+        """Only before arming: the robot is still standing, motors off."""
+        self.robot.enable_flight_controller(False)
+        self.robot.disarm()
+        self._set(Mode.STANDING, why)
 
     def fly_to(self, x, y, z) -> Result:
         s = self.robot.state()
@@ -179,6 +199,9 @@ class ModeManager:
             return self._refuse(Code.EMERGENCY, "emergency landing in progress")
         if self.mode not in (Mode.FLYING, Mode.TAKEOFF):
             return self._refuse(Code.WRONG_MODE, f"not flying ({self.mode.value})")
+        if self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
+            self._cancel_takeoff("land before the motors armed: takeoff cancelled")
+            return Result(True)
         why = self._moving_fast(s)
         if why:
             return self._refuse(Code.MOVING_TOO_FAST, why)
@@ -194,12 +217,27 @@ class ModeManager:
 
     def estop(self) -> Result:
         """Ground: stop everything, disarm. Air: NEVER cut the motors - emergency land."""
+        if self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
+            self._cancel_takeoff("e-stop before the motors armed")      # TAKEOFF -> STANDING -> STOPPED below
         if self.mode in AIRBORNE:
             self._start_emergency("e-stop while airborne")
         else:
             self.robot.walk(0.0, 0.0)
             self.robot.disarm()
             self._set(Mode.STOPPED, "e-stop")
+        return Result(True)
+
+    def abort(self) -> Result:
+        """Mission abort. Air: emergency descent (never a motor cut). Takeoff before arming: cancel. Ground: stop
+        walking and stand (unlike estop, no STOPPED latch)."""
+        if self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
+            self._cancel_takeoff("abort before the motors armed")
+        elif self.mode in AIRBORNE:
+            if self.mode != Mode.EMERGENCY_LAND:
+                self._start_emergency("abort")
+        elif self.mode == Mode.WALKING:
+            self.robot.walk(0.0, 0.0)
+            self._set(Mode.STANDING, "abort")
         return Result(True)
 
     def reset(self) -> Result:
@@ -210,6 +248,9 @@ class ModeManager:
 
     # ------------------------------------------------------------------ automatic behaviour
     def _start_emergency(self, why: str):
+        if self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
+            self._cancel_takeoff(f"{why} before the motors armed")          # still on the ground: just cancel
+            return
         s = self.robot.state()
         L = self.cfg["landing"]
         spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
@@ -253,6 +294,20 @@ class ModeManager:
 
     def _fly_step(self, s, f):
         climb = self.rcfg["speeds"]["climb_mps"]
+        if self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
+            if s.leg_pose == "land" and not s.legs_moving:
+                st = self.cfg["stance"]
+                if s.feet_contact < st["min_feet_contact"] or s.tilt_deg > st["max_tilt_deg"]:
+                    self._cancel_takeoff(f"stance lost while moving the legs ({s.feet_contact} feet, tilt {s.tilt_deg:.1f} deg)")
+                    return
+                self.robot.arm()
+                self.robot.enable_flight_controller(True)
+                self.takeoff_stage = "climb"
+                self._phase_t0 = self._t
+                self._ev("takeoff", "legs in the landing pose: armed")
+            elif self._t - self._phase_t0 > LEG_MOVE_TIMEOUT_S:
+                self._cancel_takeoff(f"legs did not reach the landing pose in {LEG_MOVE_TIMEOUT_S:.0f} s")
+            return
         if self.mode == Mode.TAKEOFF:
             err = self._target_alt - s.z
             self.robot.set_velocity(0.0, 0.0, max(-climb, min(climb, 2.0 * err)))
