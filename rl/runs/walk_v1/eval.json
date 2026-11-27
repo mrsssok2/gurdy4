@@ -1,0 +1,113 @@
+{
+  "ckpt": "ckpt_15min_1802240.zip",
+  "scenarios": {
+    "forward 0.10 m/s": {
+      "command": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "seconds": 30.0,
+      "mean_vx": -0.02104282630929867,
+      "mean_vy": -0.0042756524681411435,
+      "mean_wz": -0.09198855389529052,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      }
+    },
+    "forward 0.15 m/s": {
+      "command": [
+        0.15,
+        0.0,
+        0.0
+      ],
+      "seconds": 30.0,
+      "mean_vx": -0.023215219434372547,
+      "mean_vy": -0.005323880083934676,
+      "mean_wz": -0.07216542909932797,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      }
+    },
+    "backward 0.10 m/s": {
+      "command": [
+        -0.1,
+        0.0,
+        0.0
+      ],
+      "seconds": 20.0,
+      "mean_vx": -0.022239597899016385,
+      "mean_vy": -0.008015978255951682,
+      "mean_wz": -0.30069681915407387,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      }
+    },
+    "sideways 0.08 m/s": {
+      "command": [
+        0.0,
+        0.08,
+        0.0
+      ],
+      "seconds": 20.0,
+      "mean_vx": 0.003461188740929868,
+      "mean_vy": -0.0005348317528061522,
+      "mean_wz": 0.0017171131030567289,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      }
+    },
+    "turn 0.4 rad/s": {
+      "command": [
+        0.0,
+        0.0,
+        0.4
+      ],
+      "seconds": 20.0,
+      "mean_vx": -0.009000350342343217,
+      "mean_vy": -0.006924933497990993,
+      "mean_wz": -0.21451048526216726,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      }
+    },
+    "stand (zero command)": {
+      "command": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "seconds": 20.0,
+      "mean_vx": -0.00963302319802149,
+      "mean_vy": -0.004392684604770976,
+      "mean_wz": -0.37566434710416974,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      }
+    }
+  }
+}

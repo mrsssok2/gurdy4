@@ -106,7 +106,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   * the force estimate only counts when stalled;
   * the touchdown 0.303 / tilt 14.7 come only from the joint-controlled legs (not the mass or gains); the bounce
     hypothesis is unproven. Mission runs now write trace CSVs.
-* Next: re-run `scripts/gazebo_retest.sh`. Then S2 / S3.
+* 2026-11-27 night, first RL walking gait (MuJoCo + PPO, CPU, `docs/rl_walking.md`; flag `rl_gait` off). **Not a
+  usable learned gait yet.**
+  * Pure RL (v1-v3) learned to stand, not to walk.
+  * The residual policy on a scripted crawl (v4, 9.5 M steps) does NOT beat the crawl alone: mean normalised
+    tracking error 0.646 vs 0.607, 0 falls both.
+  * Torque is ~60-70 % of the hip-yaw / knee ratings: over the 50 % target.
+  * The claw re-test failed again (results/claw_mission_test/20261127_142550, traces saved): a separate session.
+* Next: claw (traces), the RL tracking reward per gait cycle, then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

@@ -1,0 +1,161 @@
+{
+  "ckpt": "ckpt_15min_2017280.zip",
+  "scenarios": {
+    "forward 0.10 m/s": {
+      "command": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "seconds": 30.0,
+      "mean_vx": -0.0009165792441346834,
+      "mean_vy": -0.0003987109037889979,
+      "mean_wz": 0.0031687408264632947,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      },
+      "share_steps_any_joint_over_90pct": 0.008275862068965517,
+      "v_err_mps": 0.10199473280621199,
+      "wz_err_rps": 0.03792381730196388,
+      "torque_mean_pct": {
+        "hip_yaw": 9.33443961100091,
+        "hip_pitch": 19.393634999477875,
+        "knee": 12.478246938274088
+      }
+    },
+    "forward 0.15 m/s": {
+      "command": [
+        0.15,
+        0.0,
+        0.0
+      ],
+      "seconds": 30.0,
+      "mean_vx": 0.0005017933957956045,
+      "mean_vy": 0.0007351918467110625,
+      "mean_wz": 0.013377440642716287,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      },
+      "share_steps_any_joint_over_90pct": 0.13379310344827586,
+      "v_err_mps": 0.1510739619195492,
+      "wz_err_rps": 0.0449567405073777,
+      "torque_mean_pct": {
+        "hip_yaw": 13.802469541596418,
+        "hip_pitch": 22.029233654531204,
+        "knee": 22.121372173602552
+      }
+    },
+    "backward 0.10 m/s": {
+      "command": [
+        -0.1,
+        0.0,
+        0.0
+      ],
+      "seconds": 20.0,
+      "mean_vx": 0.0002503661259222453,
+      "mean_vy": -0.00041964176788554107,
+      "mean_wz": -0.00031676516959979893,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      },
+      "share_steps_any_joint_over_90pct": 0.00631578947368421,
+      "v_err_mps": 0.10131974551885124,
+      "wz_err_rps": 0.016816176383225103,
+      "torque_mean_pct": {
+        "hip_yaw": 4.791175486128054,
+        "hip_pitch": 14.226709592718533,
+        "knee": 8.361434201193887
+      }
+    },
+    "sideways 0.08 m/s": {
+      "command": [
+        0.0,
+        0.08,
+        0.0
+      ],
+      "seconds": 20.0,
+      "mean_vx": 0.0010423448235712851,
+      "mean_vy": -0.0004061746312306605,
+      "mean_wz": 0.004636933823556304,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 1.0
+      },
+      "share_steps_any_joint_over_90pct": 0.011578947368421053,
+      "v_err_mps": 0.08219851767517498,
+      "wz_err_rps": 0.03234838462179171,
+      "torque_mean_pct": {
+        "hip_yaw": 7.8510408473167566,
+        "hip_pitch": 14.743152199631421,
+        "knee": 9.440889379493859
+      }
+    },
+    "turn 0.4 rad/s": {
+      "command": [
+        0.0,
+        0.0,
+        0.4
+      ],
+      "seconds": 20.0,
+      "mean_vx": -0.000672447365758577,
+      "mean_vy": -0.0005610230441747141,
+      "mean_wz": 0.0032769505224604363,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 0.9962221581464433
+      },
+      "share_steps_any_joint_over_90pct": 0.00631578947368421,
+      "v_err_mps": 0.012406353412199367,
+      "wz_err_rps": 0.3962611177462267,
+      "torque_mean_pct": {
+        "hip_yaw": 7.62108260882827,
+        "hip_pitch": 16.770184355677106,
+        "knee": 8.745853892932066
+      }
+    },
+    "stand (zero command)": {
+      "command": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "seconds": 20.0,
+      "mean_vx": -0.0004326197602450311,
+      "mean_vy": 5.443500205742875e-05,
+      "mean_wz": 0.0023829325465779924,
+      "falls": 0,
+      "falls_per_min": 0.0,
+      "max_torque_over_rating": {
+        "hip_yaw": 1.0,
+        "hip_pitch": 1.0,
+        "knee": 0.9962221581464433
+      },
+      "share_steps_any_joint_over_90pct": 0.004210526315789474,
+      "v_err_mps": 0.012054452680134392,
+      "wz_err_rps": 0.030943129771107653,
+      "torque_mean_pct": {
+        "hip_yaw": 8.413465775709964,
+        "hip_pitch": 17.736081327430238,
+        "knee": 12.34278875175143
+      }
+    }
+  }
+}
