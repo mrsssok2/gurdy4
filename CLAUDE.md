@@ -77,8 +77,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 
   Setup fixes: `set -u` around setup.bash; colcon `--packages-up-to`; FlyTo re-issues the goal after an arrival
   overshoot; the rigid-leg contact height.
-* Next: the claw leg-pose problem (S4: knee torque vs foot friction, leg-pose sequencing, or a stronger knee servo;
-  a design decision for the user). Then S2 / S3.
+* 2026-11-27 late, leg sequence (flag `leg_step_sequence`, on only in claw_mission_test.sh; one leg at a time: shift ->
+  lift -> swing -> place) + demo colours:
+  * offline claw dry run PASS (53 s);
+  * Gazebo claw_mission still **FAIL**. Run 1 was invalid (a joint_states race made it fly in the stand pose; fixed).
+    Runs 2-3: the sequence faults in its FIRST phase. knee_2 (not being moved) sits 0.070 rad off its stand target at
+    p 20 and 0.053 rad at p 60: the loaded knee is at its 0.61 N.m effort cap just STANDING. The X12-508 knee looks
+    under-sized for this leg geometry in the sim. Not worked around (no torque, tolerance or friction change);
+  * first_flight and mode_switch re-run: both PASS.
+* Next: knee servo sizing / leg geometry (design decision for the user), then the claw again. Then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
