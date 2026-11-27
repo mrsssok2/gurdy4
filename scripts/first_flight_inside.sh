@@ -8,7 +8,7 @@ set +u; source /opt/ros/jazzy/setup.bash; set -u     # ROS setup files use unset
 step() { echo "[inside $(date +%H:%M:%S)] $*"; }
 
 step "colcon build (gurdy4_description, gurdy4_bringup) -> $OUT/build.log"
-( cd ros2_ws && colcon build --packages-select gurdy4_description gurdy4_bringup ) > "$OUT/build.log" 2>&1 \
+( cd ros2_ws && colcon build --packages-up-to gurdy4_bringup ) > "$OUT/build.log" 2>&1 \
   || { step "BUILD FAILED (tail of build.log):"; tail -30 "$OUT/build.log"; exit 2; }
 set +u; source ros2_ws/install/setup.bash; set -u
 
