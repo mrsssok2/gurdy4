@@ -46,10 +46,18 @@ def _variant(tmp_path, change):
 
 def test_checks_catch_heavy_battery(tmp_path):
     def heavy(c):
-        c["components"]["battery"]["mass"] = 0.80       # 2.1 kg total: T/W 1.7 (0.60 kg still gives 2.04)
+        c["components"]["battery"]["mass"] = 0.60       # 1.62 kg total: over the 1.5 kg target
     cfg, m = _variant(tmp_path, heavy)
     bad = {c.name for c in run_checks(cfg, m) if not c.ok}
-    assert "total mass (no payload)" in bad and "T/W with design payload" in bad
+    assert "total mass (no payload)" in bad
+
+
+def test_checks_catch_weak_motors(tmp_path):
+    def weak(c):
+        c["rotors"]["max_thrust_n"] = 6.5               # ~660 gf per motor: T/W 1.97 with payload
+    cfg, m = _variant(tmp_path, weak)
+    bad = {c.name for c in run_checks(cfg, m) if not c.ok}
+    assert "T/W with design payload" in bad
 
 
 def test_checks_catch_legs_under_props(tmp_path):

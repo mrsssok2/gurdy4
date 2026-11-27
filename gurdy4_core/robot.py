@@ -1,7 +1,8 @@
 """Robot config loader + the mass / thrust / power / landing budget (pure Python + yaml; no ROS).
 
-All numbers derive from ros2_ws/src/gurdy4_description/config/robot.yaml. They are DESIGN ESTIMATES from parts classes
-and momentum theory, not measurements (docs/design.md section 2 says which inputs need a thrust stand / scale).
+All numbers derive from ros2_ws/src/gurdy4_description/config/robot.yaml: part masses from datasheets or estimates
+(each tagged), hover power interpolated in a MEASURED thrust/power table of the chosen motor + prop (third-party
+testbench at 6S). Nothing is weighed or measured by us yet (docs/parts.md).
 """
 from __future__ import annotations
 
@@ -54,14 +55,24 @@ def group_masses(cfg: dict) -> dict:
     return {g: math.fsum(comps[k]["mass"] * comps[k].get("count", 1) for k in ks) for g, ks in groups.items()}
 
 
-def hover_power_w(thrust_total_n: float, cfg: dict) -> float:
-    """Electrical hover power, momentum theory: P = T^1.5 / sqrt(2 rho A) / (FM * eta) per rotor."""
+def rotor_power_w(thrust_g: float, cfg: dict) -> float:
+    """Electrical power of ONE rotor making `thrust_g` (after guard losses): linear interpolation in the measured
+    [thrust g, W] table; beyond the table -> inf (cannot make that thrust)."""
     r = cfg["rotors"]
-    n = r["count"]
-    t = thrust_total_n / n
-    area = math.pi * r["prop_radius"] ** 2
-    ideal = t ** 1.5 / math.sqrt(2 * RHO * area)
-    return n * ideal / (r["figure_of_merit"] * r["motor_esc_efficiency"])
+    t = thrust_g / r["guard_thrust_factor"]
+    tab = r["thrust_table"]
+    if t <= tab[0][0]:
+        return tab[0][1]
+    for (t0, p0), (t1, p1) in zip(tab, tab[1:]):
+        if t <= t1:
+            return p0 + (p1 - p0) * (t - t0) / (t1 - t0)
+    return math.inf
+
+
+def hover_power_w(thrust_total_n: float, cfg: dict) -> float:
+    """Electrical hover power of all rotors (no avionics)."""
+    n = cfg["rotors"]["count"]
+    return n * rotor_power_w(thrust_total_n / n / G * 1000.0, cfg)
 
 
 @dataclass
@@ -150,7 +161,11 @@ def leg_loads(cfg: dict | None = None, payload: bool = True) -> list[LegLoad]:
     v_cut = math.sqrt(2 * G * 0.15)
     a_cut = v_cut ** 2 / (2 * 0.05)
     f_cut = m * (G + a_cut) / 4
+    knee_eff = L["effort"]["knee"]
+    f_crawl = m * G / 2
+    knee_t = f_crawl * L["tibia"] * math.sin(math.radians(20))   # tibia 20 deg off vertical mid-step (estimate)
     return [
+        LegLoad("knee, crawl worst leg, tibia 20 deg", f_crawl, knee_t, knee_t / knee_eff),
         mk("stand, 4 legs", m * G / 4, lever_stand),
         mk("crawl, worst leg of 3", m * G / 2, lever_stand),
         mk("normal landing, 2 feet first", f_land, lever),

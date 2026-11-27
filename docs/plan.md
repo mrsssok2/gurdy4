@@ -13,8 +13,9 @@ commitments. "Host" means the venv and mocks only (seconds). "Gazebo" means a CP
 | stage | what | needs | estimate | done when |
 |---|---|---|---|---|
 | **S0** (2026-11-27) | design, budget, xacro, offline checks, mode manager + decision on mocks, repo rules | host | 1 day | 55 offline tests pass; description checks 24/24. **Done.** |
-| S1 | parts sanity: choose real motor / prop / servo / battery classes from datasheets, re-run the budget; thrust table -> `max_thrust_n` | host | 0.5 | budget still within 1.2-1.5 kg and T/W >= 2 with datasheet numbers |
-| S2 | ROS container (derived image on top of the reused Gurdy images): colcon build, check_urdf, RViz, spawn on an empty world, **world-reset harness** (reset + `set_pose` teleports, no relaunch) | Gazebo (CPU) | 1.5 | the robot stands in Gazebo; one episode resets in under 2 s |
+| **S1** (2026-11-27) | parts from datasheets / testbench (`docs/parts.md`), budget re-run with a measured thrust table; `lab4_air` world + 3D route planner + walk/fly tests; world-reset harness on a fake Gazebo | host | 0.5 | 1249 g, T/W 4.55, all checks pass; 90 offline tests. **Done** (flight time 3.2 min: see the risks) |
+| S1b | efficient-hover motor + prop (thrust stand when parts are bought); bigger battery once a datasheet weight is found | hardware | — | flight time >= 5 min with T/W >= 2 |
+| S2 | ROS container (derived image on top of the reused Gurdy images): colcon build, check_urdf, RViz, spawn on empty + `lab4_air`; **GzCli backend of the reset harness** (pose read-back, model-only reset, respawn), measure the ladder timings and one relaunch | Gazebo (CPU) | 1.5 | the robot stands in Gazebo; teleport <= 1.5 s, model reset <= 3 s, respawn <= 8 s measured; 0 relaunches in a 10-episode dev set |
 | S3 | **hover + velocity flight**: MulticopterMotorModel + VelocityControl, gurdy4_flight goal->twist node, takeoff / hover / land by teleport-reset episodes, gain tuning | Gazebo | 2-3 | hover +-5 cm for 30 s; 10/10 takeoff -> 1 m move -> land on a dev set |
 | S4 | **legs**: gz_ros2_control, poses (stand / crouch / land / tuck), crawl gait (scripted IK), stance stability | Gazebo | 3 | walks 2 m at >= 0.07 m/s, 0 falls in 5 dev runs |
 | S5 | **mode manager in ROS**: the RosBackend uses the same calls as MockRobot; the real stance / touchdown detection (contacts, IMU) | Gazebo | 2 | the mock test list re-run as Gazebo episodes: takeoff only from a stable stance, clear-ground landing, battery-triggered emergency landing (simulated battery), payload refusal, fast-switch refusal |
@@ -49,8 +50,10 @@ teleports whenever walking or flying is not what is being tested, and turns on c
 | servo torque at 56 % in the crawl stance with payload | servo overheating (hardware) | in sim: effort limits in the URDF; for hardware: bigger servos or a shorter femur |
 | gripping in Gazebo (light objects, friction, prismatic fingers) | flaky grasps | reuse Gurdy 3.0's grasp lessons (friction, mass, inertia); confirmed-grip rule |
 | downwash on the floor objects / claw | objects blown away | no hovering grasp in v1; land before grasping |
-| flight time of about 5 min | missions run out of air time | walk by default; 30 % reserve rule; fly only short hops |
-| the lab4 cap of 0.6 m (1.0 m walls) | "fly over" is mostly boxes, not walls; aerial search gain is small | honest in the results; a higher-ceiling world variant later |
+| flight time of about 3.2 min (S1: racing motors hover at 22 % throttle, measured table) | missions run out of air time | walk by default; 30 % reserve rule; fly only short hops; S1b motor / battery options |
+| the time-only walk/fly cost flies most legs over about 5 m | battery used up on hops walking would do | the energy term option in the S8 decision; dev-set check |
+| the trench is invisible to the 2D LiDAR | walking into the trench in a real deployment | map / ground truth now; down-camera hole detection later |
+| the lab4 cap of 0.6 m (1.0 m walls) | "fly over" is mostly boxes, not walls; aerial search gain is small | `lab4_air` (2.5 m walls, cap 1.5 m) for flight tests; lab4 stays the Gurdy 3.0 baseline |
 | RAM: Gazebo + agent + Ollama on 8 GB WSL | OOM | one heavy job at a time; headless Gazebo; small cameras |
 | the plugin XML in `gurdy4.gazebo.xacro` is unverified | spawn errors in S2 | check against the installed gz-sim on day one of S2 |
 

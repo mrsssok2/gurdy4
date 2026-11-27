@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from gurdy4_modes.config import load_all, with_changes  # noqa: E402
 from gurdy4_modes.manager import ModeManager  # noqa: E402
@@ -233,5 +234,7 @@ def test_mock_flight_drains_battery_at_budget_rate():
     b0 = robot.s.battery_pct
     mm.run(30)
     per_min = (b0 - robot.s.battery_pct) * 2
-    # 80 % usable over ~5.7 min hover => ~14 %/min
-    assert 11 < per_min < 17, per_min
+    # the budget's empty hover time uses the usable 80 %: expected %/min = 80 / flight_min_empty
+    from gurdy4_core.robot import budget
+    expect = 100 * mm.rcfg["power"]["usable_fraction"] / budget(mm.rcfg).flight_min_empty
+    assert abs(per_min - expect) / expect < 0.05, (per_min, expect)

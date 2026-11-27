@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 G = 9.81
-RHO = 1.2
 
 
 class Mode(str, Enum):
@@ -84,11 +83,19 @@ def total_mass(robot_cfg: dict) -> float:
 
 
 def hover_power_w(robot_cfg: dict, payload_kg: float = 0.0) -> float:
-    """Same model as gurdy4_core.robot.hover_power_w (+ avionics). Duplicated so this package needs no repo import."""
+    """Same model as gurdy4_core.robot.hover_power_w (+ avionics): interpolation in the measured thrust/power table.
+    Duplicated so this package needs no repo import; test_decision checks they agree."""
     r = robot_cfg["rotors"]
-    t = (total_mass(robot_cfg) + payload_kg) * G / r["count"]
-    ideal = t ** 1.5 / math.sqrt(2 * RHO * math.pi * r["prop_radius"] ** 2)
-    return r["count"] * ideal / (r["figure_of_merit"] * r["motor_esc_efficiency"]) + robot_cfg["power"]["avionics_w"]
+    t = (total_mass(robot_cfg) + payload_kg) * 1000.0 / r["count"] / r["guard_thrust_factor"]
+    tab = r["thrust_table"]
+    p = math.inf
+    if t <= tab[0][0]:
+        p = tab[0][1]
+    for (t0, p0), (t1, p1) in zip(tab, tab[1:]):
+        if t0 < t <= t1:
+            p = p0 + (p1 - p0) * (t - t0) / (t1 - t0)
+            break
+    return r["count"] * p + robot_cfg["power"]["avionics_w"]
 
 
 def walk_power_w(robot_cfg: dict) -> float:

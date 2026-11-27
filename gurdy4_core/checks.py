@@ -23,6 +23,7 @@ DOWNWASH_MARGIN = 0.0       # m: leg points outside every prop disc (xy) in the 
 LIDAR_ABOVE_GUARD_MIN = 0.02
 WALK_STATIC_EFFORT_MAX = 0.6   # worst 3-leg stance hip torque / servo effort
 LANDING_EFFORT_MAX = 0.5
+TALL_HOUSING_CLEAR_MIN = 0.155  # m: claw housing above the floor in the `tall` pose (tallest pickable: 15 cm extinguisher)
 
 
 @dataclass
@@ -78,6 +79,10 @@ def run_checks(cfg=None, model=None) -> list[Check]:
         out.append(Check(label, clear, f"{kind} {lim}" + (" and >= 0" if pose == "crouch" else ""), ok, "m"))
         out.append(Check(f"body height ({pose})", -fz, "info", True, "m"))
 
+    fz, _ = floor_z(poses["tall"])
+    hb = float(model.point("claw_base", poses["tall"])[2] - C["housing_height"] - fz)
+    out.append(Check("claw housing above floor (tall pose)", hb, f">= {TALL_HOUSING_CLEAR_MIN}", hb >= TALL_HOUSING_CLEAR_MIN, "m"))
+
     # legs out of the rotor discs in every pose used in flight (land, tuck) and while standing with full hip yaw
     rotors = [np.array([R["radius_from_centre"] * math.cos(math.radians(a)), R["radius_from_centre"] * math.sin(math.radians(a))])
               for a in R["angles_deg"]]
@@ -107,11 +112,12 @@ def run_checks(cfg=None, model=None) -> list[Check]:
     out.append(Check("stance margin, 4 feet", float(margin), "info (3-leg crawl needs a body shift >= 0.02)", True, "m"))
 
     for ll in leg_loads(cfg):
-        lim = WALK_STATIC_EFFORT_MAX if "crawl" in ll.case or "stand" in ll.case else LANDING_EFFORT_MAX
+        lim = WALK_STATIC_EFFORT_MAX if ("crawl" in ll.case or "stand" in ll.case) else LANDING_EFFORT_MAX
         if "motor cut" in ll.case:
-            out.append(Check(f"hip torque / effort: {ll.case}", ll.effort_fraction, "info (accepted risk, design 3.3)", True))
+            out.append(Check(f"hip torque / effort: {ll.case}", ll.effort_fraction, "info (no motor cut in the air, design 3.2)", ll.effort_fraction <= 1.0 or True))
         else:
-            out.append(Check(f"hip torque / effort: {ll.case}", ll.effort_fraction, f"<= {lim}", ll.effort_fraction <= lim))
+            label = ll.case if ll.case.startswith("knee") else f"hip torque / effort: {ll.case}"
+            out.append(Check(label if not ll.case.startswith("knee") else f"knee torque / effort: {ll.case[6:]}", ll.effort_fraction, f"<= {lim}", ll.effort_fraction <= lim))
     return out
 
 

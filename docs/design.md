@@ -5,17 +5,21 @@ Harmonic. The brain (LLM agent, voice, safety rules, fetch, VLN, YOLO + 3D perce
 reused from Gurdy 3.0. What is new: the body, flight, walk / fly mode switching, carrying in flight, and choosing
 between walking and flying.
 
-**Status (2026-11-27, prep day).** Design, xacro, offline checks, mode manager and decision logic exist and are tested
-on mocks (55 tests, about 1 s). **Nothing has run in ROS or Gazebo yet.** All masses, thrusts and powers below are
-**estimates** for classes of parts (no parts bought, none weighed, no thrust stand). The numbers come from
-`scripts/check_description.py`, which reads `ros2_ws/src/gurdy4_description/config/robot.yaml`. Re-run it after any
-change and paste the tables back in here.
+**Status (2026-11-27, S0 + S1).**
+* The design, xacro, offline checks, mode manager, walk/fly decision, the `lab4_air` world + 3D route planner, and the
+  world-reset harness exist. They are tested on mocks: 90 tests, about 2 s.
+* **Nothing has run in ROS or Gazebo yet.**
+* S1 picked real parts (`docs/parts.md`). Every number carries `src: datasheet | testbench | estimate`. Hover power
+  comes from a measured thrust/power table. Nothing has been bought or weighed by us.
+* The numbers come from `scripts/check_description.py`, which reads
+  `ros2_ws/src/gurdy4_description/config/robot.yaml`. Re-run it after any change and paste the tables back in here.
 
 ---
 
 ## 1. Concept and requirements
 
-* **Body:** an X quadcopter. Wheelbase 0.28 m, 6-inch props with ring guards, 4S battery on top.
+* **Body:** an X quadcopter. Wheelbase 0.25 m, 5.1-inch props (Gemfan 5149) with ring guards, Emax RSII 2306 motors,
+  and a 6S 1500 mAh battery on top (S1; S0 had 0.28 m / 6-inch / 4S).
 * **Legs:** 4 light legs with 3 joints each (hip yaw, hip pitch, knee). They walk (crawl gait) and act as landing gear.
   They are mounted **between** the arms (at 0 / 90 / 180 / 270 deg, while the rotors sit at 45 deg) so they stay out of the
   downwash. They can fold in flight (flag `leg_tuck_in_flight`, off by default: the legs stay in the landing pose).
@@ -26,19 +30,19 @@ change and paste the tables back in here.
 
 ## 2. Mass and thrust budget
 
-### 2.1 Mass (from `robot.yaml`; part classes, not specific products)
+### 2.1 Mass (S1 parts, `docs/parts.md`; src per item in `robot.yaml`)
 
 | group | mass (g) | what |
 |---|---|---|
-| frame + arms | 180 | carbon plates 110, 4 arms x 17.5 |
-| motors + props + guards | 236 | 4 x (2306-class motor 38 + 6-inch prop 6 + ring guard 15) |
-| battery | 240 | 4S 2200 mAh LiPo, 32.6 Wh |
-| avionics (FC, ESC, SBC, wiring) | 130 | FC + IMU + baro 10, 4-in-1 ESC 25, small SBC 45, wiring + BECs 50 |
-| legs (4 x 3 servos + links) | 372 | per leg: hip yaw micro servo 13, bracket 8, 2 x 25 g servos (>= 10 kg.cm), femur 10, tibia + foot 12 |
-| claw | 43 | micro servo + rack-and-pinion housing 27, 2 fingers x 8 |
-| sensors | 100 | 2D LiDAR 45, front RGB-D 40, down camera 5, optical flow + ToF 10 |
-| **total (no payload)** | **1301** | |
-| design payload | 100 | lab4_fetch objects weigh 30-80 g |
+| frame + arms | 148 | carbon plates 100 (est.), 4 arms x 12 (est.) |
+| motors + props + guards | 176 | 4 x (Emax RSII 2306 27.4 testbench + Gemfan 5149 4.5 est. + guard 12 est.) |
+| battery | 232 | CNHL Black V2.0 6S 1500 mAh, 33.3 Wh (datasheet) |
+| avionics | 76 | Matek H743-SLIM 7 (ds), BLS 50A ESC 8 (est.), Pi Zero 2 W 16 (est.), wiring + BECs 45 (est.) |
+| legs (4 x 3 servos + links) | 460 | per leg: KST X12-508 yaw 20 + X15-1809 pitch 45 + X12-508 knee 20 (datasheets), links 30 (est.) |
+| claw | 46 | KST X12-508 20 (ds) + housing 10 + 2 fingers x 8 (est.) |
+| sensors | 112 | LD06 42, OAK-D Lite 61, MTF-01 4.5 (datasheets), down camera 4 (est.) |
+| **total (no payload)** | **1249** | S0 estimate was 1301 |
+| design payload | 100 | lab4_fetch / lab4_air objects weigh 30-80 g |
 
 The URDF link masses are sums of these items: each item belongs to exactly one link, so the URDF total equals the
 budget to 1e-9 kg (checked).
@@ -47,33 +51,38 @@ budget to 1e-9 kg (checked).
 
 | quantity | value |
 |---|---|
-| max thrust (4 x 900 gf, derated) | 35.3 N (3600 gf) |
-| hover thrust per motor, with payload | 3.44 N (350 gf) |
-| **T/W empty / with payload** | **2.77 / 2.57** (target >= 2.0) |
-| hover throttle (thrust fraction), with payload | 0.39 (want <= 0.5 for control margin) |
-| payload at which T/W = 2.0 (thrust bound only) | 499 g (the real limit is the claw and the rules: 100 g) |
-| hover power, empty / with payload (incl. 8 W avionics) | 273 / 304 W |
-| **flight time**, empty / with payload (80 % of the battery) | **5.7 / 5.1 min** |
-| walking power / time | 26 W / **60 min** |
-| standing still (servos holding) | 112 min |
-| energy per metre: fly (0.8 m/s) / walk (0.1 m/s) | 380 / 260 J/m |
-| one takeoff + landing to 0.8 m | 12.7 s, 3.8 kJ (= the energy of 15 m of walking) |
+| max thrust (4 x 1704 gf measured x 0.9 guard / sag derating) | 60.2 N (6133 gf) |
+| hover thrust per motor, with payload | 3.31 N (337 gf) |
+| **T/W empty / with payload** | **4.91 / 4.55** (target >= 2.0) |
+| hover throttle (thrust fraction), with payload | 0.22 |
+| hover power, empty / with payload (incl. 9 W avionics) | 470 / 505 W |
+| **flight time**, empty / with payload (80 % of the battery) | **3.4 / 3.2 min** |
+| walking power / time | 27 W / **59 min** |
+| standing still (servos holding) | 107 min |
+| energy per metre: fly (0.8 m/s) / walk (0.1 m/s) | 631 / 270 J/m |
+| one takeoff + landing to 0.8 m | 12.7 s, 6.4 kJ (= 24 m of walking) |
 
-Hover power uses momentum theory: P = T^1.5 / sqrt(2 rho A) per rotor, divided by (figure of merit 0.55 x
-motor/ESC efficiency 0.75). Forward flight is costed at hover power, which is conservative at 0.8 m/s.
+**Hover power.** It is interpolated linearly in the measured [thrust, electrical W] table of this motor + prop at 6S
+(miniquadtestbench: 204 g at 71 W, 594 g at 192 W, 1144 g at 450 W, 1704 g at 809 W). Each rotor must make its share
+of the thrust / 0.9 to cover guard losses. S0's momentum-theory model (FM 0.55 x eta 0.75) gave 304 W, which was
+**too optimistic**. Forward flight is costed at hover power, which is conservative at 0.8 m/s.
 
-**What this means for the design.** Flying is about 8x faster but costs about 1.5x more energy per metre, plus a
-fixed 3.8 kJ for each takeoff and landing. The battery gives about 5 minutes of flight or about 1 hour of walking.
-So the robot **walks by default and flies for short hops** that save a lot of time or that walking cannot do (section
-8).
+**What this means for the design.**
+* Flying is about 8x faster but costs about 2.3x more energy per metre, plus a fixed 6.4 kJ for each takeoff and
+  landing.
+* The racing-class motors give far more thrust than needed: hover is at 22 % throttle, where they are inefficient.
+  So flight time is short (about 3 min), while walking lasts about 1 hour.
+* The robot therefore **walks by default and flies short hops**. A 6 m hop takes about 20 s and uses about 8 % of
+  the battery.
+* Options are in `docs/parts.md`: a 6S 2200 mAh battery gives about 4.3 min; an efficient-hover motor + prop needs a
+  thrust-stand measurement first.
 
-**What needs measuring (stage S1 / hardware):** the motor + prop thrust on a stand (the 900 gf derating assumes
-1000-1100 gf datasheet values for this class, minus 5-10 % for guards and battery sag), real servo masses and
-torques, the battery's mass and usable energy, and the walking power.
+**What needs measuring (S1b / hardware):** motor + prop thrust and power on a stand with the guards, the real masses
+(frame, ESC, SBC, props, guards and links are estimates), the battery's usable energy, and the walking power.
 
-**Sensitivity.** If both leg servos per leg weigh 30 g instead of 25 g, the total rises by 40 g and T/W with payload
-drops to 2.50. A 0.60 kg battery (about 2.5x the energy) gives 1.66 kg and T/W 2.04: the offline checks flag the mass
-target and the walking torque. A 0.80 kg battery fails T/W (unit test `test_checks_catch_heavy_battery`).
+**Sensitivity (unit tests).**
+* A 0.60 kg battery gives 1.62 kg: over the mass target (`test_checks_catch_heavy_battery`).
+* Motors with about 660 gf would fail T/W 2.0 with the payload (`test_checks_catch_weak_motors`).
 
 ## 3. Legs
 
@@ -85,11 +94,12 @@ target and the walking torque. A 0.80 kg battery fails T/W (unit test `test_chec
 | hip yaw -> pitch offset | 0.020 m |
 | femur / tibia | 0.080 / 0.120 m, foot sphere r = 0.012 |
 | joint limits | hip yaw +-0.6, hip pitch +-1.2 (+ = femur tip down), knee -1.2 .. 1.6 rad |
-| poses [yaw, pitch, knee] | stand [0, 0, 0]; crouch [0, -0.45, 0.45]; land [0, 0.15, -0.15]; tuck [0, -1.1, 1.5] |
+| poses [yaw, pitch, knee] | stand [0, 0, 0]; crouch [0, -0.45, 0.45]; land [0, 0.15, -0.15]; tall [0, 0.8, -0.8]; tuck [0, -1.1, 1.5] |
 | body height: stand / land / crouch | 0.152 / 0.164 / 0.117 m |
 | claw tip above the floor: stand / land / crouch | 0.042 / 0.054 / 0.007 m |
+| claw housing above the floor: tall | 0.159 m (clears a 15 cm object; check >= 0.155) |
 | 4-foot stance margin (CoM to the edge of the foot diamond) | 0.112 m |
-| footprint diameter (any yaw) | 0.45 m (rotor guards; feet 0.34 m) |
+| footprint diameter (any yaw) | 0.40 m (rotor guards; feet 0.34 m) |
 
 Legs sit **between the arms**. The offline check samples points along every leg in the land, tuck and stand poses
 and confirms that all of them are outside every prop disc (closest: 2.3 cm). With the legs under the arms the check
@@ -97,26 +107,29 @@ fails (unit test).
 
 ### 3.2 Loads and servos
 
-The tibia is vertical in the stand, land and crouch poses, so the knee carries almost no torque there. The **hip
-pitch** carries the foot force times the femur's horizontal length (0.08 m). With 1.4 kg (robot + payload):
+The tibia is near vertical in the stand, land and crouch poses, so the knee carries little torque. The **hip pitch**
+carries the foot force times the femur's horizontal length (0.08 m). With 1.35 kg (robot + payload) and the S1 servos
+(hip pitch KST X15-1809, 22 kg.cm = 2.16 N.m at 7.4 V; knee KST X12-508, 6.2 kg.cm = 0.61 N.m at 8.4 V):
 
-| case | force per leg | hip torque | / servo effort (10 kg.cm = 0.98 N.m) |
+| case | force per leg | torque | / servo effort |
 |---|---|---|---|
-| stand, 4 legs | 3.4 N | 0.27 N.m | 0.28 |
-| crawl gait, worst leg of 3 | 6.9 N | 0.55 N.m | 0.56 (limit 0.6) |
-| normal landing, 2 feet first | 2.4 N | 0.19 N.m | 0.20 |
-| motor cut at 0.15 m, 4 feet | 13.7 N | 1.09 N.m | **1.11: over** |
+| stand, 4 legs (hip) | 3.3 N | 0.26 N.m | 0.12 |
+| crawl gait, worst leg of 3 (hip) | 6.6 N | 0.53 N.m | 0.25 (limit 0.6) |
+| crawl, worst leg, tibia 20 deg off vertical (knee) | 6.6 N | 0.27 N.m | 0.45 (limit 0.6) |
+| normal landing, 2 feet first (hip) | 2.3 N | 0.18 N.m | 0.09 |
+| motor cut at 0.15 m, 4 feet (hip) | 13.3 N | 1.05 N.m | 0.48 |
 
-The first pass used 8 kg.cm servos, which put the crawl stance at 70 % of stall. That is why `robot.yaml` asks for
->= 10 kg.cm (25-30 g class at 7.4 V).
+**S1 finding.** No 25 g servo with 10 kg.cm exists in the search; 10 kg.cm standard servos weigh about 57 g. The mixed
+set (a strong 45 g hip pitch, light 20 g yaw and knee) costs +88 g over S0 but removes the S0 overload (a motor cut
+was at 111 %, now 48 %).
 
 **Landing procedure, which keeps the leg loads low:** descend at 0.3 m/s until 0.15 m, then at 0.12 m/s. **Hold
 thrust at about 80 % of hover** until all 4 feet touch, then ramp it down over about 1 s. Assumed: a 3 cm foot spring
 or rubber. Leg servos run on low gain during touchdown.
 
-**Accepted risk:** cutting the motors at 0.15 m overloads the hip servos (111 %). Rules: motors are never cut in the
-air (an e-stop in the air means an emergency landing), and the motors stop only after 4-foot contact. The hardware
-needs a horn saver / clutch on the hip pitch servos. Gazebo will not show gear damage; this is a hardware-only risk.
+**Rules kept:** motors are never cut in the air (an e-stop in the air means an emergency landing), and the motors
+stop only after 4-foot contact. A motor cut at 0.15 m is now within servo stall (48 %), but the gears still take a
+shock, so a horn saver is still advised for hardware. Gazebo will not show gear damage.
 
 ### 3.3 Walking
 
@@ -130,12 +143,15 @@ same pattern as Gurdy 3.0's `gurdy_control`.
 ## 4. Claw
 
 * **Mechanism:** a parallel jaw. One micro servo drives a rack-and-pinion. Opening 0-90 mm, about 5 N grip, 60 mm
-  fingers with rubber pads. Total 43 g. In the URDF it is two prismatic fingers on the same command; Gazebo mimic
+  fingers with rubber pads. Total 46 g (KST X12-508 servo). In the URDF it is two prismatic fingers on the same command; Gazebo mimic
   joints are not relied on.
-* **Placement:** on the body centre, so the payload hangs under the CoM (offset 1.9 mm, checked). Carrying does not
+* **Placement:** on the body centre, so the payload hangs under the CoM (offset 3.2 mm, checked). Carrying does not
   shift the CoM sideways, only down, which is stabilising.
 * **Reach:** crouched, the fingertips are 7 mm above the floor. That grips the lower 5 cm of a 5 cm box, a 66 mm can,
   or a mini toolbox by its 50 mm side. Standing, a held object clears the floor by about 4 cm while walking.
+* **Tall objects (S1 finding).** Standing, the claw housing is only about 10 cm above the floor, so the robot cannot get
+  over a 12 cm can or a 15 cm extinguisher. The new `tall` pose (hip pitch +0.8) lifts the housing to 15.9 cm (check
+  >= 15.5 cm). The robot steps or lands over the object in `tall`, then lowers to grip it.
 * **Picking strategies:**
   1. **Walk-and-crouch** (default): stand over the object (down camera + YOLO, Gurdy 3.0 3D perception), crouch, close.
   2. **Straddle-grasp** (flag `straddle_grasp`): land with the object centred between the legs (feet 0.32 m apart,
@@ -164,7 +180,7 @@ Gazebo sensors default **off** (args `lidar`, `cameras`). Each test turns on onl
 
 ## 6. Flight control plan
 
-1. **Stage S3: Gazebo built-ins.** One `MulticopterMotorModel` per rotor (thrust = k_f w^2, k_f = 8.83e-6 for 8.83 N
+1. **Stage S3: Gazebo built-ins.** One `MulticopterMotorModel` per rotor (thrust = k_f w^2, k_f = 1.504e-5 for 15.04 N
    at w_max = 1000 rad/s in sim) plus `MulticopterVelocityControl` (twist in, motor speeds out; gains copied from the
    gz-sim X3 example, retune). The mode manager switches it on (`enable`) only after the takeoff checks pass and off
    after touchdown. A small node in `gurdy4_flight` turns position / altitude goals into twists, and Gazebo's pose
@@ -309,7 +325,80 @@ executor's honest failure codes and the DEV / held-out discipline.
 * **Language safety for flight:** section 9's table is enforced twice, in the guard (text) and in the validator / mode
   manager (geometry). The geometry check is the final word.
 
-## 11. What the offline checks and tests prove (and do not)
+## 11. The lab4_air world: where flying is needed
+
+`scripts/gen_world_lab4_air.py` generates the world (`--check` keeps the committed files in sync):
+* the SDF: `gurdy4_bringup/worlds/lab4_air.sdf`;
+* the places: `maps/lab4_air.places.yaml`;
+* the ground truth: `docs/data/lab4_air/lab4_air_gt.json`.
+
+Gurdy 3.0's lab4 is unchanged; nothing is imported from gurdy3. lab4_air keeps lab4's four rooms and four 1.0 m
+doorways, and adds:
+
+| feature | where | why |
+|---|---|---|
+| 2.5 m walls, 2.0 m doorways (lintels) | everywhere | a realistic height cap of 1.5 m (lab4: 0.6 m) |
+| **trench** 0.4 m wide, 0.3 m deep | across room B, x 4.2-4.6 | legs cannot cross; the east part of B (toolbox, 80 g) is reachable only by flying. The 2D LiDAR does not see it (honest limit: it comes from the map or the down camera) |
+| **shelf**, top 1.0 m, 1.0 x 0.7 m | room D, north wall | a can (60 g) only reachable by flying; the top is a landing spot |
+| **table**, top 0.75 m, 1.2 x 0.9 m | room C | a small box (50 g) only reachable by flying |
+| **floor clutter**, 15 boxes 0.20-0.25 m tall, 0.25 m gaps | room D, x 2.15-4.75, y 2.8-4.2 | not walkable (step > 5 cm, gaps < 0.55 m); blocks door D-C for walking; walking round via the east lane is about 1.4x longer; flown over at 0.6 m |
+| mannequin (person) | room A, (-1.3, 1.0) | 1.17 m from door C-A: walking through is OK (>= 1.0 m), flying through is not (>= 1.5 m) |
+
+**Route planner (`gurdy4_modes/world3d.py`).** It builds 5 cm grids from the ground truth:
+* walking: obstacles inflated by 0.275 m; holes, platforms, objects taller than 5 cm and people (+1.0 m) are blocked;
+* flying: at fixed levels 0.6 / 0.9 / 1.2 / 1.5 m, inflated by 0.375 m; anything whose top + 0.3 m is above the level
+  is blocked, and people get +1.5 m.
+
+It finds shortest paths with Dijkstra (scipy, milliseconds), fills `LegInfo`, and `decide()` chooses. Results
+(`test_lab4_air.py`, 20 tests):
+
+| mission (start -> goal) | walk | fly | decision |
+|---|---|---|---|
+| "bring me the can on the shelf" (spawn -> shelf) | none | 9.5 m at 1.5 m | **fly** (auto off: "say 'fly'") |
+| ... and back with the 60 g can | none (off a shelf) | 8.9 m | fly only with `carry_in_flight`; otherwise refused, with the reason |
+| "bring me the box on the table" | none | 10.4 m at 1.2 m, round via B and D | **fly**, >= 1.5 m from the mannequin, never through C-A |
+| "go to the toolbox past the trench" | none | 5.9 m | **fly** |
+| room B west -> red barrel behind the clutter | 7.6 m | 5.6 m at 0.6 m | **fly** (18 s vs 76 s) |
+| "go to room B" | 3.7 m | 3.8 m | **walk** |
+| "go to room C" | 3.6 m (through C-A, >= 1.0 m from the person) | 11.1 m round | **walk** |
+| "go to room D, avoid room B" | none (clutter at D-C) | none (person at C-A) | refused with both reasons |
+| the shelf with lab4's 1.0 m walls | none | needs 1.3 m > the 0.6 m cap | refused: altitude limit |
+
+**Note on the time rule.** Walking is slow (0.1 m/s), so with `auto_mode_choice` on, most legs over about 5 m are
+flown: for example spawn -> room D is 7.5 m walking vs 7.6 m flying, and it is flown. Energy is checked only through
+the 30 % reserve. If that flies too often, add an energy term to the cost (S8 decision).
+
+## 12. World-reset harness (`gurdy4_core/sim_reset.py`)
+
+Dev missions reset the world instead of relaunching Gazebo. The ladder uses the cheapest level that verifies by
+read-back:
+
+| level | what | target (incl. ~1 s settle) |
+|---|---|---|
+| teleport | pause, set_pose robot + listed objects, set the leg pose, un-pause, settle | <= 1.5 s |
+| model reset | WorldControl `reset {model_only}` (sim time keeps running: TF stays valid), then teleport | <= 3 s |
+| respawn | remove + create the robot from robot_description (controllers re-spawn), then teleport | <= 8 s |
+| relaunch | **never done by the harness**: it reports `needs_relaunch` with the reason | 0 per dev set (a relaunch is an estimated 40-60 s; measure in S2) |
+
+**Verification:**
+* the robot within 2 cm / 3 deg, tilt < 5 deg, settled, leg joints within 0.05 rad;
+* every object at its requested or initial pose (2 cm), so a knocked object triggers a model reset;
+* a held object in the claw.
+
+**Start states:**
+* standing on the floor or a platform (z = surface + 0.164 m);
+* **hovering:** pause -> set_pose -> enable the flight controller -> un-pause, so the robot never drops;
+* **holding:** the object is placed in the open claw, then the claw closes.
+
+A session's sensor set (cameras / lidar) cannot change without a relaunch, so episodes are grouped by sensor set; a
+mismatch is reported, not hidden. After every reset, hooks reset the mode manager, the simulated battery, the flags and
+the agent session. Every reset writes a JSONL log row.
+
+`GzCli` uses the same `gz service` calls as Gurdy 3.0's grasp and incident runners and is **not run yet**. Unverified
+until S2: model-only reset in gz-sim 8, set_pose on a tipped or moving robot (velocities are not zeroed), and the
+create-from-topic respawn. Tests: `tests/test_sim_reset.py` (14 tests on `FakeGz`, whose costs are estimates).
+
+## 13. What the offline checks and tests prove (and do not)
 
 They prove that the description matches the budget, that the geometry rules hold (reach, downwash, LiDAR clearance,
 CoM), and that the mode / decision logic follows the rules on an ideal kinematic mock. They do **not** prove that the

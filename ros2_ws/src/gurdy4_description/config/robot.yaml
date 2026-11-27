@@ -1,32 +1,35 @@
 # Gurdy 4.0 — SINGLE SOURCE OF TRUTH for geometry, masses, rotor and leg data.
 # Read by: urdf/gurdy4.urdf.xacro (xacro.load_yaml), gurdy4_core.robot (budget + offline checks),
 # docs/design.md section 2 (numbers there are printed by scripts/check_description.py; re-run it after edits).
-# Units: SI (m, kg, N, rad). Component masses are ESTIMATES for parts classes (not measured parts) — see design.md 2.1.
+# Units: SI (m, kg, N, rad). Every component / rotor number has src: datasheet | testbench | estimate (docs/parts.md).
+# Nothing here is weighed or measured by us yet.
 # Frame: base_link at the body centre, x forward, z up. Zero joint angles = the standing pose.
 
-components:            # kg EACH x count; every item is assigned to exactly one URDF link (link:)
-  frame_plates:      {mass: 0.110, link: base_link,  note: "carbon top + bottom plates, standoffs"}
-  battery:           {mass: 0.240, link: base_link,  note: "4S 2200 mAh LiPo, 32.6 Wh, on top, centred"}
-  fc_imu_baro:       {mass: 0.010, link: base_link,  note: "flight controller (IMU, baro)"}
-  esc_4in1:          {mass: 0.025, link: base_link,  note: "4-in-1 ESC 35 A"}
-  companion_sbc:     {mass: 0.045, link: base_link,  note: "small SBC (ROS 2 bridge, cameras); LLM / VLN stay off-board"}
-  wiring_bec:        {mass: 0.050, link: base_link,  note: "wiring, XT60, 5 V + 7.4 V BECs (servo BEC >= 10 A peak)"}
-  arms:              {mass: 0.0175, link: arm,       count: 4, note: "carbon arm"}
-  motor_stator:      {mass: 0.028, link: arm,        count: 4, note: "2306-class motor, stator + mount part (38 g total)"}
-  prop_guard:        {mass: 0.015, link: arm,        count: 4, note: "ring guard (indoors, near people)"}
-  motor_bell_prop:   {mass: 0.016, link: rotor,      count: 4, note: "spinning part: bell 10 g + 6-inch prop 6 g"}
-  hip_yaw_servo:     {mass: 0.013, link: hip,        count: 4, note: "micro metal-gear servo, ~2 kg.cm"}
-  hip_bracket:       {mass: 0.008, link: hip,        count: 4}
-  hip_pitch_servo:   {mass: 0.025, link: femur,      count: 4, note: "25 g-class digital servo, >= 10 kg.cm at 7.4 V"}
-  femur_link:        {mass: 0.010, link: femur,      count: 4}
-  knee_servo:        {mass: 0.025, link: tibia,      count: 4, note: "same class as hip pitch"}
-  tibia_foot:        {mass: 0.012, link: tibia,      count: 4, note: "tube + rubber foot (+ optional 3 cm spring)"}
-  claw_servo_mount:  {mass: 0.027, link: claw_base,  note: "micro servo + rack-and-pinion parallel jaw housing"}
-  claw_fingers:      {mass: 0.008, link: finger,     count: 2, note: "printed finger with rubber pad"}
-  lidar_2d:          {mass: 0.045, link: lidar_link, note: "360 deg 2D LiDAR (LD06-class), on a mast above the props"}
-  front_rgbd:        {mass: 0.040, link: camera_link, note: "small RGB-D module, YOLO + 3D (Gurdy 3.0 perception)"}
-  down_camera:       {mass: 0.005, link: down_camera_link, note: "downward RGB, landing pad + picking"}
-  flow_tof:          {mass: 0.010, link: flow_link,  note: "optical flow + ToF rangefinder (indoor height / velocity)"}
+components:            # kg EACH x count; every item belongs to exactly one URDF link (link:)
+  # src: datasheet = maker / retailer spec sheet; testbench = independent thrust-stand page; estimate = no source (to weigh)
+  # S1 parts pick 2026-11-27, sources in docs/parts.md
+  frame_plates:      {mass: 0.100, link: base_link, src: estimate,  note: "custom carbon top + bottom plates, standoffs (5-inch frames ~100-120 g)"}
+  battery:           {mass: 0.232, link: base_link, src: datasheet, note: "CNHL Black Series V2.0 6S 1500 mAh 130C XT60, 232 g +-5 (33.3 Wh)"}
+  fc_imu_baro:       {mass: 0.007, link: base_link, src: datasheet, note: "Matek H743-SLIM (IMU, baro), 7 g"}
+  esc_4in1:          {mass: 0.008, link: base_link, src: estimate,  note: "SpeedyBee BLS 50A 4-in-1, 3-6S (stack 13.8 g - FC 9.6 g = ~4 g inferred; +4 g wires)"}
+  companion_sbc:     {mass: 0.016, link: base_link, src: estimate,  note: "Raspberry Pi Zero 2 W + heatsink (no weight found); bridges LiDAR / flow / OAK to ROS"}
+  wiring_bec:        {mass: 0.045, link: base_link, src: estimate,  note: "wiring, XT60, 5 V BEC + 8.4 V >= 10 A servo BEC"}
+  arms:              {mass: 0.012, link: arm,       count: 4, src: estimate,  note: "carbon arm"}
+  motor_stator:      {mass: 0.0184, link: arm,      count: 4, src: testbench, note: "Emax RSII 2306 1750KV: 27.4 g motor (testbench); stator part = 27.4 - 9 g bell"}
+  prop_guard:        {mass: 0.012, link: arm,       count: 4, src: estimate,  note: "printed ring guard for 5.1-inch props"}
+  motor_bell_prop:   {mass: 0.0135, link: rotor,    count: 4, src: estimate,  note: "spinning part: bell ~9 g (est.) + Gemfan 5149 prop ~4.5 g (est.)"}
+  hip_yaw_servo:     {mass: 0.020, link: hip,       count: 4, src: datasheet, note: "KST X12-508: 20 g, 6.2 kg.cm @ 8.4 V, 0.07 s/60"}
+  hip_bracket:       {mass: 0.008, link: hip,       count: 4, src: estimate}
+  hip_pitch_servo:   {mass: 0.045, link: femur,     count: 4, src: datasheet, note: "KST X15-1809 (brushless): ~45 g, 22 kg.cm @ 7.4 V, 24 @ 8.4 V"}
+  femur_link:        {mass: 0.010, link: femur,     count: 4, src: estimate}
+  knee_servo:        {mass: 0.020, link: tibia,     count: 4, src: datasheet, note: "KST X12-508 (knee torque is small: tibia near vertical)"}
+  tibia_foot:        {mass: 0.012, link: tibia,     count: 4, src: estimate,  note: "tube + rubber foot (+ optional 3 cm spring)"}
+  claw_servo_mount:  {mass: 0.030, link: claw_base, src: estimate,  note: "KST X12-508 (20 g, datasheet) + 10 g rack-and-pinion housing (est.)"}
+  claw_fingers:      {mass: 0.008, link: finger,    count: 2, src: estimate, note: "printed finger with rubber pad"}
+  lidar_2d:          {mass: 0.042, link: lidar_link, src: datasheet, note: "LDROBOT LD06: 42 g without cable, 12 m, 360 deg"}
+  front_rgbd:        {mass: 0.061, link: camera_link, src: datasheet, note: "Luxonis OAK-D Lite: 61 g; stereo depth + on-board NN (YOLO on the camera)"}
+  down_camera:       {mass: 0.004, link: down_camera_link, src: estimate, note: "Raspberry Pi Camera Module 3 class (no weight found)"}
+  flow_tof:          {mass: 0.0045, link: flow_link, src: datasheet, note: "MicoAir MTF-01: 4.5 g, optical flow + 8 m ToF"}
 
 payload:
   design_kg: 0.100     # thrust budget is sized with this
@@ -39,22 +42,24 @@ body:                  # central box (plates + electronics + battery)
 
 rotors:
   count: 4
-  radius_from_centre: 0.140   # m; wheelbase 0.28 m
+  radius_from_centre: 0.125   # m; wheelbase 0.25 m (adjacent guards 2 x 0.075 + 0.027 gap)
   angles_deg: [45, 135, 225, 315]        # front-left etc. (X configuration)
   directions: [1, -1, 1, -1]             # +1 = CCW seen from above (PX4 quad-X order is different; mapping in gurdy4_flight)
   z: 0.040                               # prop plane height above base_link origin
-  prop_radius: 0.076                     # 6-inch
-  guard_radius: 0.085
+  prop_radius: 0.065                     # Gemfan 5149 (5.1 inch)
+  guard_radius: 0.075
   guard_top_z: 0.055
-  max_thrust_n: 8.83                     # per motor, DERATED (900 g; class datasheets 1000-1100 g on 4S) — verify on a thrust stand
+  # Measured: Emax RSII 2306 (1760 KV measured) + Gemfan 5149, ~24 V (6S), miniquadtestbench.com uid=240 (testbench).
+  # [thrust g, electrical W] at idle / 25 / 50 / 75 / 100 % throttle. Power at a thrust = linear interpolation (gurdy4_core.robot).
+  thrust_table: [[58, 40.3], [204, 71], [594, 192], [1144, 450], [1704, 809]]
+  guard_thrust_factor: 0.90              # estimate: ring guards + battery sag cost ~10 % thrust (rotor must make thrust / 0.9)
+  max_thrust_n: 15.04                    # per motor = 1704 gf x 0.90 (derated; testbench max)
   max_rot_velocity: 1000.0               # rad/s in the Gazebo model (thrust = k_f * w^2; sim value, not the real rpm)
-  moment_constant: 0.016                 # m (yaw torque / thrust)
+  moment_constant: 0.016                 # m (yaw torque / thrust), estimate
   time_constant_up: 0.0125
   time_constant_down: 0.025
   rotor_drag_coefficient: 8.06428e-05
   rolling_moment_coefficient: 1.0e-06
-  figure_of_merit: 0.55                  # hover estimate inputs
-  motor_esc_efficiency: 0.75
 
 legs:
   count: 4
@@ -69,12 +74,13 @@ legs:
     hip_yaw:   [-0.6, 0.6]
     hip_pitch: [-1.2, 1.2]               # + = femur tip DOWN
     knee:      [-1.2, 1.6]               # + = tibia tip swings inward
-  effort:   {hip_yaw: 0.20, hip_pitch: 0.98, knee: 0.98}   # N.m (2 / 10 / 10 kg.cm; see design.md 3.2 for why 10)
+  effort:   {hip_yaw: 0.61, hip_pitch: 2.16, knee: 0.61}   # N.m: X12-508 6.2 kg.cm @ 8.4 V; X15-1809 22 kg.cm @ 7.4 V (datasheets; servo bus 8.4 V)
   velocity: {hip_yaw: 6.0, hip_pitch: 6.0, knee: 6.0}      # rad/s no-load
   poses:                                 # [hip_yaw, hip_pitch, knee] for every leg
     stand:  [0.0, 0.0, 0.0]
     crouch: [0.0, -0.45, 0.45]           # femur up, tibia vertical: body lower, claw reaches the floor
     land:   [0.0, 0.15, -0.15]           # feet slightly further out and lower for landing
+    tall:   [0.0, 0.80, -0.80]           # body high: claw housing clears a 15 cm object (straddle / land over it)
     tuck:   [0.0, -1.1, 1.5]             # optional in flight (default off: legs stay in `land`)
 
 claw:
@@ -92,9 +98,9 @@ sensors:
   flow:   {xyz: [-0.03, 0.0, -0.026], range: [0.02, 4.0]}
 
 power:
-  battery_wh: 32.6
-  usable_fraction: 0.80                  # never below ~20 % (landing reserve)
-  avionics_w: 8.0                        # FC + SBC + lidar + cameras
+  battery_wh: 33.3                       # datasheet: 6S 22.2 V x 1.5 Ah (nominal)
+  usable_fraction: 0.80                  # estimate: never below ~20 % (landing reserve)
+  avionics_w: 9.0                        # estimate: FC 1 + Pi Zero 2 W 2 + LD06 1 + OAK-D Lite ~4.5 + flow / cam 0.5
   servo_walk_w: 18.0                     # 12 leg servos while walking (average, estimate)
   servo_stand_w: 6.0
 

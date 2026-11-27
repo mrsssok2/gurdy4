@@ -17,7 +17,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   * offline checks 24/24 (`scripts/check_description.py`);
   * mode manager + walk/fly decision on a mock: 48 tests; 55 offline tests in all.
   * ROS packages are skeletons: **colcon build not run** (no ROS on the host).
-* Next: S1 (datasheet parts -> budget), then S2 (ROS container, spawn, world-reset harness).
+* 2026-11-27 S1 (light work, no Docker / Gazebo / GPU):
+  * parts from datasheets and a testbench (`docs/parts.md`); every robot.yaml number is tagged src. 1249 g, T/W 4.55
+    with 100 g, but only about 3.2 min of flight (measured thrust table; S0's momentum model was optimistic);
+    leg servos KST X15-1809 / X12-508 (no 25 g 10 kg.cm servo exists);
+  * `lab4_air` world generator (`scripts/gen_world_lab4_air.py`, lab4 untouched) + `gurdy4_modes/world3d.py` route
+    planner: 20 walk/fly mission tests;
+  * world-reset harness `gurdy4_core/sim_reset.py` on FakeGz: 14 tests. GzCli **not run**;
+  * 90 offline tests (about 2 s).
+* Next: S2 (ROS container, spawn, GzCli backend + measured reset timings).
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
