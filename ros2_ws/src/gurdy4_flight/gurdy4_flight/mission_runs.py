@@ -56,10 +56,40 @@ class Recorder:
         self.obj_track = []           # (t, mode, object xy, robot xy) while airborne after the grasp
         self.battery0 = None
         self.batt = None
+        self.trace: list = []         # one row per sample -> trace.csv (Gazebo claw run 13:41 had no trace to replay)
+
+    TRACE_COLS = ["t", "mode", "takeoff_stage", "x", "y", "z", "vz", "roll", "pitch", "feet_contact", "armed",
+                  "leg_pose", "legs_moving", "payload_kg", "grip_confirmed", "holding", "claw_state", "opening_m",
+                  "grip_force_n", "obj_x", "obj_y", "battery_pct"]
+
+    def _trace(self, s):
+        cl = getattr(self.r, "claw", None)
+        plant = getattr(self.r, "plant", None)
+        op = getattr(self.r, "object_xy", None)
+        oxy = op() if op else None
+        row = [round(self.t, 3), self.mm.mode.value, self.mm.takeoff_stage or "", s.x, s.y, s.z, s.vz, s.roll, s.pitch,
+               s.feet_contact, int(s.armed), s.leg_pose, int(s.legs_moving), s.payload_kg, int(s.grip_confirmed),
+               int(s.holding), cl.state if cl else "", plant.opening() if plant else "", plant.force() if plant else "",
+               oxy[0] if oxy else "", oxy[1] if oxy else "", s.battery_pct]
+        extra = getattr(self.r, "trace_extra", None)
+        if extra:
+            ex = extra()
+            if not hasattr(self, "_extra_cols"):
+                self._extra_cols = list(ex)
+            row += [ex.get(k, "") for k in self._extra_cols]
+        self.trace.append(row)
+
+    def trace_csv(self) -> str:
+        cols = self.TRACE_COLS + getattr(self, "_extra_cols", [])
+        lines = [",".join(cols)]
+        for r in self.trace:
+            lines.append(",".join(f"{v:.5f}" if isinstance(v, float) else str(v) for v in r))
+        return "\n".join(lines) + "\n"
 
     def sample(self, dt):
         self.t += dt
         s = self.r.state()
+        self._trace(s)
         if self.battery0 is None:
             self.battery0 = s.battery_pct
         self.batt = s.battery_pct
@@ -156,7 +186,7 @@ def run_mode_switch(make_backend, T=None, seconds=None, extra_flags=None):
     _check(c, "battery_used_pct", used, P["battery_used_max_pct"], used <= P["battery_used_max_pct"], "%")
     _safety(c, rec, P)
     eps["route"] = {"status": m.status, "reason": m.reason, "checks": c, "modes": rec.modes(), "decisions": dec,
-                    "log": m.log}
+                    "log": m.log, "_trace": rec.trace_csv()}
 
     if M.get("abort_episode"):
         world = make_world(T)
@@ -176,7 +206,8 @@ def run_mode_switch(make_backend, T=None, seconds=None, extra_flags=None):
         _check(c2, "landed_and_disarmed", landed, 1, landed)
         _touch_tilt(c2, rec2, P)
         _safety(c2, rec2, P)
-        eps["abort"] = {"status": m2.status, "reason": m2.reason, "checks": c2, "modes": rec2.modes(), "log": m2.log}
+        eps["abort"] = {"status": m2.status, "reason": m2.reason, "checks": c2, "modes": rec2.modes(), "log": m2.log,
+                        "_trace": rec2.trace_csv()}
     ok = all(ch["ok"] for e in eps.values() for ch in e["checks"].values())
     return {"test": "mode_switch", "pass": ok, "episodes": eps}
 
@@ -237,7 +268,7 @@ def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
     _check(c, "mission_time_s", rec.t, P["mission_time_max_s"], rec.t <= P["mission_time_max_s"], "s")
     ok = all(ch["ok"] for ch in c.values())
     return {"test": "claw_mission", "pass": ok, "diag": getattr(r, "diag", {}), "episodes": {"claw": {"status": m.status, "reason": m.reason,
-            "checks": c, "modes": rec.modes(), "log": m.log}}}
+            "checks": c, "modes": rec.modes(), "log": m.log, "_trace": rec.trace_csv()}}}
 
 
 # ------------------------------------------------------------------ offline backend factory

@@ -99,10 +99,16 @@ def test_finger_commands_and_force_estimate():
     r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0), obj=dict(name="box", mass_kg=0.08))
     r.plant.command(0.0, 5.0)
     assert s.joint_cmds["finger_left_joint"] == 0.0
-    s.joints.update(finger_left_joint=0.024, finger_right_joint=0.024)        # stalled on a 48 mm object
+    for _ in range(2):
+        s.joints.update(finger_left_joint=0.024, finger_right_joint=0.024)    # stalled on a 48 mm object
+        s.t += 0.05
+        r.plant.sample()
     assert abs(r.plant.opening() - 0.048) < 1e-12
     assert r.plant.force() == min(RCFG["claw"]["grip_force_n"], FINGER_P_GAIN * 0.024)
-    s.joints.update(finger_left_joint=0.002, finger_right_joint=0.002)
+    for _ in range(2):
+        s.joints.update(finger_left_joint=0.002, finger_right_joint=0.002)
+        s.t += 0.05
+        r.plant.sample()
     assert r.plant.force() == 1.0
 
 
@@ -123,3 +129,117 @@ def test_rigid_legs_always_use_the_land_height():
         r.step(0.05)
     st = r.state()
     assert st.feet_contact == 4 and st.z == 0.0
+
+
+# ------------------------------------------------------------------ Gazebo claw run 2026-11-27 13:41 (findings)
+def _crouch_replay(order=None):
+    """Joint states of the land -> crouch leg sequence, with the base resting on its lowest feet (level body)."""
+    from gurdy4_core.leg_load import LegKin
+    from gurdy4_core.urdf_model import URDFModel
+    from gurdy4_walk.leg_sequence import LegSequence
+    kin = LegKin(URDFModel.from_xacro())
+    P = RCFG["legs"]["poses"]
+    params = dict(CFG["leg_sequence"])
+    if order is not None:
+        params["order"] = order
+    seq = LegSequence([list(P["land"])] * 4, [list(P["crouch"])] * 4, RCFG["legs"]["angles_deg"], params, kin=kin)
+    q = [list(P["land"]) for _ in range(4)]
+    out = []
+    while not seq.done:
+        tg = seq.update(0.05, q)
+        q = [[a + max(-0.1, min(0.1, b - a)) for a, b in zip(ql, tl)] for ql, tl in zip(q, tg)]
+        base = -min(kin.foot(i, q[i])[2] for i in range(4)) + RCFG["legs"]["foot_radius"]
+        out.append(([list(x) for x in q], base))
+    return out
+
+
+def test_standing_through_a_leg_sequence_is_never_airborne():
+    """Finding 1: standing, motors off, legs moving land -> crouch. The old estimate (base z minus the TARGET pose
+    height) reported z 2-5 cm and 0 feet for ~102 samples (Gazebo grader: motors_off_in_air 103). The state must come
+    from the MEASURED joints (FK): all planted feet on the floor."""
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    r.leg_pose = "crouch"                                   # the target, as set_leg_pose leaves it
+    bad = 0
+    for q, base in _crouch_replay():
+        s.p = np.array([0.0, 0.0, base])
+        s.joints = {f"{j}_{i}": q[i][k] for i in range(4) for k, j in enumerate(("hip_yaw", "hip_pitch", "knee"))}
+        st = r.state()
+        bad += st.z > 0.02 or st.feet_contact < 3
+    assert bad == 0
+
+
+def test_really_airborne_is_still_detected_with_joint_states():
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    P = RCFG["legs"]["poses"]["land"]
+    s.joints = {f"{j}_{i}": P[k] for i in range(4) for k, j in enumerate(("hip_yaw", "hip_pitch", "knee"))}
+    s.p = np.array([0.0, 0.0, H["land"] + 0.30])
+    st = r.state()
+    assert st.feet_contact == 0 and abs(st.z - 0.30) < 1e-6
+
+
+def test_lowering_sequence_order_keeps_the_fingers_off_the_object():
+    """Finding 2: in the run's sequence the 4 cm body shifts of the side legs (along the finger axis) happened with the
+    fingertips already below the 4 cm box top: the open finger swept 26 mm into the box (replayed offline with the
+    first sequence). Now the feet are re-placed at land height and the body is lowered last with all feet planted:
+    every shift happens with the fingertips above the box."""
+    from gurdy4_core.urdf_model import URDFModel
+    m = URDFModel.from_xacro()
+    tcp_z = m.point("claw_tcp")[2]
+    half_open = RCFG["claw"]["max_opening"] / 2 - 0.004
+    box_w, box_h = 0.05, 0.04
+
+    def worst(order):
+        rep = _crouch_replay(order)
+        from gurdy4_core.leg_load import LegKin
+        kin = LegKin(m)
+        f0 = np.array([kin.foot(i, rep[0][0][i]) for i in range(4)])
+        w = np.inf
+        for q, base in rep:
+            feet = np.array([kin.foot(i, q[i]) for i in range(4)])
+            planted = [i for i in range(4) if feet[i][2] <= feet[:, 2].min() + 0.003]
+            dy = abs((f0[planted, 1] - feet[planted, 1]).mean())
+            if base + tcp_z < box_h:
+                w = min(w, half_open - (dy + box_w / 2))
+        return w
+    assert worst(None) >= 0.010
+
+
+def test_finger_force_estimate_is_zero_while_the_fingers_move():
+    """Finding: the run reported 5.0 N grip force without an object: the effort estimate (P x error, clipped) is the
+    controller's drive force while the fingers MOVE, not a squeeze. Only a stalled finger reports force."""
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0), obj=dict(name="box", mass_kg=0.08))
+    r.plant.command(0.0, 5.0)
+    for k in range(5):                                              # closing freely at ~0.2 m/s per finger
+        s.joints.update(finger_left_joint=0.045 - 0.01 * k, finger_right_joint=0.045 - 0.01 * k)
+        s.t += 0.05
+        r.plant.sample()
+    assert r.plant.force() == 0.0
+    for _ in range(5):                                              # stalled on an object at 24 mm per finger
+        s.joints.update(finger_left_joint=0.024, finger_right_joint=0.024)
+        s.t += 0.05
+        r.plant.sample()
+    assert r.plant.force() == min(RCFG["claw"]["grip_force_n"], FINGER_P_GAIN * 0.024)
+
+
+def test_grader_motors_off_in_air_zero_for_the_standing_crouch_but_counts_a_real_cut():
+    """The grader rule is unchanged (z > 2 cm and disarmed = a sample with the motors off in the air); its input is
+    now the FK state. Replaying the Gazebo crouch (disarmed, standing) gives 0; a disarmed robot 30 cm up counts."""
+    from types import SimpleNamespace
+    from gurdy4_flight.mission_runs import Recorder
+    from gurdy4_modes.state import Mode
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    r.leg_pose = "crouch"
+    mm = SimpleNamespace(mode=Mode.STANDING, takeoff_stage=None, _land_xy=None, events=[])
+    rec = Recorder(mm, r)
+    for q, base in _crouch_replay():
+        s.p = np.array([0.0, 0.0, base])
+        s.joints = {f"{j}_{i}": q[i][k] for i in range(4) for k, j in enumerate(("hip_yaw", "hip_pitch", "knee"))}
+        rec.sample(0.05)
+    assert rec.motors_off_in_air == 0
+    s.p = np.array([0.0, 0.0, 0.5])                        # really in the air with the motors off
+    rec.sample(0.05)
+    assert rec.motors_off_in_air == 1

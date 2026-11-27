@@ -39,26 +39,31 @@ def run(s, rate=2.0, dt=0.01, stuck=None, T=30.0):
     return q, trace
 
 
-def lifted(q, pose):
-    """foot of each leg raised vs its pose? (hip pitch more negative than both the start and target pose)"""
-    return [q[i][1] < min(POSES["stand"][1], POSES[pose][1]) - 0.1 for i in range(4)]
+def foot_up(q):
+    """per leg: is its foot >= 1 cm above the lowest foot (FK, body frame)?"""
+    z = [KIN.foot(i, q[i])[2] for i in range(4)]
+    return [zi > min(z) + 0.01 for zi in z]
 
 
 def test_phase_order_and_count():
-    s = seq()
+    s = seq()                                                       # stand -> land: land body is higher: raise first
     labels = [p[0] for p in s.phases]
-    assert len(labels) == 20 and labels[:5] == ["leg 0: shift", "leg 0: lift", "leg 0: swing", "leg 0: place", "leg 0: unshift"]
-    assert [l.split(":")[0] for l in labels[::5]] == ["leg 0", "leg 2", "leg 1", "leg 3"]
+    assert labels[:4] == ["raise 1/4", "raise 2/4", "raise 3/4", "raise 4/4"] and len(labels) == 24
+    assert labels[4:9] == ["leg 0: shift", "leg 0: lift", "leg 0: swing", "leg 0: place", "leg 0: unshift"]
+    assert [l.split(":")[0] for l in labels[4::5]] == ["leg 0", "leg 2", "leg 1", "leg 3"]
+    low = [p[0] for p in seq("land", "crouch").phases]              # lowering: re-place the feet first, lower last
+    assert low[-4:] == ["lower 1/4", "lower 2/4", "lower 3/4", "lower 4/4"] and low[0] == "leg 0: shift"
 
 
 def test_reaches_the_target_exactly_with_one_foot_up_at_a_time():
-    s = seq()
-    q, trace = run(s)
-    assert s.done and not s.fault
-    assert all(abs(q[i][j] - POSES["land"][j]) < 0.05 for i in range(4) for j in range(3))
-    assert max(sum(lifted(qq, "land")) for _, qq in trace) == 1          # never two feet in the air
-    assert any(lifted(qq, "land")[0] for _, qq in trace)                 # every leg was lifted at some point
-    assert all(any(lifted(qq, "land")[i] for _, qq in trace) for i in range(4))
+    for a, b in (("stand", "land"), ("land", "crouch"), ("crouch", "land"), ("land", "stand")):
+        s = seq(a, b)
+        q, trace = run(s)
+        assert s.done and not s.fault, (a, b, s.fault)
+        assert all(abs(q[i][j] - POSES[b][j]) < 0.05 for i in range(4) for j in range(3))
+        ups = [foot_up(qq) for _, qq in trace]
+        assert max(sum(u) for u in ups) == 1, (a, b)                # never two feet off the floor
+        assert all(any(u[i] for u in ups) for i in range(4))        # every leg was lifted once
 
 
 def test_old_support_yaw_mode_yaws_the_neighbours_towards_the_lifted_leg():
@@ -68,14 +73,6 @@ def test_old_support_yaw_mode_yaws_the_neighbours_towards_the_lifted_leg():
     assert math.isclose(lift0[1][0], -0.25) and math.isclose(lift0[3][0], 0.25) and lift0[2][0] == 0.0
     un = dict(s.phases)["leg 0: unshift"]
     assert un[1][0] == 0.0 and un[3][0] == 0.0
-
-
-def test_reverse_land_to_stand_and_crouch():
-    for a, b in (("land", "stand"), ("land", "crouch"), ("crouch", "land")):
-        s = seq(a, b)
-        q, _ = run(s)
-        assert s.done, (a, b, s.fault)
-        assert all(abs(q[i][j] - POSES[b][j]) < 0.05 for i in range(4) for j in range(3))
 
 
 def test_stuck_joint_is_a_fault_not_a_done():
@@ -128,25 +125,19 @@ def test_flag_off_keeps_the_old_simultaneous_move():
 
 
 def test_body_shift_keeps_every_planted_foot_in_place():
-    """In each shift / unshift phase the PLANTED feet do not move in the world: body-frame foot = old foot - shift.
-    So no loaded foot slides (the hip-yaw load problem of the support_yaw mode)."""
+    """Between consecutive phases, every foot that is on the floor in both stays put in the WORLD: body-frame foot
+    change = minus the body motion (shift, or the height step). No loaded foot slides."""
     import numpy as np
-    s = seq()
-    ph = dict(s.phases)
-    start = [list(POSES["stand"])] * 4
-    for i in (0, 2, 1, 3):
-        a = math.radians(ANG[i])
-        sv = np.array([-0.04 * math.cos(a), -0.04 * math.sin(a), 0.0])
-        before = start if i == 0 else ph[f"leg {[0, 2, 1, 3][[0, 2, 1, 3].index(i) - 1]}: unshift"]
-        sh = ph[f"leg {i}: shift"]
-        for k in range(4):
-            moved = KIN.foot(k, sh[k]) - (KIN.foot(k, before[k]) - sv)
-            assert np.linalg.norm(moved) < 1e-5, (i, k, moved)
-        un = ph[f"leg {i}: unshift"]
-        pl = ph[f"leg {i}: place"]
-        for k in range(4):
-            if k != i:
-                assert np.linalg.norm(KIN.foot(k, un[k]) - (KIN.foot(k, pl[k]) + sv)) < 1e-5
+    for a, b in (("stand", "land"), ("land", "crouch")):
+        s = seq(a, b)
+        prev = [list(POSES[a])] * 4
+        for label, cur in s.phases:
+            fp = np.array([KIN.foot(i, prev[i]) for i in range(4)])
+            fc = np.array([KIN.foot(i, cur[i]) for i in range(4)])
+            on = [i for i in range(4) if fp[i][2] <= fp[:, 2].min() + 0.003 and fc[i][2] <= fc[:, 2].min() + 0.003]
+            d = fc[on] - fp[on]
+            assert np.allclose(d, d.mean(axis=0), atol=2e-4), (a, b, label, d)   # all planted feet move together
+            prev = cur
 
 
 def test_body_shift_load_model_puts_hip_yaw_under_its_rating_with_margin():

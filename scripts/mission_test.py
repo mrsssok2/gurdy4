@@ -40,6 +40,10 @@ def main(argv=None):
             res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
     res["run_flags"] = sorted(extra)
     res["backend"] = backend
+    for name, e in res["episodes"].items():                     # per-sample traces next to the summary
+        tr = e.pop("_trace", None)
+        if tr:
+            (out / f"trace_{name}.csv").write_text(tr)
     (out / "summary.json").write_text(json.dumps(res, indent=2, default=str))
     md = summary_md(res)
     (out / "summary.md").write_text(md)

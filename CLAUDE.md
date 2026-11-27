@@ -97,8 +97,16 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     loaded foot slides. Model: hip yaw 0.16 N.m lifted (3.9x), knee 2.3x, hip pitch 1.35x (open risk);
   * friction-aware leg loads are now offline checks (`gurdy4_core/leg_load.py`);
   * offline claw dry run PASS.
-* Next: `scripts/gazebo_retest.sh` (one command: claw with the new knees + sequence, then first_flight +
-  mode_switch). NOT RUN yet. Then S2 / S3.
+* 2026-11-27 gazebo_retest: first_flight PASS, mode_switch PASS, claw FAIL (the legs, the takeoff and the landing
+  over the box worked). CPU analysis in `docs/results/2026-11-27c_claw_run_analysis.md`:
+  * motors_off_in_air 103 was a state-estimate bug (target-pose height during the crouch; replayed: 102). Feet
+    heights now come from FK of the measured joints; the grader rule is unchanged;
+  * a finger swept the box: the first body-shift sequence placed legs at target joints. Now the feet are re-placed
+    at the higher height and the height changes with all feet planted (16 mm clearance);
+  * the force estimate only counts when stalled;
+  * the touchdown 0.303 / tilt 14.7 come only from the joint-controlled legs (not the mass or gains); the bounce
+    hypothesis is unproven. Mission runs now write trace CSVs.
+* Next: re-run `scripts/gazebo_retest.sh`. Then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

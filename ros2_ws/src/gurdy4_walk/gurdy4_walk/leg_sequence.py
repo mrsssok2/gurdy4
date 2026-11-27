@@ -11,7 +11,9 @@ Per leg i (order front, back, left, right):
           (marginal). Two modes (modes.yaml leg_sequence.mode):
           * "body_shift" (default): all four feet stay PLANTED; inverse kinematics moves the body shift_m away from
             leg i (CoM ~3.3 cm inside the 3-foot support at 4 cm). No planted foot slides, so the hip-yaw servos only
-            hold (model: 0.16 N.m worst, 3.9x the X12-508 rating; gurdy4_core/leg_load.py);
+            hold (model: 0.16 N.m worst, 3.9x the X12-508 rating; gurdy4_core/leg_load.py). Each foot is re-placed at
+            its target x, y on the floor; a body-height change is done separately with all feet planted
+            (_build_body_shift);
           * "support_yaw" (first version): the two neighbour legs yaw support_yaw_rad towards leg i. Their LOADED feet
             slide: hip-yaw torque mu N r = 0.82 N.m worst, over the 0.61 N.m rating (knee trade study). Kept for
             comparison only.
@@ -28,7 +30,7 @@ import math
 
 JOINTS = ("hip_yaw", "hip_pitch", "knee")
 DEFAULTS = dict(mode="body_shift", shift_m=0.04, lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3,
-                phase_timeout_s=2.0, settle_s=0.5, order=(0, 2, 1, 3))
+                phase_timeout_s=2.0, settle_s=0.5, order=(0, 2, 1, 3), order_lowering=(1, 3, 0, 2))
 
 
 def names(n_legs=4):
@@ -49,7 +51,13 @@ class LegSequence:
         self.phases = []                                   # (label, targets 4 x 3)
         cur = [list(q) for q in self.cmd]
         a = [math.radians(x) for x in leg_angles_deg]
-        for i in p["order"]:
+        order = tuple(p["order"])
+        self.order = order
+        if p["mode"] == "body_shift":
+            self._build_body_shift(kin, order, n, a, p)
+            self._init_run()
+            return
+        for i in order:
             if p["mode"] == "body_shift":
                 sv = [-p["shift_m"] * math.cos(a[i]), -p["shift_m"] * math.sin(a[i]), 0.0]   # body moves away from i
                 def moved(qq, sign):
@@ -82,12 +90,71 @@ class LegSequence:
                     un[k][0] = cur[k][0]
             self.phases.append((f"leg {i}: unshift", un))
             cur = un
+        self._init_run()
+
+    def _init_run(self):
         self.k = 0
         self.t_phase = 0.0
         self.settle_t = 0.0
         self.done = False
         self.fault = ""
         self.log: list = []
+
+    def _build_body_shift(self, kin, order, n, a, p):
+        """Feet planted except the one being moved; no planted foot ever slides:
+        1. if the target body is HIGHER: raise the body first (all feet planted, IK in height steps);
+        2. per leg: body shift away from it (IK) -> lift -> swing to its TARGET foot x, y at the current floor height ->
+           place -> shift back;
+        3. if the target body is LOWER: lower the body last (all feet planted, IK in height steps).
+        Re-placing the feet at the higher of the two heights keeps every body shift with the claw's fingertips high
+        (an object between the open fingers is never swept). First version placed each leg at its target JOINTS
+        while the others held the old height: in land -> crouch the placed feet hung above the floor (2 legs carrying)
+        and the side-leg shifts swept a finger 26 mm into the box (Gazebo claw run 2026-11-27 13:41)."""
+        import numpy as np
+        cur = [list(q) for q in self.cmd]
+        feet = [np.asarray(kin.foot(i, cur[i])) for i in range(n)]
+        z_from = min(f[2] for f in feet)                    # floor in the body frame (level stance)
+        tgt_feet = [np.asarray(kin.foot(i, self.to[i])) for i in range(n)]
+        z_to = min(f[2] for f in tgt_feet)
+        steps = 4
+
+        def height(qq, z0, z1, label):
+            out = qq
+            for k in range(1, steps + 1):
+                dz = (z1 - z0) * k / steps                # floor moves down in the body frame = body rises
+                fz = [kin.foot(i, qq[i]) for i in range(n)]
+                out = [kin.ik(i, [fz[i][0], fz[i][1], fz[i][2] + dz], out[i]) for i in range(n)]
+                self.phases.append((f"{label} {k}/{steps}", [list(q) for q in out]))
+            return out
+
+        if z_to < z_from - 1e-4:                            # target body higher (floor lower in body frame): raise first
+            cur = height(cur, z_from, z_to, "raise")
+            z_floor = z_to
+        else:
+            z_floor = z_from
+        for i in order:
+            sv = [-p["shift_m"] * math.cos(a[i]), -p["shift_m"] * math.sin(a[i]), 0.0]
+
+            def moved(qq, sign):
+                return [kin.ik(k, kin.foot(k, qq[k]) - [sign * c for c in sv], qq[k]) for k in range(n)]
+            shifted = moved(cur, +1)
+            self.phases.append((f"leg {i}: shift", shifted))
+            goal = [tgt_feet[i][0] - sv[0], tgt_feet[i][1] - sv[1], z_floor]   # target x, y on the current floor
+            tgt_i = kin.ik(i, goal, shifted[i])
+            lift = [list(q) for q in shifted]
+            lift[i] = [shifted[i][0], shifted[i][1] - p["lift_rad"], shifted[i][2] + p["lift_rad"]]
+            self.phases.append((f"leg {i}: lift", lift))
+            swing = [list(q) for q in lift]
+            swing[i] = [tgt_i[0], tgt_i[1] - p["lift_rad"], tgt_i[2] + p["lift_rad"]]
+            self.phases.append((f"leg {i}: swing", swing))
+            place = [list(q) for q in swing]
+            place[i] = list(tgt_i)
+            self.phases.append((f"leg {i}: place", place))
+            cur = moved(place, -1)
+            self.phases.append((f"leg {i}: unshift", cur))
+        if z_to > z_from + 1e-4:                            # target body lower: lower last
+            cur = height(cur, z_floor, z_to, "lower")
+        self.phases[-1] = (self.phases[-1][0], [list(q) for q in self.to])   # end exactly on the target joints
 
     @property
     def label(self):

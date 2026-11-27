@@ -48,10 +48,23 @@ def standing_heights(rcfg):
 
 
 class GzClawPlant:
+    STALL_MPS = 0.002
+
     def __init__(self, robot):
         self.r = robot
         self.fmax = robot.rcfg["claw"]["grip_force_n"]
         self.q_cmd = robot.rcfg["claw"]["finger_travel"]
+        self._last = None             # (t, ql, qr)
+        self.speed = 1.0              # finger speed (m/s), from the joint states
+
+    def sample(self):
+        """Finger speed from successive joint states (called every robot step)."""
+        ql, qr = self._q()
+        t = self.r.s.t
+        if self._last is not None and t > self._last[0]:
+            dt = t - self._last[0]
+            self.speed = max(abs(ql - self._last[1]), abs(qr - self._last[2])) / dt
+        self._last = (t, ql, qr)
 
     def command(self, target, max_force):
         self.q_cmd = max(0.0, min(self.r.rcfg["claw"]["finger_travel"], target / 2.0))
@@ -66,6 +79,10 @@ class GzClawPlant:
         return sum(self._q())
 
     def force(self):
+        """Squeeze estimate = controller effort, ONLY while the fingers are stalled. While they move, the effort drives
+        them (Gazebo claw run 13:41 reported 5.0 N with nothing between the fingers)."""
+        if self.speed > self.STALL_MPS:
+            return 0.0
         ql, qr = self._q()
         return min(self.fmax, FINGER_P_GAIN * max(0.0, min(ql, qr) - self.q_cmd))
 
@@ -120,15 +137,63 @@ class RosRobot:
         return None if self.s.box is None else (self.s.box[0], self.s.box[1])
 
     # ---------------------------------------------------------------- interface
+    def _kin(self):
+        if getattr(self, "_legkin", None) is None:
+            from gurdy4_core.leg_load import LegKin
+            from gurdy4_core.urdf_model import URDFModel
+            self._legkin = LegKin(URDFModel.from_xacro(), self.rcfg["legs"]["count"])
+        return self._legkin
+
+    def trace_extra(self):
+        """Gazebo-only columns for trace.csv: base pose, per-foot heights, all joints, box pose, finger speed."""
+        S = self.s
+        d = {"base_z": S.p[2], "yaw": S.rpy[2]}
+        for i, h in enumerate(self.feet_heights()):
+            d[f"foot{i}_h"] = h
+        for i in range(self.rcfg["legs"]["count"]):
+            for j in LEG_JOINTS:
+                d[f"{j}_{i}"] = S.joints.get(f"{j}_{i}", "")
+        d["finger_l"] = S.joints.get("finger_left_joint", "")
+        d["finger_r"] = S.joints.get("finger_right_joint", "")
+        d["finger_speed"] = self.plant.speed if self.plant else ""
+        b = S.box
+        d["box_x"], d["box_y"], d["box_z"] = (b if b else ("", "", ""))
+        d["seq_phase"] = self.seq.label if self.seq is not None else ""
+        return d
+
+    def feet_heights(self):
+        """Each foot's height above the floor (m): FK of the MEASURED joints (rigid: the land pose) + body attitude.
+        Was: base z minus the standing height of the TARGET pose; during a ground pose change that reported the
+        standing robot 2-5 cm 'airborne' (Gazebo claw run 13:41: motors_off_in_air 103, replayed offline: 102)."""
+        key = (self.s.t, float(self.s.p[2]), tuple(self.s.rpy), tuple(sorted(self.s.joints.items())), self.leg_pose)
+        if getattr(self, "_fh_key", None) == key:          # FK is ~5 ms; state() is called several times per tick
+            return self._fh
+        self._fh_key = key
+        self._fh = self._feet_heights()
+        return self._fh
+
+    def _feet_heights(self):
+        n = self.rcfg["legs"]["count"]
+        q = None if self.s.rigid else self._q_meas()
+        if q is None:
+            q = [list(self.rcfg["legs"]["poses"]["land" if self.s.rigid else self.leg_pose])] * n
+        r, pi, _ = self.s.rpy
+        cr, sr, cp, sp = math.cos(r), math.sin(r), math.cos(pi), math.sin(pi)
+        Rz = np.array([-sp, sr * cp, cr * cp])                         # world-z row of R(roll, pitch)
+        fr = self.rcfg["legs"]["foot_radius"]
+        return [float(self.s.p[2] + Rz @ self._kin().foot(i, q[i]) - fr) for i in range(n)]
+
     def state(self) -> RobotState:
         S = self.s
         r, pi, _ = S.rpy
-        feet_h = S.p[2] - self._height()
-        on_ground = feet_h < 0.01 and abs(S.v[2]) < 0.1
+        fh = self.feet_heights()
+        feet_h = min(fh)
+        n_contact = sum(h < 0.01 for h in fh)
+        on_ground = n_contact > 0
         holding = self.claw is not None and self.claw.state in ("holding", "lost")
         return RobotState(
             t=S.t, x=S.p[0], y=S.p[1], z=0.0 if on_ground else max(0.0, feet_h), vx=S.v[0], vy=S.v[1], vz=S.v[2],
-            roll=r, pitch=pi, feet_contact=4 if on_ground else 0, battery_pct=self.battery,
+            roll=r, pitch=pi, feet_contact=n_contact, battery_pct=self.battery,
             payload_kg=self.obj["mass_kg"] if holding else 0.0, grip_confirmed=bool(self.claw and self.claw.secured),
             armed=self.armed, leg_pose=self.leg_pose, legs_moving=self.legs_moving, holding=holding)
 
@@ -219,6 +284,7 @@ class RosRobot:
     def _step_rest(self, dt):
         S = self.s
         if self.claw is not None:
+            self.plant.sample()
             self.claw.update(dt)
         st = self.state()
         if self.ctrl and self.armed:
