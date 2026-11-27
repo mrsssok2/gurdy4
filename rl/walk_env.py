@@ -47,7 +47,7 @@ class WalkEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"]}
 
     def __init__(self, episode_s=12.0, cmd_period_s=4.0, zero_prob=0.15, kappa=0.8, gait_period=0.8,
-                 obs_noise=True, render=False, reward="v1"):
+                 obs_noise=True, render=False, reward="v1", render_size=(360, 480)):
         self.version = reward
         self.W = {"v2": W2, "v3": W3, "v4": W3}.get(reward, W)
         self.scale = SCALE2 if reward in ("v2", "v3") else SCALE
@@ -80,7 +80,7 @@ class WalkEnv(gym.Env):
         self.action_space = gym.spaces.Box(-1.0, 1.0, (m.nu,), np.float32)
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (50,), np.float32)
         self._v6 = np.zeros(6)
-        self.renderer = mujoco.Renderer(m, 360, 480) if render else None
+        self.renderer = mujoco.Renderer(m, *render_size) if render else None
 
     # ---------------------------------------------------------------- helpers
     def _rot(self):
@@ -249,10 +249,18 @@ class WalkEnv(gym.Env):
                 "track": track, "fallen": fallen}
         return self._obs(), float(reward), fallen, trunc, info
 
-    def render(self, cam_dist=0.9):
+    VIEWS = {"iso": dict(distance=0.9, azimuth=135, elevation=-25, dz=0.0),
+             # low side view: beside the robot (walking direction x), level with the legs, under the rotor guards
+             "side": dict(distance=0.75, azimuth=90, elevation=-3, dz=-0.07)}
+
+    def render(self, view="iso"):
         r = self.renderer
+        v = self.VIEWS[view]
         cam = mujoco.MjvCamera()
-        cam.lookat[:] = self.d.qpos[0:3]
-        cam.distance, cam.azimuth, cam.elevation = cam_dist, 135, -25
+        cam.lookat[:] = self.d.qpos[0:3] + np.array([0.0, 0.0, v["dz"]])
+        cam.distance, cam.azimuth, cam.elevation = v["distance"], v["azimuth"], v["elevation"]
         r.update_scene(self.d, cam)
         return r.render()
+
+    def render_views(self, views=("iso", "side")):
+        return np.hstack([self.render(v) for v in views])

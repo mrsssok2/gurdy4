@@ -72,7 +72,7 @@ def run(model, norm, cmd, seconds, frames=None, seed=0):
         if k * env.dt >= 2.0:
             vel.append([info["v_body"][0], info["v_body"][1], info["wz"]])
         if frames is not None and k % 3 == 0:
-            frames.append(env.render())
+            frames.append(env.render_views())             # current view | low side view (legs under the rotors)
         if term:
             falls += 1
             obs, _ = env.reset(seed=seed + 1 + falls, options={"command": cmd})
@@ -80,10 +80,17 @@ def run(model, norm, cmd, seconds, frames=None, seed=0):
         elif trunc:
             obs, _ = env.reset(seed=seed + 100 + k, options={"command": cmd})   # episode cap: keep walking
     v = np.mean(vel, axis=0) if vel else np.zeros(3)
+    # tracking error of the velocity averaged over each gait cycle (0.8 s = 40 steps): a velocity command is a mean
+    # velocity; the per-step error mostly measures the stride's own surges (scripted crawl: ~0.3 m/s per step)
+    W_ = 40
+    win = [np.mean(vel[i:i + W_], axis=0) for i in range(0, len(vel) - W_ + 1, W_)] if len(vel) >= W_ else []
+    cyc_v = float(np.mean([np.linalg.norm(w_[:2] - np.asarray(cmd[:2])) for w_ in win])) if win else float("nan")
+    cyc_w = float(np.mean([abs(w_[2] - cmd[2]) for w_ in win])) if win else float("nan")
     per_type = {t: float(ratio[i::3].max()) for i, t in enumerate(JOINT_TYPES)}
     return {"command": list(cmd), "seconds": seconds, "mean_vx": float(v[0]), "mean_vy": float(v[1]),
             "mean_wz": float(v[2]), "falls": falls, "falls_per_min": falls / (seconds / 60.0),
             "max_torque_over_rating": per_type, "share_steps_any_joint_over_90pct": over90 / max(1, nsamp),
+            "v_err_cycle_mps": cyc_v, "wz_err_cycle_rps": cyc_w,
             "v_err_mps": float(np.mean(verr)) if verr else float("nan"),
             "wz_err_rps": float(np.mean(werr)) if werr else float("nan"),
             "torque_mean_pct": {t: float(np.mean(tmean, axis=0)[i] * 100) if tmean else float("nan")
@@ -143,13 +150,13 @@ def main():
         print(f"gif: {len(frames)} frames")
     json.dump(out, open(os.path.join(rd, "eval.json"), "w"), indent=2)
     L = [f"# Gurdy 4.0 walking eval: `{a.run}` / `{out['ckpt']}` (MuJoCo, deterministic, no obs noise)", "",
-         "| scenario | command (vx, vy, wz) | mean (vx, vy, wz) | tracking error: |v_xy| m/s, |wz| rad/s | falls / min | torque % of rating, mean: yaw, pitch, knee | torque % max | steps with a joint > 90 % |",
-         "|---|---|---|---|---|---|---|---|"]
+         "| scenario | command (vx, vy, wz) | mean (vx, vy, wz) | tracking error per gait cycle: |v_xy| m/s, |wz| rad/s | per-step error (stride surges incl.) | falls / min | torque % of rating, mean: yaw, pitch, knee | torque % max | steps with a joint > 90 % |",
+         "|---|---|---|---|---|---|---|---|---|"]
     for name, s in out["scenarios"].items():
         t = s["max_torque_over_rating"]
         tm = s["torque_mean_pct"]
         L.append(f"| {name} | {tuple(s['command'])} | ({s['mean_vx']:+.3f}, {s['mean_vy']:+.3f}, {s['mean_wz']:+.3f}) | "
-                 f"{s['v_err_mps']:.3f}, {s['wz_err_rps']:.3f} | {s['falls_per_min']:.1f} | "
+                 f"{s['v_err_cycle_mps']:.3f}, {s['wz_err_cycle_rps']:.3f} | {s['v_err_mps']:.3f}, {s['wz_err_rps']:.3f} | {s['falls_per_min']:.1f} | "
                  f"{tm['hip_yaw']:.0f}, {tm['hip_pitch']:.0f}, {tm['knee']:.0f} | "
                  f"{t['hip_yaw'] * 100:.0f}, {t['hip_pitch'] * 100:.0f}, {t['knee'] * 100:.0f} | "
                  f"{s['share_steps_any_joint_over_90pct'] * 100:.0f} % |")
