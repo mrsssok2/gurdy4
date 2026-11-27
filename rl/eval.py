@@ -120,13 +120,21 @@ def main():
         table = []
         for c in cks:
             m, nrm = load(c)
-            r = run(m, nrm, (0.10, 0.0, 0.0), 20.0)
-            table.append((score(r), os.path.basename(c), r))
-            print(f"{os.path.basename(c):40s} vx {r['mean_vx']:+.3f} vy {r['mean_vy']:+.3f} falls/min "
-                  f"{r['falls_per_min']:.1f} score {score(r):.3f}", flush=True)
+            # fair pick: mean normalised per-cycle tracking error over ALL scenarios (15 s each) + falls
+            errs, fpm = [], 0.0
+            for name, cmd, _ in SCENARIOS:
+                r = run(m, nrm, cmd, 15.0)
+                nv = max(np.hypot(cmd[0], cmd[1]), 0.05)
+                nw = max(abs(cmd[2]), 0.2)
+                errs.append(r["v_err_cycle_mps"] / nv + r["wz_err_cycle_rps"] / nw)
+                fpm += r["falls_per_min"]
+            sc = -float(np.mean(errs)) - fpm
+            table.append((sc, os.path.basename(c), {"mean_norm_err": float(np.mean(errs)), "falls_per_min_sum": fpm}))
+            print(f"{os.path.basename(c):40s} mean normalised cycle error {np.mean(errs):.3f} falls/min {fpm:.1f}",
+                  flush=True)
         table.sort(key=lambda x: -x[0])
         ckpt = os.path.join(rd, "checkpoints", table[0][1])
-        out["pick"] = [{"ckpt": t[1], "score": t[0], "forward_0.10": t[2]} for t in table]
+        out["pick"] = [{"ckpt": t[1], "score": t[0], **t[2]} for t in table]
         print("best:", table[0][1])
     global REWARD
     if a.scripted:
