@@ -182,6 +182,8 @@ class Legs(Step):
         return f"legs {self.pose}"
 
     def start(self, c):
+        if c.mm.flags.get("leg_step_sequence"):
+            self.timeout_s = c.mm.leg_timeout_s() + 1.0          # one leg at a time takes longer
         return c.mm.set_leg_pose(self.pose)
 
     def done(self, c):

@@ -30,6 +30,7 @@ for p in (ROOT, ROOT / "ros2_ws/src/gurdy4_modes", ROOT / "ros2_ws/src/gurdy4_wa
 
 from gurdy4_modes.state import RobotState, hover_power_w, pct_of_battery, stand_power_w, walk_power_w  # noqa: E402
 from gurdy4_walk.claw import Claw  # noqa: E402
+from gurdy4_walk.leg_sequence import LegSequence  # noqa: E402
 
 LEG_JOINTS = ("hip_yaw", "hip_pitch", "knee")
 FINGER_P_GAIN = 500.0          # N/m, must match gurdy4.gazebo.xacro (finger JointPositionController p_gain)
@@ -92,6 +93,7 @@ class RosRobot:
         self.plant = GzClawPlant(self) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.diag: dict = {}
+        self.seq = None
         self.teleport_to(*start_xy)
 
     def _height(self):
@@ -152,9 +154,22 @@ class RosRobot:
         z = self._height() + 0.01
         self.s.set_pose("gurdy4", x, y, z)
 
+    def _q_meas(self):
+        n = self.rcfg["legs"]["count"]
+        J = self.s.joints
+        if not all(f"{j}_{i}" in J for i in range(n) for j in LEG_JOINTS):
+            return None
+        return [[J[f"{j}_{i}"] for j in LEG_JOINTS] for i in range(n)]
+
     def set_leg_pose(self, name):
         self.leg_pose, self.legs_moving = name, True
         self.leg_target_t = self.s.t + 0.6
+        if not self.s.rigid and self.flags.get("leg_step_sequence"):
+            n = self.rcfg["legs"]["count"]
+            q0 = self._q_meas() or [list(self.rcfg["legs"]["poses"]["stand"]) for _ in range(n)]
+            self.seq = LegSequence(q0, [list(self.rcfg["legs"]["poses"][name]) for _ in range(n)],
+                                   self.rcfg["legs"]["angles_deg"], self.cfg.get("leg_sequence"))
+            return
         if not self.s.rigid:
             for i in range(self.rcfg["legs"]["count"]):
                 for j, q in zip(LEG_JOINTS, self.rcfg["legs"]["poses"][name]):
@@ -175,6 +190,15 @@ class RosRobot:
     def step(self, dt):
         S = self.s
         S.wait(dt)
+        if self.seq is not None:
+            tg = self.seq.update(dt, self._q_meas())
+            for i, q in enumerate(tg):
+                for j, v in zip(LEG_JOINTS, q):
+                    self._pub_joint(f"{j}_{i}", v)
+            self.diag["leg_sequence"] = {"phase": self.seq.label, "log": self.seq.log[-6:], "fault": self.seq.fault}
+            if self.seq.done:
+                self.seq, self.legs_moving = None, False
+            return self._step_rest(dt)
         if self.legs_moving:
             if self.s.rigid:
                 self.legs_moving = S.t < self.leg_target_t
@@ -186,6 +210,10 @@ class RosRobot:
                 k = max(range(len(errs)), key=lambda i: errs[i])
                 self.diag["leg_err"] = {"pose": self.leg_pose, "worst_joint": names[k], "err_rad": round(errs[k], 4),
                                         "joints": {n: round(S.joints.get(n, float("nan")), 4) for n in names}}
+        self._step_rest(dt)
+
+    def _step_rest(self, dt):
+        S = self.s
         if self.claw is not None:
             self.claw.update(dt)
         st = self.state()

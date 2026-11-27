@@ -124,13 +124,13 @@ def _check(out, name, value, thr, ok, unit=""):
 
 
 # ------------------------------------------------------------------ mode switch
-def run_mode_switch(make_backend, T=None, seconds=None):
+def run_mode_switch(make_backend, T=None, seconds=None, extra_flags=None):
     """make_backend(cfg, flags, rcfg, world, start_xy) -> robot. Returns a result dict with episodes + checks."""
     T = T or load_tests()
     M = T["mode_switch"]
     P = M["pass"]
     seconds = seconds or P["mission_time_max_s"] + 60
-    cfg, flags, rcfg = load_all(**ROUTE_FLAGS)
+    cfg, flags, rcfg = load_all(**ROUTE_FLAGS, **(extra_flags or {}))
     eps = {}
     world = make_world(T)
     r = make_backend(cfg, flags, rcfg, world, tuple(M["start"]))
@@ -200,12 +200,12 @@ def _settle(r, mm, seconds=2.0, dt=0.05):
 
 
 # ------------------------------------------------------------------ claw mission
-def run_claw(make_backend, T=None, seconds=None):
+def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
     T = T or load_tests()
     C = T["claw_mission"]
     P = C["pass"]
     seconds = seconds or P["mission_time_max_s"] + 60
-    cfg, flags, rcfg = load_all(**CLAW_FLAGS)
+    cfg, flags, rcfg = load_all(**CLAW_FLAGS, **(extra_flags or {}))
     o = C["object"]
     world = make_world(T, o)
     r = make_backend(cfg, flags, rcfg, world, tuple(C["start"]), obj=o)

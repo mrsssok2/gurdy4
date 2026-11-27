@@ -58,3 +58,13 @@ claw:                             # belly claw logic (gurdy4_walk/claw.py, flag 
   close_speed_mps: 0.03
   open_speed_mps: 0.05
   require_camera: true            # the down camera must see the object between the fingers
+legs:
+  pose_timeout_s: 3.0             # takeoff leg gate: all legs at the landing pose within this, else cancel (motors never armed)
+  stepwise_pose_timeout_s: 20.0   # the same gate with flag leg_step_sequence (20 phases of >= 0.3 s + settle; same tolerance)
+leg_sequence:                     # gurdy4_walk/leg_sequence.py (flag leg_step_sequence)
+  lift_rad: 0.2                   # hip pitch -0.2 / knee +0.2: foot ~1.6 cm off the floor, tibia stays vertical
+  support_yaw_rad: 0.25           # neighbour legs yaw towards the lifted leg: CoM ~4 cm inside the 3-foot support
+  tol_rad: 0.05                   # = the leg check tolerance
+  min_phase_s: 0.3
+  phase_timeout_s: 2.0
+  settle_s: 0.5

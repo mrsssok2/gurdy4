@@ -177,6 +177,12 @@ class ModeManager:
         self.takeoff_stage = "legs"
         return Result(True)
 
+    def leg_timeout_s(self) -> float:
+        L = self.cfg.get("legs", {})
+        if self.flags.get("leg_step_sequence"):
+            return float(L.get("stepwise_pose_timeout_s", 20.0))
+        return float(L.get("pose_timeout_s", LEG_MOVE_TIMEOUT_S))
+
     def _cancel_takeoff(self, why):
         """Only before arming: the robot is still standing, motors off."""
         self.robot.enable_flight_controller(False)
@@ -351,8 +357,8 @@ class ModeManager:
                 self.takeoff_stage = "climb"
                 self._phase_t0 = self._t
                 self._ev("takeoff", "legs in the landing pose: armed")
-            elif self._t - self._phase_t0 > LEG_MOVE_TIMEOUT_S:
-                self._cancel_takeoff(f"legs did not reach the landing pose in {LEG_MOVE_TIMEOUT_S:.0f} s")
+            elif self._t - self._phase_t0 > self.leg_timeout_s():
+                self._cancel_takeoff(f"legs did not reach the landing pose in {self.leg_timeout_s():.0f} s")
             return
         if self.mode == Mode.TAKEOFF:
             err = self._target_alt - s.z

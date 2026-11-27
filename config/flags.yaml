@@ -12,3 +12,5 @@ pos_integrator_steady: false   # position integrator also runs outside i_zone wh
                                # removes a steady offset > 0.2 m (6 m/s wind: 0.45 m). Off: the tuned S0 behaviour
 mode_switch_mission: false     # RouteMission: per-leg walk/fly decision executed through the mode manager
 claw_controller: false         # belly claw open / close / hold logic (gurdy4_walk/claw.py). Off: claw commands refused
+leg_step_sequence: false       # ground pose changes one leg at a time (lift -> swing -> place), gurdy4_walk/leg_sequence.py.
+                               # Off: all legs move together (Gazebo 2026-11-27: knees stall, feet slide under load)

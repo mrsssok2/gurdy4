@@ -52,3 +52,13 @@ def test_launch_passes_rigid_legs_and_spawn_z():
     assert '" rigid_legs:=", rigid_legs' in s and '"-z", spawn_z' in s
     sh = (ROOT / "scripts/first_flight_inside.sh").read_text()
     assert "rigid_legs:=land" in sh and "spawn_z:=" in sh
+
+
+def test_demo_colours_are_visual_only():
+    root = ET.fromstring(expand_xacro(gazebo="true"))
+    vis = list(root.iter("visual"))
+    assert vis and all(v.find("material") is not None for v in vis)
+    assert all(c.find("material") is None for c in root.iter("collision"))
+    rings = [v.find("material").get("name") for l in root.findall("link") if l.get("name", "").startswith("arm_")
+             for v in l.findall("visual")]
+    assert rings.count("ring_orange") == 2 and rings.count("ring_blue") == 2

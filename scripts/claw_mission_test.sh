@@ -4,5 +4,7 @@
 # Leg + finger joints on gz JointPositionController (joint_ctrl:=true); grasp = friction (no attach plugin).
 # Thresholds: ros2_ws/src/gurdy4_modes/config/mission_tests.yaml (claw_mission). Runbook: docs/mission_tests_runbook.md
 #   scripts/claw_mission_test.sh  |   DRY=1 ...   |   FORCE=1 ...
+# Flag leg_step_sequence ON for this run only (config/flags.yaml stays all-off): ground pose changes one leg at a time.
+export GURDY4_RUN_FLAGS="leg_step_sequence"
 source "$(dirname "$0")/lib_gz_test.sh"
 gz_test_main claw_mission_test claw

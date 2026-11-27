@@ -30,12 +30,15 @@ def main(argv=None):
     out = a.out or ROOT / "results" / f"{a.mission}_test" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     run = run_mode_switch if a.mission == "mode_switch" else run_claw
+    import os
+    extra = {f: True for f in os.environ.get("GURDY4_RUN_FLAGS", "").replace(",", " ").split()}   # this run only
     if a.offline:
-        res, backend = run(offline_backend), "offline numpy model (NOT Gazebo)"
+        res, backend = run(offline_backend, extra_flags=extra), "offline numpy model (NOT Gazebo)"
     else:
         from gurdy4_flight.ros_robot import RosSession
         with RosSession(world=a.world) as sess:
-            res, backend = run(sess.backend), "Gazebo"
+            res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
+    res["run_flags"] = sorted(extra)
     res["backend"] = backend
     (out / "summary.json").write_text(json.dumps(res, indent=2, default=str))
     md = summary_md(res)

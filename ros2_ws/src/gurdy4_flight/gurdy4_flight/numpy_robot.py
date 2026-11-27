@@ -28,6 +28,7 @@ for p in (ROOT, ROOT / "ros2_ws/src/gurdy4_modes", ROOT / "ros2_ws/src/gurdy4_wa
 
 from gurdy4_modes.state import RobotState, stand_power_w, walk_power_w  # noqa: E402
 from gurdy4_walk.claw import Claw, MockClawPlant  # noqa: E402
+from gurdy4_walk.leg_sequence import LegSequence  # noqa: E402
 
 from .control import VelocityController, load_gains  # noqa: E402
 from .quad_model import QuadModel, make_params  # noqa: E402
@@ -74,6 +75,11 @@ class NumpyRobot:
         if obj is not None:
             self.plant.place_object(obj.width)
         self.claw = Claw(self.plant, modes_cfg, robot_cfg, flags)
+        self.flags, self.mcfg = flags, modes_cfg
+        self.q = [list(robot_cfg["legs"]["poses"]["stand"]) for _ in range(robot_cfg["legs"]["count"])]
+        self.q_cmd = [list(q) for q in self.q]
+        self.seq = None
+        self.joint_rate = 2.0              # rad/s joint tracking (servo stand-in; the leg kinematics are not physics here)
 
     # ------------------------------------------------------------------ claw geometry
     def _reach_ok(self):
@@ -127,8 +133,13 @@ class NumpyRobot:
         self.walk_cmd = (vx, vy)
 
     def set_leg_pose(self, name):
-        if name != self.leg_pose or self.legs_moving:
+        tgt = [list(self.cfg["legs"]["poses"][name]) for _ in range(self.cfg["legs"]["count"])]
+        if self.flags.get("leg_step_sequence"):
+            self.seq = LegSequence(self.q, tgt, self.cfg["legs"]["angles_deg"], self.mcfg.get("leg_sequence"))
+            self.legs_moving = True
+        elif name != self.leg_pose or self.legs_moving:
             self.legs_moving, self._leg_t = True, self.leg_move_s
+            self.q_cmd = tgt
         self.leg_pose = name
         self.log.append(f"legs {name}")
 
@@ -161,10 +172,19 @@ class NumpyRobot:
     def _substep(self, dt):
         m = self.m
         self.t += dt
-        if self.legs_moving:
+        if self.seq is not None:
+            if self._k % 5 == 0:
+                self.q_cmd = self.seq.update(dt * 5, self.q)
+                if self.seq.done:
+                    self.legs_moving = False
+                    self.log.append("leg sequence done: " + "; ".join(self.seq.log[-2:]))
+                    self.seq = None
+        elif self.legs_moving:
             self._leg_t -= dt
             if self._leg_t <= 0:
                 self.legs_moving = False
+        step = self.joint_rate * dt
+        self.q = [[q + max(-step, min(step, c - q)) for q, c in zip(ql, cl)] for ql, cl in zip(self.q, self.q_cmd)]
         # claw at 100 Hz
         if self._k % 5 == 0:
             self.claw.update(dt * 5)
