@@ -71,6 +71,16 @@ class WalkTo(Step):
         if d < self.tol:
             c.mm.stop()
             return True
+        if getattr(c.mm.robot, "teleport_walk", False):
+            # Gazebo before the gait exists (S4): the manager goes WALKING (all its walk checks apply), the body is
+            # teleported to the goal (CLAUDE.md: teleport when walking is not what is tested)
+            r = c.mm.walk(0.05 * dx / d, 0.05 * dy / d)
+            if not r:
+                raise StepFailed(f"walk refused: {r.reason}")
+            if not getattr(self, "_teleported", False):
+                c.mm.robot.teleport_to(self.x, self.y)
+                self._teleported = True
+            return False
         v = min(c.mm.rcfg["speeds"]["walk_mps"], 1.0 * d)
         r = c.mm.walk(v * dx / d, v * dy / d)
         if not r:

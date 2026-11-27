@@ -1,0 +1,291 @@
+"""RosRobot: the mode manager's robot backend in Gazebo (same calls as MockRobot / NumpyRobot). NOT RUN YET.
+
+Topics (bridge.yaml, bridge_joints.yaml):
+  sub /gurdy4/odom (base_link ground truth), /gurdy4/joint_states (joint_ctrl:=true), /box/odom (claw test object)
+  pub /gurdy4/cmd_vel_air (Twist, heading frame) + /gurdy4/flight_enable (Bool) -> gz MulticopterVelocityControl
+      /gurdy4/joint/<joint>/cmd (Float64) -> gz JointPositionController (legs, fingers; joint_ctrl:=true)
+Stand-ins (honest; each is a Gazebo-day limit):
+  * feet contact: no contact sensor; 4 feet = feet height (base z - this pose's standing height, URDF FK) < 1 cm and
+    |vz| < 0.1 m/s, else 0;
+  * walking: no gait exists (stage S4): WalkTo teleports (gz set_pose) to the goal, the mode still goes WALKING;
+  * battery: simulated from the budget powers (Gazebo has none);
+  * claw force: position error x the finger P gain, clipped at the controller's cmd_max (= the servo rating);
+  * "object seen" (down camera): ground truth from /box/odom (cameras off for efficiency).
+rigid_legs:=land (mode-switch test): leg poses are reported reached after leg_move_s (they cannot move).
+"""
+from __future__ import annotations
+
+import math
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[4]
+for p in (ROOT, ROOT / "ros2_ws/src/gurdy4_modes", ROOT / "ros2_ws/src/gurdy4_walk"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from gurdy4_modes.state import RobotState, hover_power_w, pct_of_battery, stand_power_w, walk_power_w  # noqa: E402
+from gurdy4_walk.claw import Claw  # noqa: E402
+
+LEG_JOINTS = ("hip_yaw", "hip_pitch", "knee")
+FINGER_P_GAIN = 500.0          # N/m, must match gurdy4.gazebo.xacro (finger JointPositionController p_gain)
+
+
+def standing_heights(rcfg):
+    """base_link height above the floor when standing level in each leg pose (URDF FK)."""
+    from gurdy4_core.urdf_model import URDFModel, leg_q
+    model = URDFModel.from_xacro()
+    out = {}
+    for name, pose in rcfg["legs"]["poses"].items():
+        q = leg_q(pose, rcfg["legs"]["count"])
+        out[name] = -min(model.point(f"foot_{i}", q)[2] for i in range(rcfg["legs"]["count"])) + rcfg["legs"]["foot_radius"]
+    return out
+
+
+class GzClawPlant:
+    def __init__(self, robot):
+        self.r = robot
+        self.fmax = robot.rcfg["claw"]["grip_force_n"]
+        self.q_cmd = robot.rcfg["claw"]["finger_travel"]
+
+    def command(self, target, max_force):
+        self.q_cmd = max(0.0, min(self.r.rcfg["claw"]["finger_travel"], target / 2.0))
+        for side in ("left", "right"):
+            self.r._pub_joint(f"finger_{side}_joint", self.q_cmd)
+
+    def _q(self):
+        js = self.r.joints
+        return js.get("finger_left_joint", self.q_cmd), js.get("finger_right_joint", self.q_cmd)
+
+    def opening(self):
+        return sum(self._q())
+
+    def force(self):
+        ql, qr = self._q()
+        return min(self.fmax, FINGER_P_GAIN * max(0.0, min(ql, qr) - self.q_cmd))
+
+    def object_seen(self):
+        o = self.r.box
+        if o is None:
+            return False
+        return math.hypot(o[0] - self.r.p[0], o[1] - self.r.p[1]) < 0.03
+
+
+class RosRobot:
+    teleport_walk = True
+
+    def __init__(self, sess, cfg, flags, rcfg, world, start_xy, obj=None):
+        self.s, self.cfg, self.flags, self.rcfg, self.world = sess, cfg, flags, rcfg, world
+        self.heights = standing_heights(rcfg)
+        self.armed = self.ctrl = False
+        self.cmd = np.zeros(3)
+        self.vi = np.zeros(3)
+        self.ki_v = 1.5
+        self.walk_cmd = (0.0, 0.0)
+        self.leg_pose, self.legs_moving, self.leg_target_t = "land" if sess.rigid else "stand", False, 0.0
+        self.battery = 100.0
+        self.obj = obj
+        self.plant = GzClawPlant(self) if obj else None
+        self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
+        self.teleport_to(*start_xy)
+
+    # ---------------------------------------------------------------- live data (from the session)
+    @property
+    def p(self):
+        return self.s.p
+
+    @property
+    def joints(self):
+        return self.s.joints
+
+    @property
+    def box(self):
+        return self.s.box
+
+    def object_xy(self):
+        return None if self.s.box is None else (self.s.box[0], self.s.box[1])
+
+    # ---------------------------------------------------------------- interface
+    def state(self) -> RobotState:
+        S = self.s
+        r, pi, _ = S.rpy
+        feet_h = S.p[2] - self.heights.get(self.leg_pose, self.heights["land"])
+        on_ground = feet_h < 0.01 and abs(S.v[2]) < 0.1
+        holding = self.claw is not None and self.claw.state in ("holding", "lost")
+        return RobotState(
+            t=S.t, x=S.p[0], y=S.p[1], z=0.0 if on_ground else max(0.0, feet_h), vx=S.v[0], vy=S.v[1], vz=S.v[2],
+            roll=r, pitch=pi, feet_contact=4 if on_ground else 0, battery_pct=self.battery,
+            payload_kg=self.obj["mass_kg"] if holding else 0.0, grip_confirmed=bool(self.claw and self.claw.secured),
+            armed=self.armed, leg_pose=self.leg_pose, legs_moving=self.legs_moving, holding=holding)
+
+    def arm(self):
+        self.armed = True
+
+    def disarm(self):
+        self.armed = self.ctrl = False
+        self.cmd[:] = 0
+        self.s.send_twist(0, 0, 0, False)
+
+    def enable_flight_controller(self, on):
+        self.ctrl = bool(on and self.armed)
+        self.vi[:] = 0
+
+    def set_velocity(self, vx, vy, vz):
+        self.cmd = np.array([vx, vy, vz], float)
+
+    def walk(self, vx, vy):
+        self.walk_cmd = (vx, vy)
+
+    def teleport_to(self, x, y):
+        z = self.heights.get(self.leg_pose, self.heights["land"]) + 0.01
+        self.s.set_pose("gurdy4", x, y, z)
+
+    def set_leg_pose(self, name):
+        self.leg_pose, self.legs_moving = name, True
+        self.leg_target_t = self.s.t + 0.6
+        if not self.s.rigid:
+            for i in range(self.rcfg["legs"]["count"]):
+                for j, q in zip(LEG_JOINTS, self.rcfg["legs"]["poses"][name]):
+                    self._pub_joint(f"{j}_{i}", q)
+
+    def _pub_joint(self, name, q):
+        self.s.send_joint(name, q)
+
+    def reset_to(self, start_xy, world):
+        self.disarm()
+        self.world = world
+        self.teleport_to(*start_xy)
+        self.battery = 100.0
+        self.s.wait(1.0)
+        return self
+
+    # ---------------------------------------------------------------- loop
+    def step(self, dt):
+        S = self.s
+        S.wait(dt)
+        if self.legs_moving:
+            if self.s.rigid:
+                self.legs_moving = S.t < self.leg_target_t
+            else:
+                tgt = self.rcfg["legs"]["poses"][self.leg_pose]
+                errs = [abs(S.joints.get(f"{j}_{i}", 1e9) - q) for i in range(self.rcfg["legs"]["count"])
+                        for j, q in zip(LEG_JOINTS, tgt)]
+                self.legs_moving = max(errs) > 0.05 or S.t < self.leg_target_t
+        if self.claw is not None:
+            self.claw.update(dt)
+        st = self.state()
+        if self.ctrl and self.armed:
+            if st.feet_contact == 0:
+                self.vi = np.clip(self.vi + self.ki_v * (self.cmd - S.v) * dt, -0.5, 0.5)
+            vw = self.cmd + self.vi
+            yaw = S.rpy[2]
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            S.send_twist(c * vw[0] + s_ * vw[1], -s_ * vw[0] + c * vw[1], vw[2], True)
+            p = hover_power_w(self.rcfg, st.payload_kg)
+        else:
+            S.send_twist(0, 0, 0, False)
+            p = walk_power_w(self.rcfg) if any(self.walk_cmd) else stand_power_w(self.rcfg)
+        self.battery = max(0.0, self.battery - pct_of_battery(self.rcfg, p * dt))
+
+
+class RosSession:
+    """rclpy node + topics; `with RosSession() as s: run(s.backend)`."""
+
+    def __init__(self, world="empty", rigid=None):
+        self.world_name = world
+        self.rigid = rigid
+        self.p, self.v, self.rpy, self.t = np.zeros(3), np.zeros(3), (0.0, 0.0, 0.0), 0.0
+        self.joints: dict = {}
+        self.box = None
+        self._last = None
+
+    def __enter__(self):
+        import rclpy
+        from geometry_msgs.msg import Twist
+        from nav_msgs.msg import Odometry
+        from rclpy.node import Node
+        from rclpy.parameter import Parameter
+        from sensor_msgs.msg import JointState
+        from std_msgs.msg import Bool, Float64
+        self._rclpy, self._Twist, self._Bool, self._F64 = rclpy, Twist, Bool, Float64
+        rclpy.init()
+        self.node = Node("gurdy4_mission_test", parameter_overrides=[Parameter("use_sim_time", Parameter.Type.BOOL, True)])
+        self.pub_v = self.node.create_publisher(Twist, "/gurdy4/cmd_vel_air", 10)
+        self.pub_e = self.node.create_publisher(Bool, "/gurdy4/flight_enable", 10)
+        self.pub_j: dict = {}
+        self.node.create_subscription(Odometry, "/gurdy4/odom", self._odom, 20)
+        self.node.create_subscription(JointState, "/gurdy4/joint_states", self._js, 20)
+        self.node.create_subscription(Odometry, "/box/odom", self._box, 10)
+        t0 = time.monotonic()
+        while self._last is None:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+            if time.monotonic() - t0 > 60:
+                raise RuntimeError("no /gurdy4/odom for 60 s (spawn / bridge problem)")
+        if self.rigid is None:
+            self.wait(1.0)
+            self.rigid = not self.joints              # no joint states -> rigid_legs build
+        return self
+
+    def __exit__(self, *exc):
+        for _ in range(5):
+            self.send_twist(0, 0, 0, False)
+            self._rclpy.spin_once(self.node, timeout_sec=0.05)
+        self.node.destroy_node()
+        self._rclpy.shutdown()
+        return False
+
+    def backend(self, cfg, flags, rcfg, world, start_xy, obj=None):
+        return RosRobot(self, cfg, flags, rcfg, world, start_xy, obj)
+
+    # ---------------------------------------------------------------- callbacks
+    def _odom(self, msg):
+        from gurdy4_flight.first_flight import quat_to_rpy
+        t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        p = msg.pose.pose.position
+        q = msg.pose.pose.orientation
+        pn = np.array([p.x, p.y, p.z])
+        if self._last is not None and t > self._last[0]:
+            a = min(1.0, (t - self._last[0]) / 0.05)
+            self.v = self.v + a * ((pn - self._last[1]) / (t - self._last[0]) - self.v)
+        self._last = (t, pn)
+        self.p, self.t, self.rpy = pn, t, quat_to_rpy(q.x, q.y, q.z, q.w)
+
+    def _js(self, msg):
+        self.joints = dict(zip(msg.name, msg.position))
+
+    def _box(self, msg):
+        p = msg.pose.pose.position
+        self.box = (p.x, p.y, p.z)
+
+    # ---------------------------------------------------------------- actions
+    def wait(self, dt):
+        """Spin until sim time advanced dt (wall limit 5 s: a stalled sim is an error, not a hang)."""
+        target, t0 = self.t + dt, time.monotonic()
+        while self.t < target:
+            self._rclpy.spin_once(self.node, timeout_sec=0.02)
+            if time.monotonic() - t0 > 5.0 + dt:
+                raise RuntimeError("simulation time stopped advancing")
+
+    def send_twist(self, vx, vy, vz, enable):
+        tw = self._Twist()
+        tw.linear.x, tw.linear.y, tw.linear.z = float(vx), float(vy), float(vz)
+        self.pub_v.publish(tw)
+        self.pub_e.publish(self._Bool(data=bool(enable)))
+
+    def send_joint(self, name, q):
+        if name not in self.pub_j:
+            self.pub_j[name] = self.node.create_publisher(self._F64, f"/gurdy4/joint/{name}/cmd", 10)
+        self.pub_j[name].publish(self._F64(data=float(q)))
+
+    def set_pose(self, model, x, y, z):
+        req = f'name: "{model}" position {{x: {x} y: {y} z: {z}}} orientation {{w: 1}}'
+        r = subprocess.run(["gz", "service", "-s", f"/world/{self.world_name}/set_pose", "--reqtype", "gz.msgs.Pose",
+                            "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", req],
+                           capture_output=True, text=True, timeout=10)
+        if "true" not in r.stdout:
+            raise RuntimeError(f"set_pose failed: {r.stdout} {r.stderr}")
+        self.wait(0.5)

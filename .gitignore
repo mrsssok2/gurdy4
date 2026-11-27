@@ -10,4 +10,4 @@ log/
 *.bag
 *.mcap
 .env
-results/first_flight/
+results/

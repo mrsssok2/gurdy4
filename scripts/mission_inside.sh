@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh). Args: <mission: mode_switch|claw> <out dir>
+set -uo pipefail
+MISSION="$1"; OUT="$2"
+cd /home/ubuntu/gurdy4
+source /opt/ros/jazzy/setup.bash
+step() { echo "[inside $(date +%H:%M:%S)] $*"; }
+step "colcon build -> $OUT/build.log"
+( cd ros2_ws && colcon build --packages-select gurdy4_description gurdy4_bringup ) > "$OUT/build.log" 2>&1 \
+  || { step "BUILD FAILED:"; tail -30 "$OUT/build.log"; exit 2; }
+source ros2_ws/install/setup.bash
+if [ "$MISSION" = "claw" ]; then ARGS="joint_ctrl:=true spawn_z:=0.19"; else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
+step "launch headless Gazebo (empty.sdf) $ARGS -> $OUT/launch.log"
+setsid ros2 launch gurdy4_bringup sim.launch.py world:=empty.sdf $ARGS > "$OUT/launch.log" 2>&1 &
+LPID=$!
+cleanup() { step "shutting down"; kill -INT -"$LPID" 2>/dev/null; sleep 3; kill -KILL -"$LPID" 2>/dev/null; pkill -f "gz sim" 2>/dev/null; true; }
+trap cleanup EXIT
+if ! timeout 90 ros2 topic echo --once /gurdy4/odom nav_msgs/msg/Odometry > /dev/null 2>&1; then
+  step "NO ODOMETRY:"; tail -40 "$OUT/launch.log"; ros2 topic list > "$OUT/topics.txt" 2>&1; exit 2
+fi
+if [ "$MISSION" = "claw" ]; then
+  step "spawn the 80 g box at (1.5, 0)"
+  ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x 1.5 -y 0 -z 0.021 \
+    > "$OUT/spawn_box.log" 2>&1 || { step "BOX SPAWN FAILED"; cat "$OUT/spawn_box.log"; exit 2; }
+  timeout 30 ros2 topic echo --once /box/odom nav_msgs/msg/Odometry > /dev/null 2>&1 || { step "NO /box/odom"; exit 2; }
+fi
+ros2 topic list > "$OUT/topics.txt" 2>&1
+step "running $MISSION"
+python3 scripts/mission_test.py --mission "$MISSION" --out "$OUT" --world empty
+RC=$?
+grep -iE "error|warn" "$OUT/launch.log" | head -40 > "$OUT/launch_warnings.txt" || true
+exit $RC

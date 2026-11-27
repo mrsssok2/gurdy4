@@ -85,6 +85,36 @@
     </plugin>
   </gazebo>
 
+  <!-- joint_ctrl:=true: position control of the 12 leg joints and 2 fingers (topic /gurdy4/joint/<joint>/cmd,
+       std_msgs/Float64 via bridge_joints.yaml). cmd_max = the servo effort (robot.yaml): the finger cmd_max IS the grip
+       force limit. Gains are first guesses (NOT RUN); FINGER p_gain must match ros_robot.FINGER_P_GAIN. -->
+  <xacro:if value="$(arg joint_ctrl)">
+    <xacro:macro name="jpc" params="joint p d effort q0">
+      <gazebo>
+        <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+          <joint_name>${joint}</joint_name>
+          <topic>/${ns}/joint/${joint}/cmd</topic>
+          <p_gain>${p}</p_gain><i_gain>0</i_gain><d_gain>${d}</d_gain>
+          <cmd_max>${effort}</cmd_max><cmd_min>${-effort}</cmd_min>
+          <initial_position>${q0}</initial_position>
+        </plugin>
+      </gazebo>
+    </xacro:macro>
+    <xacro:macro name="leg_jpc" params="i">
+      <xacro:jpc joint="hip_yaw_${i}" p="10" d="0.2" effort="${L['effort']['hip_yaw']}" q0="${L['poses']['stand'][0]}"/>
+      <xacro:jpc joint="hip_pitch_${i}" p="20" d="0.5" effort="${L['effort']['hip_pitch']}" q0="${L['poses']['stand'][1]}"/>
+      <xacro:jpc joint="knee_${i}" p="20" d="0.5" effort="${L['effort']['knee']}" q0="${L['poses']['stand'][2]}"/>
+    </xacro:macro>
+    <xacro:leg_jpc i="0"/><xacro:leg_jpc i="1"/><xacro:leg_jpc i="2"/><xacro:leg_jpc i="3"/>
+    <xacro:jpc joint="finger_left_joint" p="500" d="5" effort="${C['grip_force_n']}" q0="${C['finger_travel']}"/>
+    <xacro:jpc joint="finger_right_joint" p="500" d="5" effort="${C['grip_force_n']}" q0="${C['finger_travel']}"/>
+    <gazebo>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>/${ns}/joint_states</topic>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
   <!-- IMU (always on; cheap) -->
   <gazebo reference="imu_link">
     <sensor name="imu" type="imu"><always_on>true</always_on><update_rate>200</update_rate><topic>${ns}/imu</topic></sensor>

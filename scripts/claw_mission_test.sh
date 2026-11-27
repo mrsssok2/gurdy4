@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Gazebo belly-claw mission, ONE command (NOT RUN YET): fly to a 50 mm / 80 g box -> land over it -> crouch -> grab
+# (force-limited, "secured") -> legs to the landing pose -> take off -> fly back -> land -> release.
+# Leg + finger joints on gz JointPositionController (joint_ctrl:=true); grasp = friction (no attach plugin).
+# Thresholds: ros2_ws/src/gurdy4_modes/config/mission_tests.yaml (claw_mission). Runbook: docs/mission_tests_runbook.md
+#   scripts/claw_mission_test.sh  |   DRY=1 ...   |   FORCE=1 ...
+source "$(dirname "$0")/lib_gz_test.sh"
+gz_test_main claw_mission_test claw

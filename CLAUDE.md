@@ -51,8 +51,24 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   **One-command first flight:** `scripts/first_flight.sh` (runbook `docs/first_flight_runbook.md`, thresholds in
   `gurdy4_flight/config/first_flight.yaml`, committed before the run). Xacro arg `rigid_legs:=land` + odometry
   publisher. **NOT RUN** (first Docker / Gazebo run of this repo). Its offline dry run passes.
-* Next: run `scripts/first_flight.sh`; then S2 (GzCli backend + measured reset timings) and S3 with
-  `docs/flight_control.md` section 7.
+* 2026-11-27 walk <-> fly + claw prep (CPU only):
+  * mode state machine: `state.TRANSITIONS` is the only legal set; the legs reach the landing pose before arming;
+    `abort()`; tests cover every mode x request pair and a fuzz;
+  * RouteMission (flag `mode_switch_mission`): a per-leg energy-aware decision;
+  * belly claw logic (`gurdy4_walk/claw.py`, flag `claw_controller`): force limit, "secured", slip;
+  * claw mission on the numpy model (`NumpyRobot`).
+
+  Bugs fixed:
+  * the emergency landing touched down at 0.32 m/s;
+  * after a slip the robot looked empty and kept flying;
+  * a payload takeoff needs the flight-node velocity integrator (it times out without it);
+  * a touchdown recorder bug.
+
+  **Gazebo scripts (NOT RUN):** `scripts/mode_switch_test.sh`, `scripts/claw_mission_test.sh`. Thresholds are in
+  `gurdy4_modes/config/mission_tests.yaml`, committed first; runbook `docs/mission_tests_runbook.md`. The offline dry
+  runs pass.
+* Next: run `scripts/first_flight.sh`, then the two mission tests; then S2 (GzCli backend + measured reset timings)
+  and S3 with `docs/flight_control.md` section 7.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

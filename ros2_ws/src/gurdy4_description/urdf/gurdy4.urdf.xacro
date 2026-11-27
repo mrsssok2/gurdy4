@@ -14,6 +14,9 @@
   <!-- rigid_legs: leg joints become FIXED in this robot.yaml pose (first flight, before leg controllers exist: a
        free revolute joint would fold under gravity). Off by default; "" = normal revolute legs. -->
   <xacro:arg name="rigid_legs" default=""/>
+  <!-- joint_ctrl: gz JointPositionController per leg joint + finger and a JointStatePublisher (claw test before the
+       ros2_control stack of S4). Off by default; needs revolute legs (rigid_legs empty). -->
+  <xacro:arg name="joint_ctrl" default="false"/>
 
   <xacro:property name="cfg" value="${xacro.load_yaml('$(arg robot_yaml)')}"/>
   <xacro:property name="comps" value="${cfg['components']}"/>

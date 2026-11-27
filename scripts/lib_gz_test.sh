@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Shared host-side preflight + container run for the Gazebo test scripts (sourced, not run).
+#   gz_test_main <name> <inside-script args...>
+# Preflight: >= 1500 MB available (never skipped), no running container / GPU job (FORCE=1 skips), image present,
+# the offline dry run of the same test passes. DRY=1 stops after the dry run (no Docker).
+# Exit: 0 PASS, 1 FAIL, 2 error (setup), 3 preflight refused.
+set -euo pipefail
+gz_test_main() {
+  local NAME="$1"; shift
+  local MISSION="$1"
+  cd "$(dirname "${BASH_SOURCE[0]}")/.."
+  local REPO="$PWD" IMAGE="${IMAGE:-gurdy2/ros:jazzy}"
+  local OUT="results/${NAME}/$(date -u +%Y%m%d_%H%M%S)"
+  local PY="${PY:-$HOME/projects/.venv-gurdy3/bin/python}"
+  [ -x "$PY" ] || PY=".venv/bin/python"
+  mkdir -p "$OUT"
+  log() { echo "[$NAME $(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
+  local AVAIL; AVAIL=$(free -m | awk '/^Mem:/ {print $7}')
+  log "RAM available: ${AVAIL} MB (need >= 1500)"
+  if [ "$AVAIL" -lt 1500 ]; then log "REFUSED: under 1500 MB available"; exit 3; fi
+  if [ "${DRY:-0}" != "1" ]; then
+    command -v docker >/dev/null || { log "REFUSED: docker not found"; exit 3; }
+    local RUNNING; RUNNING=$(docker ps --format '{{.Names}} ({{.Image}})' || true)
+    if [ -n "$RUNNING" ] && [ "${FORCE:-0}" != "1" ]; then
+      log "REFUSED: containers running (one heavy workload at a time):"; echo "$RUNNING" | tee -a "$OUT/run.log"; exit 3; fi
+    if command -v nvidia-smi >/dev/null; then
+      local GPU; GPU=$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null || true)
+      if [ -n "$GPU" ] && [ "${FORCE:-0}" != "1" ]; then log "REFUSED: GPU job running:"; echo "$GPU" | tee -a "$OUT/run.log"; exit 3; fi
+    fi
+    docker image inspect "$IMAGE" >/dev/null 2>&1 || { log "REFUSED: image $IMAGE missing (reuse, never rebuild)"; exit 3; }
+  fi
+  log "offline dry run (same scenario + grader on the numpy model)"
+  if ! "$PY" scripts/mission_test.py --mission "$MISSION" --offline --out "$OUT/offline" > "$OUT/offline.log" 2>&1; then
+    log "REFUSED: offline dry run failed: $OUT/offline.log"; exit 3; fi
+  log "offline dry run: PASS"
+  if [ "${DRY:-0}" = "1" ]; then log "DRY=1: stopping before Docker"; exit 0; fi
+  log "container $IMAGE: build + headless Gazebo + $MISSION (about 5-10 min)"
+  set +e
+  timeout --foreground 1200 docker run --rm --init --name "gurdy4_${NAME}" --memory 5g \
+    -e ROS_DOMAIN_ID=45 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_PARTITION="gurdy4_${NAME}" \
+    -v "$REPO":/home/ubuntu/gurdy4 -w /home/ubuntu/gurdy4 \
+    "$IMAGE" bash scripts/mission_inside.sh "$@" "$OUT" 2>&1 | tee -a "$OUT/run.log"
+  local RC=${PIPESTATUS[0]}
+  set -e
+  [ "$RC" = "124" ] && log "TIMEOUT (20 min)" && RC=2
+  log "exit code $RC (0 PASS, 1 FAIL, 2 error)"
+  [ -f "$OUT/summary.md" ] && cat "$OUT/summary.md"
+  log "results: $OUT"
+  exit "$RC"
+}

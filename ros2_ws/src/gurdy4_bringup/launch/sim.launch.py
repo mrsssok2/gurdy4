@@ -7,6 +7,7 @@ in gurdy3).
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -19,8 +20,9 @@ def generate_launch_description():
     cameras = LaunchConfiguration("cameras")
     rigid_legs = LaunchConfiguration("rigid_legs")
     spawn_z = LaunchConfiguration("spawn_z")
+    joint_ctrl = LaunchConfiguration("joint_ctrl")
     xacro_file = PathJoinSubstitution([FindPackageShare("gurdy4_description"), "urdf", "gurdy4.urdf.xacro"])
-    desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " rigid_legs:=", rigid_legs]), value_type=str)
+    desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl]), value_type=str)
     gz = IncludeLaunchDescription(
         PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]),
         launch_arguments={"gz_args": ["-r -s ", world]}.items())          # headless server; GUI only when asked
@@ -31,10 +33,13 @@ def generate_launch_description():
         # "" = normal revolute legs (need leg controllers, stage S4); "land" = legs fixed in the land pose (first flight)
         DeclareLaunchArgument("rigid_legs", default_value=""),
         DeclareLaunchArgument("spawn_z", default_value="0.16"),
+        DeclareLaunchArgument("joint_ctrl", default_value="false"),    # gz joint position controllers (claw test)
         gz,
         Node(package="robot_state_publisher", executable="robot_state_publisher",
              parameters=[{"robot_description": desc, "use_sim_time": True}]),
         Node(package="ros_gz_sim", executable="create", arguments=["-topic", "robot_description", "-name", "gurdy4", "-z", spawn_z]),
         Node(package="ros_gz_bridge", executable="parameter_bridge",
              parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge.yaml"])}]),
+        Node(package="ros_gz_bridge", executable="parameter_bridge", name="bridge_joints", condition=IfCondition(joint_ctrl),
+             parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge_joints.yaml"])}]),
     ])
