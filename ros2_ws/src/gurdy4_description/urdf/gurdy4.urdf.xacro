@@ -17,6 +17,11 @@
   <!-- joint_ctrl: gz JointPositionController per leg joint + finger and a JointStatePublisher (claw test before the
        ros2_control stack of S4). Off by default; needs revolute legs (rigid_legs empty). -->
   <xacro:arg name="joint_ctrl" default="false"/>
+  <!-- claw_coupled: the two fingers on gz_ros2_control + gurdy4_control/CoupledGripperController (one squeeze effort,
+       fingers coupled like the real one-servo rack) instead of two independent position controllers. Off by default.
+       claw_controllers_yaml: path of gurdy4_bringup/config/claw_controllers.yaml (given by the launch file). -->
+  <xacro:arg name="claw_coupled" default="false"/>
+  <xacro:arg name="claw_controllers_yaml" default=""/>
 
   <!-- demo colours: VISUAL ONLY (no collision / inertia change). Front rotor rings orange, back rings blue. -->
   <material name="body_white"><color rgba="0.92 0.92 0.95 1"/></material>

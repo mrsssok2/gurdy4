@@ -106,11 +106,34 @@
       <xacro:jpc joint="knee_${i}" p="60" d="0.5" effort="${L['effort']['knee']}" q0="${L['poses']['stand'][2]}"/>
     </xacro:macro>
     <xacro:leg_jpc i="0"/><xacro:leg_jpc i="1"/><xacro:leg_jpc i="2"/><xacro:leg_jpc i="3"/>
-    <xacro:jpc joint="finger_left_joint" p="500" d="5" effort="${C['grip_force_n']}" q0="${C['finger_travel']}"/>
-    <xacro:jpc joint="finger_right_joint" p="500" d="5" effort="${C['grip_force_n']}" q0="${C['finger_travel']}"/>
+    <xacro:unless value="$(arg claw_coupled)">
+      <xacro:jpc joint="finger_left_joint" p="500" d="5" effort="${C['grip_force_n']}" q0="${C['finger_travel']}"/>
+      <xacro:jpc joint="finger_right_joint" p="500" d="5" effort="${C['grip_force_n']}" q0="${C['finger_travel']}"/>
+    </xacro:unless>
     <gazebo>
       <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
         <topic>/${ns}/joint_states</topic>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <!-- claw_coupled:=true: fingers on the effort interface of gz_ros2_control; gurdy4_control/CoupledGripperController
+       applies one squeeze effort + the coupling spring-damper (topic /claw_controller/commands). NOT RUN yet. -->
+  <xacro:if value="$(arg claw_coupled)">
+    <ros2_control name="gurdy4_claw" type="system">
+      <hardware><plugin>gz_ros2_control/GazeboSimSystem</plugin></hardware>
+      <xacro:macro name="finger_rc" params="side">
+        <joint name="finger_${side}_joint">
+          <command_interface name="effort"/>
+          <state_interface name="position"><param name="initial_value">${C['finger_travel']}</param></state_interface>
+          <state_interface name="velocity"/>
+        </joint>
+      </xacro:macro>
+      <xacro:finger_rc side="left"/><xacro:finger_rc side="right"/>
+    </ros2_control>
+    <gazebo>
+      <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(arg claw_controllers_yaml)</parameters>
       </plugin>
     </gazebo>
   </xacro:if>

@@ -1,0 +1,6 @@
+<library path="gurdy4_control">
+  <class name="gurdy4_control/CoupledGripperController" type="gurdy4_control::CoupledGripperController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>Two claw fingers as one rack: one squeeze effort + spring-damper on the finger difference (no mimic joints in Gazebo).</description>
+  </class>
+</library>

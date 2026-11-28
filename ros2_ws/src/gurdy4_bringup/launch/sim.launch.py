@@ -22,8 +22,11 @@ def generate_launch_description():
     spawn_z = LaunchConfiguration("spawn_z")
     joint_ctrl = LaunchConfiguration("joint_ctrl")
     gui = LaunchConfiguration("gui")
+    claw_coupled = LaunchConfiguration("claw_coupled")
+    claw_yaml = PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "claw_controllers.yaml"])
     xacro_file = PathJoinSubstitution([FindPackageShare("gurdy4_description"), "urdf", "gurdy4.urdf.xacro"])
-    desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl]), value_type=str)
+    desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl,
+                                          " claw_coupled:=", claw_coupled, " claw_controllers_yaml:=", claw_yaml]), value_type=str)
     gz = IncludeLaunchDescription(
         PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]),
         launch_arguments={"gz_args": ["-r ", PythonExpression(["'' if '", gui, "' == 'true' else '-s '"]), world]}.items())  # headless unless gui:=true
@@ -35,6 +38,7 @@ def generate_launch_description():
         DeclareLaunchArgument("rigid_legs", default_value=""),
         DeclareLaunchArgument("spawn_z", default_value="0.16"),
         DeclareLaunchArgument("joint_ctrl", default_value="false"),
+        DeclareLaunchArgument("claw_coupled", default_value="false"),  # fingers coupled (one servo + rack), gz_ros2_control
         DeclareLaunchArgument("gui", default_value="false"),           # viewing only (scripts/view_first_flight.sh)    # gz joint position controllers (claw test)
         gz,
         Node(package="robot_state_publisher", executable="robot_state_publisher",
@@ -42,6 +46,8 @@ def generate_launch_description():
         Node(package="ros_gz_sim", executable="create", arguments=["-topic", "robot_description", "-name", "gurdy4", "-z", spawn_z]),
         Node(package="ros_gz_bridge", executable="parameter_bridge",
              parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge.yaml"])}]),
+        Node(package="controller_manager", executable="spawner", condition=IfCondition(claw_coupled),
+             arguments=["claw_controller", "--controller-manager-timeout", "60"]),
         Node(package="ros_gz_bridge", executable="parameter_bridge", name="bridge_joints", condition=IfCondition(joint_ctrl),
              parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge_joints.yaml"])}]),
     ])

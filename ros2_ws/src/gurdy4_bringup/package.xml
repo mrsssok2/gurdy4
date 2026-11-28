@@ -7,6 +7,7 @@
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <exec_depend>gurdy4_description</exec_depend>
+  <exec_depend>gurdy4_control</exec_depend>
   <exec_depend>gurdy4_flight</exec_depend>
   <exec_depend>gurdy4_walk</exec_depend>
   <exec_depend>gurdy4_modes</exec_depend>

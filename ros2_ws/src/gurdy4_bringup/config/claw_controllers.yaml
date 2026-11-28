@@ -1,0 +1,13 @@
+# gz_ros2_control controllers for claw_coupled:=true (flag claw_coupled). NOT RUN in Gazebo yet.
+# Gains = robot.yaml claw.coupling, effort_limit = claw.grip_force_n (test_claw_coupling.py keeps them equal).
+controller_manager:
+  ros__parameters:
+    update_rate: 500
+    claw_controller:
+      type: gurdy4_control/CoupledGripperController
+claw_controller:
+  ros__parameters:
+    joints: [finger_left_joint, finger_right_joint]
+    coupling_kp: 150.0
+    coupling_kd: 0.5
+    effort_limit: 5.0

@@ -15,3 +15,5 @@ claw_controller: false         # belly claw open / close / hold logic (gurdy4_wa
 leg_step_sequence: false       # ground pose changes one leg at a time (lift -> swing -> place), gurdy4_walk/leg_sequence.py.
                                # Off: all legs move together (Gazebo 2026-11-27: knees stall, feet slide under load)
 rl_gait: false                 # walk with the MuJoCo-trained PPO policy (rl/). Off: no learned gait is used anywhere
+claw_coupled: false            # claw fingers coupled as one rack (gurdy4_control/CoupledGripperController, gz_ros2_control).
+                               # Off: two independent force-capped fingers (they slid together +-6 mm, run 2026-11-28)

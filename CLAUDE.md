@@ -122,8 +122,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   leg re-placements, then a second false "lost". Both fingers slid together (the opening stayed at exactly 50.0 mm on
   the box), and the per-finger speed zeroed the force estimate. Fixed: travel = opening rate; replay tests on the
   trace. Open risk: two force-capped fingers do not centre the box.
-* Next: `scripts/claw_mission_test.sh` in Gazebo (last leg re-placement, takeoff with the box, flight, release still
-  unseen); the RL tracking reward per gait cycle; then S2 / S3.
+* 2026-11-28 user decision: **claw fingers coupled** (the claw is one servo + rack). Flag `claw_coupled`, on in
+  claw_mission_test.sh. New package `gurdy4_control` (CoupledGripperController copied from Gurdy 3.0, gz_ros2_control,
+  500 Hz), gains in robot.yaml `claw.coupling`. Host tests cover the stability, the replays of both traces and the
+  wiring. NOT RUN in Gazebo (first C++ build of this repo).
+* Next: `scripts/claw_mission_test.sh` in Gazebo (coupled fingers, last leg re-placement, takeoff with the box, flight,
+  release still unseen); the RL tracking reward per gait cycle; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
@@ -177,7 +181,8 @@ ros2_ws/src/gurdy4_description    robot.yaml, gurdy4.urdf.xacro, gurdy4.gazebo.x
 ros2_ws/src/gurdy4_flight         (stage S3) goal -> twist for the Gazebo velocity controller; PX4 adapter later
 ros2_ws/src/gurdy4_walk           (stage S4) leg poses, crawl gait, claw
 ros2_ws/src/gurdy4_modes          mode manager + walk/fly decision + mock robot/world (ROS-free core), tests
-ros2_ws/src/gurdy4_bringup        sim launch skeleton, ros_gz bridge config (NOT RUN)
+ros2_ws/src/gurdy4_bringup        sim launch, ros_gz bridge config, claw controller config
+ros2_ws/src/gurdy4_control        C++ ros2_control plugin: coupled claw fingers (copied from Gurdy 3.0)
 docs/                             design.md, plan.md (results/ from S2 on)
 scripts/                          setup / test / check scripts
 ```

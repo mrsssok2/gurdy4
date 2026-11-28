@@ -80,6 +80,8 @@ limit = the 5 N servo rating):
 | decisions or modes differ | the decision used a different battery %, or a refusal | `summary.json` -> episode log |
 | a walk leg times out | the teleport did not move the robot (spawn z, or contacts settle slowly) | the `x`, `y` lines |
 | legs never reach crouch (claw) | JointPositionController gains / effort too low for the body weight | `/gurdy4/joint_states` |
+| exit 2 `BUILD FAILED` in gurdy4_control | the C++ controller (first build; needs controller_interface in the image) | `build.log` |
+| "claw open" times out at the start | claw_controller not active (spawner / gz_ros2_control), so the fingers get no effort | `launch.log`: spawner, controller_manager |
 | claw "fault" / "empty" | landed > 20 mm off, the fingers are too soft, or the box was pushed while landing | the landing offset check; box odometry |
 | takeoff refused with the box | the grip was not confirmed (force estimate < 2 N) | finger joint positions vs commands |
 | tilt over 20 deg | gains vs the Gazebo inertia (legs revolute now) | the first flight result |

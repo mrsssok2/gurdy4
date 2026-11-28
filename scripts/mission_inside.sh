@@ -9,7 +9,10 @@ step "colcon build -> $OUT/build.log"
 ( cd ros2_ws && colcon build --packages-up-to gurdy4_bringup ) > "$OUT/build.log" 2>&1 \
   || { step "BUILD FAILED:"; tail -30 "$OUT/build.log"; exit 2; }
 set +u; source ros2_ws/install/setup.bash; set -u
-if [ "$MISSION" = "claw" ]; then ARGS="joint_ctrl:=true spawn_z:=0.19"; else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
+if [ "$MISSION" = "claw" ]; then
+  ARGS="joint_ctrl:=true spawn_z:=0.19"
+  case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
+else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
 step "launch headless Gazebo (empty.sdf) $ARGS -> $OUT/launch.log"
 setsid ros2 launch gurdy4_bringup sim.launch.py world:=empty.sdf $ARGS > "$OUT/launch.log" 2>&1 &
 LPID=$!

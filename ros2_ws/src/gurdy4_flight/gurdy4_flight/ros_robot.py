@@ -105,6 +105,32 @@ class GzClawPlant:
         return math.hypot(o[0] - self.r.p[0], o[1] - self.r.p[1]) < 0.03
 
 
+class CoupledGzClawPlant(GzClawPlant):
+    """Flag claw_coupled: the fingers are driven by gurdy4_control/CoupledGripperController (one squeeze effort per
+    finger u on /claw_controller/commands, + = open; the controller adds the coupling on the finger difference).
+    The claw logic's (target opening, max force) maps to: target ~ max opening -> u = +force (open and hold open);
+    target ~ 0 -> u = -force (close / squeeze); anything else (hold where it is) -> u = 0.
+    Squeeze estimate = the commanded |u| while closing and not travelling (the controller applies exactly that)."""
+
+    def __init__(self, robot):
+        super().__init__(robot)
+        self.u = 0.0
+
+    def command(self, target, max_force):
+        f = min(float(max_force), self.fmax)
+        full = self.r.rcfg["claw"]["max_opening"]
+        u = f if target >= full - 0.002 else (-f if target <= 0.002 else 0.0)
+        if u != self.u:
+            self._t_cmd = self.r.s.t
+        self.u = u
+        self.r.s.send_claw_effort(u)
+
+    def force(self):
+        if self.u >= 0.0 or self.speed > self.MOVING_MPS or self.r.s.t - self._t_cmd < self.STARTUP_S:
+            return 0.0
+        return -self.u
+
+
 class RosRobot:
     teleport_walk = True
 
@@ -119,7 +145,7 @@ class RosRobot:
         self.leg_pose, self.legs_moving, self.leg_target_t = "land" if sess.rigid else "stand", False, 0.0
         self.battery = 100.0
         self.obj = obj
-        self.plant = GzClawPlant(self) if obj else None
+        self.plant = ((CoupledGzClawPlant if flags.get("claw_coupled") else GzClawPlant)(self)) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.diag: dict = {}
         self.seq = None
@@ -404,6 +430,14 @@ class RosSession:
         tw.linear.x, tw.linear.y, tw.linear.z = float(vx), float(vy), float(vz)
         self.pub_v.publish(tw)
         self.pub_e.publish(self._Bool(data=bool(enable)))
+
+    def send_claw_effort(self, u):
+        """One squeeze effort (N per finger, + = open) to gurdy4_control/CoupledGripperController."""
+        if getattr(self, "pub_claw", None) is None:
+            from std_msgs.msg import Float64MultiArray
+            self._F64MA = Float64MultiArray
+            self.pub_claw = self.node.create_publisher(Float64MultiArray, "/claw_controller/commands", 10)
+        self.pub_claw.publish(self._F64MA(data=[float(u)]))
 
     def send_joint(self, name, q):
         if name not in self.pub_j:

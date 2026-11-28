@@ -32,6 +32,9 @@ class FakeSession:
     def send_joint(self, n, q):
         self.joint_cmds[n] = q
 
+    def send_claw_effort(self, u):
+        self.claw_efforts = getattr(self, "claw_efforts", []) + [u]
+
     def set_pose(self, m, x, y, z):
         self.poses.append((m, x, y, z))
         self.p = np.array([x, y, z - 0.01])
@@ -246,14 +249,14 @@ def test_grader_motors_off_in_air_zero_for_the_standing_crouch_but_counts_a_real
 
 
 # ------------------------------------------------------------------ Gazebo claw run 2026-11-27 14:25 (replay)
-def _replay_close(rows_hook=None, fixture="claw_run_20261127_142550_close.csv", t_close=22.30):
+def _replay_close(rows_hook=None, fixture="claw_run_20261127_142550_close.csv", t_close=22.30, flags=None):
     """Replay the measured finger joints / box pose of a Gazebo run (default 20261127_142550, 22.15-23.10 s) through
     the real GzClawPlant + Claw. Returns (robot, list of (t, claw state, force))."""
     import csv
     from pathlib import Path
     rows = list(csv.DictReader(open(Path(__file__).resolve().parents[4] / "tests/data" / fixture)))
     s = FakeSession(rigid=False)
-    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (1.4935, 0.004), obj=dict(name="box", mass_kg=0.08))
+    r = RosRobot(s, CFG, flags or FLAGS, RCFG, MockWorld(), (1.4935, 0.004), obj=dict(name="box", mass_kg=0.08))
     out, closed = [], False
     for row in rows:
         t = float(row["t"])
@@ -320,5 +323,48 @@ def test_replay_carry_real_drop_is_still_detected():
             q = max(0.0, 0.025 - 0.05 * (t - 27.0))
             s.joints.update(finger_left_joint=q, finger_right_joint=q)
     r, out = _replay_close(hook, **CARRY)
+    t_lost = next(t for t, st, _ in out if st == "lost")
+    assert 27.0 <= t_lost <= 27.151 and not r.claw.secured
+
+
+# ------------------------------------------------------------------ coupled claw (flag claw_coupled)
+COUPLED = {**FLAGS, "claw_coupled": True}
+
+
+def test_coupled_plant_maps_claw_commands_to_one_squeeze_effort():
+    from gurdy4_flight.ros_robot import CoupledGzClawPlant
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, COUPLED, RCFG, MockWorld(), (0.0, 0.0), obj=dict(name="box", mass_kg=0.08))
+    assert isinstance(r.plant, CoupledGzClawPlant)
+    r.plant.command(RCFG["claw"]["max_opening"], 5.0)
+    assert s.claw_efforts[-1] == 5.0 and r.plant.force() == 0.0            # opening: no squeeze
+    r.plant.command(0.0, 9.0)
+    assert s.claw_efforts[-1] == -RCFG["claw"]["grip_force_n"]             # never above the servo rating
+    r.plant.command(0.03, 5.0)
+    assert s.claw_efforts[-1] == 0.0                                       # "hold where it is"
+    assert not s.joint_cmds                                                # no finger position topics in this mode
+    assert not isinstance(RosRobot(FakeSession(rigid=False), CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0),
+                                   obj=dict(name="box", mass_kg=0.08)).plant, CoupledGzClawPlant)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("kw", [dict(), CARRY])
+def test_coupled_replays_of_both_gazebo_traces_stay_holding(kw):
+    """Both recorded runs (14:25 lift, 03:36 carry), finger joints replayed through the coupled plant + claw logic."""
+    r, out = _replay_close(flags=COUPLED, **kw)
+    states = [s for _, s, _ in out]
+    assert "holding" in states and "lost" not in states and r.claw.secured
+    assert max(f for _, _, f in out) <= RCFG["claw"]["grip_force_n"]
+    assert all(f == 0.0 for t, st, f in out if st == "closing" and t < kw.get("t_close", 22.30) + 0.15)
+
+
+def test_coupled_real_drop_is_still_detected():
+    def hook(t, s):
+        if t >= 27.0:
+            q = max(0.0, 0.025 - 0.05 * (t - 27.0))
+            s.joints.update(finger_left_joint=q, finger_right_joint=q)
+    r, out = _replay_close(hook, flags=COUPLED, **CARRY)
     t_lost = next(t for t, st, _ in out if st == "lost")
     assert 27.0 <= t_lost <= 27.151 and not r.claw.secured

@@ -94,6 +94,10 @@ claw:
   max_opening: 0.090                     # m between pads (can 66 mm, mini toolbox 50 mm side)
   grip_force_n: 5.0
   finger_travel: 0.045                   # per finger (prismatic, mimic)
+  # one servo + rack: the fingers move symmetrically. Sim model (flag claw_coupled): spring-damper on the finger
+  # difference in gurdy4_control/CoupledGripperController at 500 Hz. Stability bounds for the 8 g finger:
+  # kp <= 250 N/m, kd <= 1.0 N.s/m (test_claw_coupling.py). Estimate (a stand-in for a rigid rack).
+  coupling: {kp: 150.0, kd: 0.5, rate_hz: 500}
 
 sensors:
   lidar:  {xyz: [0.0, 0.0, 0.085], range: [0.05, 12.0], samples: 360, rate_hz: 10}
