@@ -165,7 +165,9 @@ def test_replay_restarted_stand_sequence_is_rejected_as_infeasible():
     body shifted). Planned from that state, 52 targets were outside the joint limits (knee_0 -1.49 < -1.2); the joints
     sat at their limits for 21 s. A plan beyond the limits must fault at once, with the reason."""
     row = next(r for r in _stand_rows() if abs(float(r["t"]) - 48.10) < 1e-6)
-    s = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    # adaptive_shift off: this test checks the joint-limit rejection itself (with the adaptive shift the planner finds a
+    # smaller feasible shift; the real fix for run 04:12 is that the same-pose request no longer restarts: tested below)
+    s = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False}, kin=KIN)
     assert s.fault and "joint limit" in s.fault and not s.done
 
 
@@ -207,7 +209,7 @@ def test_mission_legs_step_fails_at_once_with_the_sequence_fault():
     from gurdy4_modes.missions import Ctx, Legs, StepFailed
     from types import SimpleNamespace
     row = next(r for r in _stand_rows() if abs(float(r["t"]) - 48.10) < 1e-6)
-    bad = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    bad = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False}, kin=KIN)
     robot = SimpleNamespace(seq=bad, state=lambda: SimpleNamespace(leg_pose="stand", legs_moving=True))
     step = Legs("stand")
     try:
@@ -215,3 +217,28 @@ def test_mission_legs_step_fails_at_once_with_the_sequence_fault():
         raise AssertionError("no failure")
     except StepFailed as e:
         assert "joint limit" in str(e)
+
+
+# ------------------------------------------------------------------ Gazebo claw dev run 2026-11-28 05:47 (replay)
+def test_replay_land_sequence_after_recentre_adapts_the_body_shift():
+    """After the re-centre (body moved ~2 cm over the feet), crouch -> land with the standard 4 cm shift needed
+    hip_yaw_1 = 0.605 rad (limit 0.60): the plan was rejected. The shift is now reduced per leg (5 mm steps, >= 25 mm)
+    until the plan is inside the joint limits."""
+    import csv
+    row = next(csv.DictReader(open(ROOT / "tests/data/claw_run_20261128_054728_before_land.csv")))
+    q = [[float(row[f"{j}_{i}"]) for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
+    fixed = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False}, kin=KIN)
+    assert fixed.fault and "hip_yaw_1" in fixed.fault                    # what the run did
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    assert not s.fault, s.fault
+    assert all(0.025 - 1e-9 <= sh <= 0.04 + 1e-9 for sh in s.shifts.values()) and min(s.shifts.values()) < 0.04
+    q_end, _ = run(s)
+    assert s.done and all(abs(q_end[i][j] - POSES["land"][j]) < 0.05 for i in range(4) for j in range(3))
+    # the PLANNED targets: in every phase at most one foot is off the floor (the harness's rate-limited joint
+    # interpolation between targets is not the planned motion over the large crouch -> land raise)
+    assert max(sum(foot_up(tg)) for _, tg in s.phases) == 1
+
+
+def test_nominal_sequences_keep_the_full_shift():
+    s = seq("stand", "land")
+    assert set(s.shifts.values()) == {0.04}

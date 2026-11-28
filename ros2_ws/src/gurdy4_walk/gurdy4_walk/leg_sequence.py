@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 
 JOINTS = ("hip_yaw", "hip_pitch", "knee")
-DEFAULTS = dict(mode="body_shift", shift_m=0.04, lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3,
+DEFAULTS = dict(mode="body_shift", shift_m=0.04, min_shift_m=0.025, adaptive_shift=True, lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3,
                 phase_timeout_s=2.0, settle_s=0.5, order=(0, 2, 1, 3), order_lowering=(1, 3, 0, 2))
 
 
@@ -133,26 +133,64 @@ class LegSequence:
             z_floor = z_to
         else:
             z_floor = z_from
-        for i in order:
-            sv = [-p["shift_m"] * math.cos(a[i]), -p["shift_m"] * math.sin(a[i]), 0.0]
+        joints = getattr(getattr(kin, "model", None), "joints", None) or {}
+
+        def inside(groups):
+            for _, tg in groups:
+                for li, q in enumerate(tg):
+                    for j, v in zip(JOINTS, q):
+                        jt = joints.get(f"{j}_{li}")
+                        if jt is not None and not (jt.lower - 1e-6 <= v <= jt.upper + 1e-6):
+                            return False
+            return True
+
+        def leg_phases(i, cur, shift):
+            sv = [-shift * math.cos(a[i]), -shift * math.sin(a[i]), 0.0]
 
             def moved(qq, sign):
                 return [kin.ik(k, kin.foot(k, qq[k]) - [sign * c for c in sv], qq[k]) for k in range(n)]
+            out = []
             shifted = moved(cur, +1)
-            self.phases.append((f"leg {i}: shift", shifted))
+            out.append((f"leg {i}: shift", shifted))
             goal = [tgt_feet[i][0] - sv[0], tgt_feet[i][1] - sv[1], z_floor]   # target x, y on the current floor
             tgt_i = kin.ik(i, goal, shifted[i])
             lift = [list(q) for q in shifted]
             lift[i] = [shifted[i][0], shifted[i][1] - p["lift_rad"], shifted[i][2] + p["lift_rad"]]
-            self.phases.append((f"leg {i}: lift", lift))
+            out.append((f"leg {i}: lift", lift))
             swing = [list(q) for q in lift]
             swing[i] = [tgt_i[0], tgt_i[1] - p["lift_rad"], tgt_i[2] + p["lift_rad"]]
-            self.phases.append((f"leg {i}: swing", swing))
+            out.append((f"leg {i}: swing", swing))
             place = [list(q) for q in swing]
             place[i] = list(tgt_i)
-            self.phases.append((f"leg {i}: place", place))
-            cur = moved(place, -1)
-            self.phases.append((f"leg {i}: unshift", cur))
+            out.append((f"leg {i}: place", place))
+            nxt = moved(place, -1)
+            out.append((f"leg {i}: unshift", nxt))
+            return out, nxt
+
+        self.shifts = {}
+        for i in order:
+            # adaptive body shift (dev run 2026-11-28 05:47): after the claw re-centre the body already sits ~2 cm over
+            # the feet; the full 4 cm shift then needed hip_yaw_1 = 0.605 rad (limit 0.60). Use the largest shift (5 mm
+            # steps, >= min_shift_m) whose phases stay inside the joint limits; none -> the full shift, so
+            # _check_limits faults with the reason.
+            cands = [p["shift_m"]]
+            if p.get("adaptive_shift", True):
+                sh = p["shift_m"] - 0.005
+                while sh >= p.get("min_shift_m", 0.025) - 1e-9:
+                    cands.append(round(sh, 4))
+                    sh -= 0.005
+            chosen = None
+            for sh in cands:
+                ph, nxt = leg_phases(i, cur, sh)
+                if not joints or inside(ph):
+                    chosen = (sh, ph, nxt)
+                    break
+            if chosen is None:
+                ph, nxt = leg_phases(i, cur, p["shift_m"])
+                chosen = (p["shift_m"], ph, nxt)
+            self.shifts[i] = chosen[0]
+            self.phases += chosen[1]
+            cur = chosen[2]
         if z_to > z_from + 1e-4:                            # target body lower: lower last
             cur = height(cur, z_floor, z_to, "lower")
         self.phases[-1] = (self.phases[-1][0], [list(q) for q in self.to])   # end exactly on the target joints
