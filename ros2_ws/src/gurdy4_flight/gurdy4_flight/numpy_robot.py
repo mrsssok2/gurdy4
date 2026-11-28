@@ -149,6 +149,29 @@ class NumpyRobot:
         self.leg_pose = name
         self.log.append(f"legs {name}")
 
+    def yaw(self):
+        return float(math.atan2(self.m.R[1, 0], self.m.R[0, 0]))
+
+    def object_xy(self):
+        o = self.obj
+        if o is None:
+            return None
+        return (float(self.m.p[0]), float(self.m.p[1])) if o.held else (o.x, o.y)
+
+    def shift_body(self, dx, dy):
+        """Offline stand-in: the leg kinematics are not physics here, so the body is moved kinematically (the IK
+        feasibility is checked with the same shift_targets as in Gazebo)."""
+        from gurdy4_modes.state import Code, Result
+        from gurdy4_walk.recentre import shift_targets
+        _, fault = shift_targets(self._kin(), self.q, (dx, dy))
+        if fault:
+            return Result(False, Code.WRONG_MODE, fault)
+        c, s = math.cos(self.yaw()), math.sin(self.yaw())
+        self.m.p[0] += c * dx - s * dy
+        self.m.p[1] += s * dx + c * dy
+        self.legs_moving, self._leg_t = True, 0.4
+        return Result(True)
+
     def _kin(self):
         if getattr(self, "_legkin", None) is None:
             from gurdy4_core.leg_load import LegKin

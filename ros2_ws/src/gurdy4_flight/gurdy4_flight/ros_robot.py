@@ -172,6 +172,31 @@ class RosRobot:
     def box(self):
         return self.s.box
 
+    def yaw(self):
+        return float(self.s.rpy[2])
+
+    @property
+    def tcp_body_xy(self):
+        return tuple(self._kin().model.point("claw_tcp")[:2])
+
+    def shift_body(self, dx, dy):
+        """Flag claw_recentre: move the body (dx, dy) in the body frame with every foot planted (IK on the MEASURED
+        joints); the leg check then waits for these targets."""
+        from gurdy4_modes.state import Code, Result
+        from gurdy4_walk.recentre import shift_targets
+        q = self._q_meas()
+        if q is None or self.s.rigid:
+            return Result(False, Code.WRONG_MODE, "no joint states (rigid legs)")
+        tg, fault = shift_targets(self._kin(), q, (dx, dy))
+        if fault:
+            return Result(False, Code.WRONG_MODE, fault)
+        self._custom_targets = tg
+        for i, ql in enumerate(tg):
+            for j, v in zip(LEG_JOINTS, ql):
+                self._pub_joint(f"{j}_{i}", v)
+        self.legs_moving, self.leg_target_t = True, self.s.t + 0.4
+        return Result(True)
+
     def object_xy(self):
         return None if self.s.box is None else (self.s.box[0], self.s.box[1])
 
@@ -273,6 +298,7 @@ class RosRobot:
         return [[J[f"{j}_{i}"] for j in LEG_JOINTS] for i in range(n)]
 
     def set_leg_pose(self, name):
+        self._custom_targets = None
         if self.seq is not None and name == self.leg_pose and not self.seq.fault:
             return          # already sequencing to this pose: a restart would re-plan from a mid-phase state (run 04:12)
         self.leg_pose, self.legs_moving = name, True
@@ -320,9 +346,11 @@ class RosRobot:
             if self.s.rigid:
                 self.legs_moving = S.t < self.leg_target_t
             else:
-                tgt = self.rcfg["legs"]["poses"][self.leg_pose]
-                names = [f"{j}_{i}" for i in range(self.rcfg["legs"]["count"]) for j in LEG_JOINTS]
-                errs = [abs(S.joints.get(n, 1e9) - q) for n, q in zip(names, tgt * self.rcfg["legs"]["count"])]
+                n_legs = self.rcfg["legs"]["count"]
+                names = [f"{j}_{i}" for i in range(n_legs) for j in LEG_JOINTS]
+                ct = getattr(self, "_custom_targets", None)
+                flat = [v for ql in ct for v in ql] if ct else self.rcfg["legs"]["poses"][self.leg_pose] * n_legs
+                errs = [abs(S.joints.get(n, 1e9) - q) for n, q in zip(names, flat)]
                 self.legs_moving = max(errs) > 0.05 or S.t < self.leg_target_t
                 k = max(range(len(errs)), key=lambda i: errs[i])
                 self.diag["leg_err"] = {"pose": self.leg_pose, "worst_joint": names[k], "err_rad": round(errs[k], 4),

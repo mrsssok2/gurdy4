@@ -13,6 +13,8 @@ with the reason. Abort = manager.abort() (emergency descent in the air, never a 
 from __future__ import annotations
 
 import math
+
+import numpy as np
 from dataclasses import dataclass, field
 
 from .decision import LegInfo, decide
@@ -220,6 +222,51 @@ class ClawCmd(Step):
         return st == "open"
 
 
+@dataclass
+class Recentre(Step):
+    """Flag claw_recentre: after the crouch, move the body (all feet planted, IK) until the claw is over the object.
+    Closed loop: measure the object offset (robot.object_xy(): Gazebo box pose = the 'object seen' stand-in; the down
+    camera on the robot), shift, re-measure; at most `iters` shifts. Held-out run 20261128_051223: the crouch drifted
+    the body 27 mm, the box ended 34.5 mm from the claw and was never secured."""
+    max_iters: int = 3
+    timeout_s: float = 8.0
+    name: str = "re-centre over the object"
+
+    def _err(self, c):
+        from gurdy4_walk.recentre import offset_body
+        r = c.mm.robot
+        oxy = r.object_xy() if hasattr(r, "object_xy") else None
+        if oxy is None:
+            raise StepFailed("object position unknown (not seen)")
+        s = r.state()
+        yaw = r.yaw() if hasattr(r, "yaw") else 0.0
+        return offset_body((s.x, s.y), yaw, oxy, getattr(r, "tcp_body_xy", (0.0, 0.0)))
+
+    def start(self, c):
+        self.n = 0
+        self.history = []
+        return Result(True)
+
+    def done(self, c):
+        from gurdy4_walk.recentre import TOL_M
+        r = c.mm.robot
+        if r.state().legs_moving:
+            return False
+        e = self._err(c)
+        self.history.append(float(np.hypot(*e)))
+        if np.hypot(*e) <= TOL_M or self.n >= self.max_iters:
+            return True
+        from gurdy4_walk.recentre import MAX_SHIFT_M
+        n = float(np.hypot(*e))
+        if n > 0.95 * MAX_SHIFT_M:                     # clamp each step; the loop closes the rest (joint limits checked)
+            e = e * (0.95 * MAX_SHIFT_M / n)
+        res = r.shift_body(float(e[0]), float(e[1]))
+        if not res:
+            raise StepFailed(f"cannot re-centre: {res.reason}")
+        self.n += 1
+        return False
+
+
 # ------------------------------------------------------------------ executor
 @dataclass
 class Mission:
@@ -358,6 +405,9 @@ def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: fl
     ox, oy = obj_xy
     hx, hy = home_xy
     steps = [WaitStable(), ClawCmd("open"), Takeoff(alt), FlyTo(ox, oy, alt), Land(ox, oy, straddle=obj_name),
-             Legs("crouch"), ClawCmd("close"), Legs("land"), WaitStable(), Takeoff(alt), FlyTo(hx, hy, alt),
-             Land(hx, hy), ClawCmd("release"), Legs("stand")]
+             Legs("crouch")]
+    if ctx.mm.flags.get("claw_recentre"):
+        steps.append(Recentre())
+    steps += [ClawCmd("close"), Legs("land"), WaitStable(), Takeoff(alt), FlyTo(hx, hy, alt),
+              Land(hx, hy), ClawCmd("release"), Legs("stand")]
     return Mission(ctx, steps, CLAW_MISSION_FLAGS)
