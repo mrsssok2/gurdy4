@@ -20,5 +20,5 @@ claw_coupled: false            # claw fingers coupled as one rack (gurdy4_contro
 claw_recentre: false           # after the crouch, shift the body (feet planted, IK) until the claw is over the object
                                # (held-out claw run 051223: the crouch drifted the body 27 mm; never secured)
 gentle_crawl: false            # walking gait preset "gentle" or "gentle25" (rl/crawl.py: 1.2 s cycle, 12 mm lift; 30 / 25 mm sway) instead
-                               # of "v1". Measured gentle: 52 / 22 / 46 % of rating (hip yaw misses 50 %); gentle25 not measured yet
-                               # (docs/gait_torque_study.md)
+                               # of "v1". Measured (MuJoCo) forward: gentle 52 / 22 / 46 %, gentle25 46 / 19 / 41 % of rating, 0 falls,
+                               # 0.043 m/s (turning: hip yaw 54 %). docs/gait_torque_study.md

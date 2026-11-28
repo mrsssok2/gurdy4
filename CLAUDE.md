@@ -167,8 +167,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 * 2026-11-28 evening, Colab RL v5 running (CPU only on the laptop side):
   * MEASURED baselines: gentle crawl 52 / 22 / 46 % (predicted 43 / 23 / 37), 0.042 m/s, 0 falls: hip yaw misses 50 %;
   * two-point refit: a speed-independent floor (hip yaw 27.5 %), so gait tuning has diminishing returns;
-  * fallback preset `gentle25` (25 mm sway, flag `gentle_crawl`): refit 48 % hip yaw (estimate; the one-point model
-    said 35). Measured on the next session;
+  * fallback preset `gentle25` (25 mm sway, flag `gentle_crawl`): **measured 46 / 19 / 41 % forward** (refit predicted
+    48 / 21 / 43), 0.043 m/s, 0 falls. Turning: hip yaw 54 %. Peaks still 100 %. One command:
+    `scripts/eval_crawl_preset.sh` (about 20 s under the lock);
   * minibatch = rollout / 4 (Colab 512; 2560 was not a factor of 2048), envs = cpu_count, a projected-time line;
   * **version-clash guard**: every checkpoint is exported (`rl/policy_export.py` -> policy.json + .onnx + state_dict,
     self-checked against SB3 within 1e-5). `rl/policy_runtime.py` loads them with no SB3 / torch and any numpy or none.
@@ -177,7 +178,7 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     (`scripts/build_rl_np2_image.sh`, NOT BUILT yet).
   * `scripts/test_policy_ros_image.sh` (gurdy2/ros:jazzy, numpy 1.26, under the lock): NOT RUN (no real export yet).
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
-  bundle) + gentle25 baseline; build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
+  bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

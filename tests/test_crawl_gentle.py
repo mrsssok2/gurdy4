@@ -90,3 +90,14 @@ def test_flag_off_by_default_and_env_default_is_v1():
     assert yaml.safe_load((ROOT / "config/flags.yaml").read_text())["gentle_crawl"] is False
     src = (ROOT / "rl/crawl.py").read_text()
     assert 'def __init__(self, m=None, preset="v1"' in src
+
+
+def test_preset_eval_script_dry_run_and_unknown_preset():
+    import subprocess
+    sh = str(ROOT / "scripts/eval_crawl_preset.sh")
+    r = subprocess.run(["bash", sh], env={**__import__("os").environ, "DRY": "1"}, capture_output=True, text=True)
+    assert r.returncode == 0 and "presets: gentle25 gentle v1" in r.stdout
+    r = subprocess.run(["bash", sh, "nope"], env={**__import__("os").environ, "DRY": "1"}, capture_output=True, text=True)
+    assert r.returncode == 2 and "unknown preset nope" in r.stdout
+    src = "\n".join(l.split("#", 1)[0] for l in (ROOT / "scripts/eval_crawl_preset.sh").read_text().splitlines())
+    assert src.index("gurdy4_gpu_lock") < src.index("docker run") and "--scripted --crawl" in src

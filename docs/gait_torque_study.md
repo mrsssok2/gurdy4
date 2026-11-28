@@ -91,12 +91,38 @@ leg_load check). **Not measured yet:** the notebook's baselines measure it on th
   target; T/W 4.55; hover 5.4 min; +$200.
 * Hip pitch and the knee are under 50 % in every measured or refitted case.
 
+## Measured: gentle25 in MuJoCo (2026-11-28 11:22 UTC, laptop, `scripts/eval_crawl_preset.sh`)
+
+All three presets were measured in one run: gurdy2/rl:cpu, CPU MuJoCo, under the GPU lock, about 20 s. gentle and v1
+reproduce the earlier numbers exactly (Colab 52 / 22 / 46 %, laptop 2026-11-27 64 / 34 / 60 %), so the runs are
+comparable.
+
+| crawl | sway | forward 0.10: torque % mean (yaw / pitch / knee) | mean over the 5 walking scenarios | turn 0.4 rad/s | forward 0.10 achieved | falls | steps with a joint > 90 % (forward) |
+|---|---|---|---|---|---|---|---|
+| v1 | 30 mm, 0.8 s | 64 / 34 / 60 | 65 / 34 / 61 | 66 / 34 / 62 | 0.057 m/s | 0 | 90 % |
+| gentle | 30 mm, 1.2 s | 52 / 22 / 46 | 54 / 22 / 47 | 58 / 22 / 50 | 0.042 m/s | 0 | 63 % |
+| **gentle25** | 25 mm, 1.2 s | **46 / 19 / 41** | **48 / 18 / 42** | 54 / 18 / 45 | **0.043 m/s** | **0** | 59 % |
+
+**Results:**
+* **Straight walking meets the <= 50 % target** on every joint (forward, backward, sideways: hip yaw 46-47 %).
+* **The prediction held:** the two-point refit predicted 48 / 21 / 43 %; measured 46 / 19 / 41 % forward.
+* **Turning misses:** hip yaw at 54 % in the turn, and the turn reaches only 0.27 of 0.4 rad/s.
+* **Peaks are unchanged:** every walking scenario still reaches 100 % on every joint, and 59 % of forward steps have
+  a joint over 90 %. The improvement is in the mean, not the peaks.
+* **Standing peaks:** the max torque while standing (97 / 38 / 62 %) is identical in all presets: probably the
+  settle after the reset drop, not walking.
+* **Cost:** no speed lost against gentle (0.043 vs 0.042 m/s), 0 falls, and tracking error per cycle is better than
+  gentle (0.797 vs 0.940); v1 is 0.582.
+
 ## Recommendation (updated)
 
-1. **Measure gentle25 next** (notebook baselines). Accept it if hip yaw is <= 50 % typical.
-2. If it is over 50 %: decide between the 1.4 s gait (slower, small gain) and option B (mass target). That is a user
-   decision, not taken here.
-3. The flag stays off. robot.yaml is not changed.
+1. **gentle25 is the gait to use** (measured 46 / 19 / 41 % straight, 0 falls). It meets the <= 50 % typical target
+   except turning, where hip yaw is at 54 %.
+2. **Open:** the turn (54 %), and the peaks, which still saturate. The options are the 1.4 s cycle for turns (refit
+   ~3 points less) or a residual policy that lowers the peaks. A user decision, not taken here.
+3. The RL v5 run currently trains over **gentle**. Switching it to gentle25 would be a new run, not a resume, because
+   the residual policy is tied to its base gait.
+4. The flag stays off. robot.yaml is not changed.
 
 Tests (`tests/test_crawl_gentle.py`, MuJoCo-free):
 * all three presets: one foot up at a time, lift / stroke bounds, standing at zero command, joint targets inside the
