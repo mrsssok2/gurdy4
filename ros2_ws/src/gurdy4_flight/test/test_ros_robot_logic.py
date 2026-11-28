@@ -246,12 +246,12 @@ def test_grader_motors_off_in_air_zero_for_the_standing_crouch_but_counts_a_real
 
 
 # ------------------------------------------------------------------ Gazebo claw run 2026-11-27 14:25 (replay)
-def _replay_close(rows_hook=None):
-    """Replay the measured finger joints / box pose of run 20261127_142550 (22.15-23.10 s) through the real
-    GzClawPlant + Claw. Returns (robot, list of (t, claw state, force))."""
+def _replay_close(rows_hook=None, fixture="claw_run_20261127_142550_close.csv", t_close=22.30):
+    """Replay the measured finger joints / box pose of a Gazebo run (default 20261127_142550, 22.15-23.10 s) through
+    the real GzClawPlant + Claw. Returns (robot, list of (t, claw state, force))."""
     import csv
     from pathlib import Path
-    rows = list(csv.DictReader(open(Path(__file__).resolve().parents[4] / "tests/data/claw_run_20261127_142550_close.csv")))
+    rows = list(csv.DictReader(open(Path(__file__).resolve().parents[4] / "tests/data" / fixture)))
     s = FakeSession(rigid=False)
     r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (1.4935, 0.004), obj=dict(name="box", mass_kg=0.08))
     out, closed = [], False
@@ -263,7 +263,7 @@ def _replay_close(rows_hook=None):
         s.joints.update(finger_left_joint=float(row["finger_l"]), finger_right_joint=float(row["finger_r"]))
         if rows_hook:
             rows_hook(t, s)
-        if not closed and t >= 22.30 - 1e-9:
+        if not closed and t >= t_close - 1e-9:
             assert r.claw.close()
             closed = True
         r.plant.sample()
@@ -297,3 +297,28 @@ def test_a_real_slip_is_still_detected_at_once():
     assert out[-1][1] == "lost" and not r.claw.secured
     t_lost = next(t for t, st, _ in out if st == "lost")
     assert t_lost <= 23.0 + 0.151                         # opening shrinks 4 mm in < 0.1 s -> immediate
+
+
+# ------------------------------------------------------------------ Gazebo claw run 2026-11-28 03:36 (replay)
+CARRY = dict(fixture="claw_run_20261128_033634_carry.csv", t_close=22.50)
+
+
+def test_replay_carry_stays_holding_while_both_fingers_swing_together():
+    """Run 03:36: the box stayed clamped (opening exactly 50.0 mm, box 6 cm off the floor) while the body shifted
+    along the finger axis; BOTH fingers slid together by up to 6 mm (nothing centres two force-capped fingers). The
+    per-finger speed (64 mm/s) read as travel -> 0 N for 3 samples -> a false 'lost'. Travel = opening rate."""
+    r, out = _replay_close(**CARRY)
+    states = [s for _, s, _ in out]
+    assert "holding" in states and "lost" not in states and r.claw.secured
+    held = [f for t, st, f in out if st == "holding" and t > 23.5]
+    assert min(held) >= 2.0, min(held)                      # the squeeze estimate never drops while it is clamped
+
+
+def test_replay_carry_real_drop_is_still_detected():
+    def hook(t, s):
+        if t >= 27.0:                                    # box gone: the fingers close on nothing (opening shrinks)
+            q = max(0.0, 0.025 - 0.05 * (t - 27.0))
+            s.joints.update(finger_left_joint=q, finger_right_joint=q)
+    r, out = _replay_close(hook, **CARRY)
+    t_lost = next(t for t, st, _ in out if st == "lost")
+    assert 27.0 <= t_lost <= 27.151 and not r.claw.secured

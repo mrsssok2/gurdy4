@@ -49,9 +49,9 @@ def standing_heights(rcfg):
 
 class GzClawPlant:
     # The squeeze estimate (controller effort) is only valid while the fingers are NOT travelling. Free closing is
-    # 0.10 m/s per finger (Gazebo run 14:25); a gripped box settling moved a finger 0.4 mm in one 50 ms sample
-    # (6.4 mm/s). The first threshold (2 mm/s on one sample) called that "moving", read 0 N and the claw declared the
-    # held box lost. 20 mm/s separates travel from settling by 5x / 3x.
+    # 0.20 m/s of opening (0.10 m/s per finger, Gazebo run 14:25); a gripped box settling changed the opening by
+    # 0.3 mm in one 50 ms sample (6 mm/s). The first threshold (2 mm/s on one sample) called that "moving", read 0 N
+    # and the claw declared the held box lost. 20 mm/s of OPENING rate separates travel from settling by 10x / 3x.
     MOVING_MPS = 0.02
     STARTUP_S = 0.15                  # after a new target the fingers have not started moving yet: effort != squeeze
 
@@ -69,7 +69,10 @@ class GzClawPlant:
         t = self.r.s.t
         if self._last is not None and t > self._last[0]:
             dt = t - self._last[0]
-            self.speed = max(abs(ql - self._last[1]), abs(qr - self._last[2])) / dt
+            # travel = rate of change of the OPENING (ql + qr): what closing / slipping changes. Run 03:36: both fingers
+            # slid TOGETHER (up to 64 mm/s each) while the opening stayed at exactly 50.0 mm on the clamped box; the
+            # per-finger maximum read that as travel and zeroed the squeeze estimate (false "lost").
+            self.speed = abs((ql + qr) - (self._last[1] + self._last[2])) / dt
         self._last = (t, ql, qr)
 
     def command(self, target, max_force):

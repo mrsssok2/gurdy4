@@ -118,8 +118,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   "lost": a 0.4 mm finger settle read as "moving", so the force estimate gave 0 N for one sample. Fixed (travel
   threshold 20 mm/s, 0.15 s startup blanking, low force must persist 0.15 s; a geometric slip is still immediate).
   Replay tests use the real trace. Offline dry run PASS. NOT yet re-run in Gazebo.
-* Next: `scripts/claw_mission_test.sh` in Gazebo (carry, flight, release still unseen); the RL tracking reward per
-  gait cycle; then S2 / S3.
+* 2026-11-28 claw run 5 (`docs/results/2026-11-28b_claw_run5_analysis.md`): the grasp held through the lift and 2.5
+  leg re-placements, then a second false "lost". Both fingers slid together (the opening stayed at exactly 50.0 mm on
+  the box), and the per-finger speed zeroed the force estimate. Fixed: travel = opening rate; replay tests on the
+  trace. Open risk: two force-capped fingers do not centre the box.
+* Next: `scripts/claw_mission_test.sh` in Gazebo (last leg re-placement, takeoff with the box, flight, release still
+  unseen); the RL tracking reward per gait cycle; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
