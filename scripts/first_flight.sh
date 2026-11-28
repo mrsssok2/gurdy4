@@ -5,7 +5,7 @@
 #   -> scripts/first_flight.py: arm -> climb 1 m -> hover 10 s -> land -> disarm -> PASS / FAIL + log
 #
 #   scripts/first_flight.sh            # the run
-#   (waits on the shared GPU lock ~/projects/.gpu_lock for the whole run; refuses if it does not exist)
+#   (waits on the shared GPU lock ~/projects/.gpu_lock, scripts/gpu_lock.sh, for the whole run)
 #   DRY=1 scripts/first_flight.sh      # preflight + offline dry run only (no Docker)
 #
 # Results: results/first_flight/<UTC stamp>/ (flight_log.csv, summary.md, summary.json, launch.log, build.log)
@@ -41,7 +41,7 @@ log "offline dry run: PASS"
 if [ "${DRY:-0}" = "1" ]; then log "DRY=1: stopping before Docker"; exit 0; fi
 # the shared GPU / Gazebo lock for the whole run (waits; refuses if the lock file is missing)
 source "$(dirname "$0")/lib_gpu_lock.sh"
-gpu_lock_acquire
+gurdy4_gpu_lock first_flight
 
 # ------------------------------------------------------------------ Gazebo run (container, headless, CPU)
 log "container $IMAGE: build + headless Gazebo + first flight (about 3-6 min, the first build is the slow part)"

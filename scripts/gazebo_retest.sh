@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 log() { echo "[gazebo_retest $(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 if [ "${DRY:-0}" != "1" ]; then
   source scripts/lib_gpu_lock.sh
-  gpu_lock_acquire                # held for the WHOLE batch; the test scripts inside see GPU_LOCK_HELD=1
+  gurdy4_gpu_lock gazebo_retest   # held for the WHOLE batch; the test scripts inside do not wait (GPU_LOCK_OWNER_PID)
 fi
 declare -A RC
 for t in claw_mission_test first_flight mode_switch_test; do

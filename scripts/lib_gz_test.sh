@@ -29,7 +29,7 @@ gz_test_main() {
   if [ "${DRY:-0}" = "1" ]; then log "DRY=1: stopping before Docker"; exit 0; fi
   # the shared GPU / Gazebo lock for the whole run (waits; refuses if the lock file is missing)
   source "$(dirname "${BASH_SOURCE[0]}")/lib_gpu_lock.sh"
-  gpu_lock_acquire                # in THIS shell (not a pipeline subshell): the lock lives as long as this script
+  gurdy4_gpu_lock "$NAME"         # in THIS shell (not a pipeline subshell): the lock lives as long as this script
   AVAIL=$(free -m | awk '/^Mem:/ {print $7}')
   if [ "$AVAIL" -lt 1500 ]; then log "REFUSED: under 1500 MB available after the lock"; exit 3; fi
   log "container $IMAGE: build + headless Gazebo + $MISSION (about 5-10 min)"

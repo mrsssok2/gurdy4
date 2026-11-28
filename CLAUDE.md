@@ -168,8 +168,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
    that every flag is off). Turn flags on per run or test, never in the file, until the held-out test has passed and
    the user agrees.
 3. **One heavy GPU job at a time across ALL projects** (Gurdy 3.0 and others share the 6 GB RTX 4050 and Ollama).
-   Every gurdy4 Gazebo / GPU script takes the shared flock **`~/projects/.gpu_lock`** for its WHOLE run and waits on
-   it (`scripts/lib_gpu_lock.sh`; batches take it once; it refuses if the lock file does not exist). **Never** launch on
+   Every gurdy4 Gazebo / GPU script takes the shared lock **`~/projects/.gpu_lock`** for its WHOLE run and waits on
+   it, through **`scripts/gpu_lock.sh`** (Terminal 1's mechanism, identical copy in every project, keep it identical;
+   `scripts/gpu_lock.sh status` shows the holder). gurdy4 scripts call it via `scripts/lib_gpu_lock.sh`
+   (`gurdy4_gpu_lock <what>`, owner `gurdy4:<what>`); batches take it once, nested scripts do not wait. **Never** launch on
    "docker ps is empty": on 2026-11-28 two gurdy4 runs started that way in the gaps between Gurdy 3.0's per-try stacks
    and broke its can results (3/3 -> 0/3). One heavy workload of any kind at a time (WSL has 8 GB RAM).
 4. **Honest limits.** Report only measured numbers and label estimates as estimates. Say what was not run

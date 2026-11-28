@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME="$1"; REWARD="${2:-v4}"; MIN="${3:-60}"
 source scripts/lib_gpu_lock.sh
-gpu_lock_acquire
+gurdy4_gpu_lock "rl_train:$NAME"
 DL=$(( $(date +%s) + 60 * MIN ))
 mkdir -p "rl/runs/$NAME"
 docker run --rm --init --name gurdy4_rl --memory 6g --shm-size 1g -v "$PWD":/w -w /w -e MUJOCO_GL=osmesa gurdy2/rl:cpu \

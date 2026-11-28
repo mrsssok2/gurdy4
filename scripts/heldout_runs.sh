@@ -9,7 +9,7 @@ OUT="results/heldout/$(date -u +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 log() { echo "[heldout $(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 source scripts/lib_gpu_lock.sh
-gpu_lock_acquire                  # held for the WHOLE batch; the test scripts inside see GPU_LOCK_HELD=1
+gurdy4_gpu_lock heldout_runs      # held for the WHOLE batch; the test scripts inside do not wait (GPU_LOCK_OWNER_PID)
 echo "| test | run | result | exit | results dir |" > "$OUT/table.md"
 echo "|---|---|---|---|---|" >> "$OUT/table.md"
 for t in claw_mission_test first_flight mode_switch_test; do

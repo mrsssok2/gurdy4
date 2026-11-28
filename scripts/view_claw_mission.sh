@@ -13,7 +13,7 @@ rm -rf "$FRAMES_DIR"; mkdir -p "$FRAMES_DIR"
 AVAIL=$(free -m | awk '/^Mem:/ {print $7}')
 [ "$AVAIL" -ge 1500 ] || { echo "REFUSED: ${AVAIL} MB available (< 1500)"; exit 3; }
 source "$(dirname "$0")/lib_gpu_lock.sh"
-gpu_lock_acquire                  # shared GPU lock for the whole viewing run (waits; refuses if the file is missing)
+gurdy4_gpu_lock view_claw_mission # shared GPU lock for the whole viewing run (waits)
 docker run --rm --init --name gurdy4_view --memory 5g \
   -e DISPLAY="${DISPLAY:-:0}" -e WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" -e XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir \
   -e LD_LIBRARY_PATH=/usr/lib/wsl/lib -e GALLIUM_DRIVER="${GZ_GALLIUM_DRIVER:-d3d12}" \
