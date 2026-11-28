@@ -264,6 +264,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 10. **Incident log:** whenever a root cause is found, append a record to `docs/incidents/incidents.jsonl` (id, date,
    robot, symptom, logs, root_cause, evidence with exact log lines / timestamps or `"status": "partial"` when logs are
    missing, fix_commit, test_added; format in `docs/incidents/README.md`, checked by `tests/test_incidents.py`).
+11. **Killing processes:** never use `pkill` / `killall` / `kill` with broad patterns (a `pkill -f` pattern can match
+   the shell running it, or other projects' runs: 2026-11-28 ~22:00 IST). Only `kill <PID>` for an exact PID you started
+   yourself and have just verified with `ps -o pid,cmd -p <PID>`. Never touch another project's processes, the overnight
+   run, or the GPU lock holder (`scripts/gpu_lock.sh status`).
 
 ## Commands
 ```
