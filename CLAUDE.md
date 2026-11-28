@@ -215,6 +215,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   ROS-free core `gurdy4_modes/vln_server.py` (busy, stop = abort, done / failed replies). Missions follow World3D's path
   corners. Fake-ROS integration tests (8) on the numpy model. Gazebo dev run `scripts/vln_dev_run.sh` (scenario
   `vln_dev` committed first): NOT RUN, for 2026-11-29 under the lock.
+* 2026-11-28 numpy model idle creep (~9 mm/s, no command) ROOT-CAUSED and fixed (INC-2026-11-28-14): the
+  tangential foot damper was integrated explicitly and was unstable at dt 2 ms (c r^2 dt / J = 5.5 > 2), a period-2
+  limit cycle (w_x +-0.22 rad/s) bounded by Coulomb. Now backward Euler on the 6-DOF body velocity
+  (`quad_model.py`): idle 60 s 0.0 mm, a 1 N push creeps 1.30 mm/s (continuous damper 1.25). All offline tests and the
+  dry runs of the queued walk / vision checks, the claw mission and held-out v2 pass on it (Gazebo physics untouched).
+  Variant world `lab4_air_fetch` (+ a 5 cm box for VLN fetch), base lab4_air unchanged.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

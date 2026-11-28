@@ -35,7 +35,8 @@ from gurdy4_modes.vln_server import VLNServer  # noqa: E402
 from gurdy4_modes.world3d import World3D  # noqa: E402
 
 CMD, REPLY, PLAN = "/gurdy4/vln/command", "/gurdy4/vln/reply", "/gurdy4/vln/plan"
-GT = {"lab4_air": ROOT / "docs/data/lab4_air/lab4_air_gt.json"}
+GT = {"lab4_air": ROOT / "docs/data/lab4_air/lab4_air_gt.json",
+      "lab4_air_fetch": ROOT / "docs/data/lab4_air_fetch/lab4_air_fetch_gt.json"}   # + box_fetch: a real fetch target
 VLN_FLAGS = ("vln", "flight_enabled", "auto_mode_choice")
 
 

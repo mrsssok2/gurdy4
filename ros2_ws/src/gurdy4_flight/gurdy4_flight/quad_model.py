@@ -168,22 +168,48 @@ class QuadModel:
         # ground contact at the feet
         self.contacts[:] = False
         Rt = self.R.T
-        for i in range(4):
-            r = P.feet[i]
-            pw = self.p + self.R @ r
-            pen = P.foot_radius - pw[2]
-            if pen > 0:
+        pens = [P.foot_radius - (self.p + self.R @ P.feet[i])[2] for i in range(4)]
+        ct = P.c_foot * 5.0                       # tangential damper per foot (N.s/m)
+        fns = {}
+        for i in range(4):                        # normal forces first (spring-damper, explicit as before)
+            if pens[i] > 0:
+                r = P.feet[i]
                 vf = self.v + self.R @ np.cross(self.w, r)
-                fn = max(0.0, P.k_foot * pen - P.c_foot * vf[2])
-                vt = np.array([vf[0], vf[1], 0.0])
-                ft = -P.c_foot * 5.0 * vt
+                fn = max(0.0, P.k_foot * pens[i] - P.c_foot * vf[2])
+                fns[i] = fn
+                F += np.array([0.0, 0.0, fn])
+                tau_b += np.cross(r, Rt @ np.array([0.0, 0.0, fn]))
+                self.contacts[i] = True
+        if fns:
+            # The tangential damper is integrated IMPLICITLY (backward Euler on the 6-DOF body velocity nu = (v world,
+            # w body)): M nu+ = M nu + dt (Q_other - C nu+), Q_other = every other force / torque of this step (gravity,
+            # thrust, drag, normal forces, gyroscopic), C = sum ct Ji^T P Ji over the feet in contact, Ji = [I, -R [r]x],
+            # P = tangential (x, y). Each foot's force = -ct x its tangential velocity at nu+, then the Coulomb cap.
+            # Steady sliding under a push is then exactly F = C nu (the continuous damper). The explicit form -ct v
+            # was unstable at dt 2 ms (ct r^2 dt / J = 5.5 about x; limit 2): a period-2 limit cycle bounded by Coulomb
+            # that made the idle robot creep ~9 mm/s (INC-2026-11-28-14).
+            Pt = np.diag([1.0, 1.0, 0.0])
+            Mm = np.zeros((6, 6))
+            Mm[:3, :3] = P.mass * np.eye(3)
+            Mm[3:, 3:] = P.J
+            C = np.zeros((6, 6))
+            Js = {}
+            for i in fns:
+                r = P.feet[i]
+                rx = np.array([[0, -r[2], r[1]], [r[2], 0, -r[0]], [-r[1], r[0], 0]])
+                Js[i] = np.hstack([np.eye(3), -self.R @ rx])
+                C += ct * Js[i].T @ Pt @ Js[i]
+            nu = np.concatenate([self.v, self.w])
+            Q = np.concatenate([F, tau_b - np.cross(self.w, P.J @ self.w)])
+            nu_plus = np.linalg.solve(Mm + dt * C, Mm @ nu + dt * Q)
+            for i, fn in fns.items():
+                r = P.feet[i]
+                ft = -ct * (Pt @ (Js[i] @ nu_plus))
                 n = np.linalg.norm(ft)
                 if n > P.mu * fn and n > 0:
                     ft *= P.mu * fn / n
-                fc = ft + np.array([0.0, 0.0, fn])
-                F += fc
-                tau_b += np.cross(r, Rt @ fc)
-                self.contacts[i] = True
+                F += ft
+                tau_b += np.cross(r, Rt @ ft)
         if self.contacts.any() and self._was_airborne and self.first_contact_vz is None:
             self.first_contact_vz = float(self.v[2])
         if not self.contacts.any() and self.p[2] > 0.25:

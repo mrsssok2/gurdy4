@@ -115,9 +115,11 @@ def test_refusals_never_move_the_robot():
         for _ in range(20):
             n.step(0.05)
         assert n.server.history[-1][1] == code, n.server.history[-1]
-    # nothing moved: no mode change at all, never armed (position is not compared: the numpy model drifts ~9 mm/s in y
-    # while standing idle with NO command, measured 2026-11-28; that is the model, not VLN)
+    # nothing moved: no mode change, never armed, and the position held (the numpy model's idle creep was fixed,
+    # INC-2026-11-28-14)
     assert not [e for e in n.mm.events if e[1] == "mode"] and not r.state().armed
+    s = r.state()
+    assert math.hypot(s.x - s0.x, s.y - s0.y) < 0.005
     assert "indoor altitude limit" in node.said()[0] and "person" in node.said()[1]
 
 
