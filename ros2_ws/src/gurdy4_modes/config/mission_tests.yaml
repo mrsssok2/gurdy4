@@ -57,3 +57,10 @@ heldout:
     start: [0.0, 0.0]
     home: [-0.6, 0.4]
     object: {name: box, x: 1.1, y: 0.9, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place
+# HELD-OUT v2 (claw only), COMMITTED 2026-11-28 BEFORE ANY RUN of it, after the claw_recentre dev cycle; never tuned on.
+# Selected with GURDY4_HELDOUT=2 (scripts/heldout_claw_v2.sh). Pass thresholds = the dev claw_mission block, unchanged.
+heldout_v2:
+  claw_mission:
+    start: [0.0, 0.0]
+    home: [0.5, 1.1]
+    object: {name: box, x: 2.1, y: -1.2, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place

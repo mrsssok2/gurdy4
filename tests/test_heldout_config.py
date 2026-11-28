@@ -34,3 +34,15 @@ def test_box_spawn_reads_the_selected_scenario():
     s = (ROOT / "scripts/mission_inside.sh").read_text()
     assert "load_tests()['claw_mission']['object']" in s and '-x "$BX" -y "$BY"' in s
     assert "GURDY4_HELDOUT" in (ROOT / "scripts/lib_gz_test.sh").read_text()
+
+
+def test_heldout_v2_is_new_and_keeps_the_thresholds():
+    dev, v1, v2 = load_tests(heldout=False), load_tests(heldout="1"), load_tests(heldout="2")
+    o = lambda T: (T["claw_mission"]["object"]["x"], T["claw_mission"]["object"]["y"])  # noqa: E731
+    assert o(v2) not in (o(dev), o(v1)) and v2["claw_mission"]["home"] not in (dev["claw_mission"]["home"], v1["claw_mission"]["home"])
+    assert v2["claw_mission"]["pass"] == dev["claw_mission"]["pass"] and "pass" not in v2["heldout_v2"]["claw_mission"]
+    x0, y0, x1, y1 = v2["world"]["rooms"]["arena"]
+    for x, y in (o(v2), v2["claw_mission"]["home"]):
+        assert x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4
+    s = (ROOT / "scripts/heldout_claw_v2.sh").read_text()
+    assert "GURDY4_HELDOUT=2" in s and "claw_mission_test.sh" in s

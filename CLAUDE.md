@@ -144,8 +144,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   failure: the landing was fine (18 mm), but the crouch leg sequence drifted the body 27 mm + 0.024 rad, so the box
   was 34.5 mm off at the close, outside the 3 cm "seen" radius, never secured. The leg re-placement is not
   position-neutral (1-3 cm drift in all runs). Not tuned on.
-* Next: claw re-centring after the crouch (dev cycle) + a new held-out; the RL tracking reward per gait cycle; then
-  S2 / S3.
+* 2026-11-28 claw dev cycle: **re-centre after the crouch** (flag `claw_recentre`, on in claw_mission_test.sh). The body
+  shifts by IK with all feet planted, closed loop. Replays of the 3 held-out traces give full finger overlap (run 1:
+  < 4 mm before). **Held-out v2** (box (2.1, -1.2), home (0.5, 1.1)) committed before any run; one command for the
+  overnight: `scripts/heldout_claw_v2.sh` (waits for a free machine, 3 tries).
+* Next: the claw dev re-test in Gazebo (dev scenario), held-out v2 overnight; the RL tracking reward per gait cycle;
+  then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
