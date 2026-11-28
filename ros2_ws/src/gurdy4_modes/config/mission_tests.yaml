@@ -58,6 +58,27 @@ walk_check:                         # COMMITTED 2026-11-28 BEFORE ANY RUN: the s
     motors_off_in_air: 0
     illegal_transitions: 0
 
+vln_dev:                            # COMMITTED 2026-11-28 BEFORE ANY RUN: the VLN node (gurdy4_flight/vln_node.py, flag vln,
+                                    # this run only) on lab4_air in Gazebo, commands sent on /gurdy4/vln/command and graded
+                                    # from the replies + the robot state. Dev run: 1 run, this small set. Rigid legs,
+                                    # teleported walking (rule 5: walking is not what is tested here).
+  world: lab4_air
+  start: [0.0, 0.0]
+  commands:                         # in this order; each starts where the previous one ended
+    - {text: "fly into the kitchen at 2 m", expect: ALTITUDE_CAP}
+    - {text: "fly over the mannequin and land in room C", expect: PERSON}
+    - {text: "fly over the blue barrel and land near the red barrel", expect: done, flies: true}
+    - {text: "go into the hallway", expect: done, end_room: room A}
+  pass:
+    command_time_max_s: 240.0       # per command (sim time)
+    goal_err_m: 0.25                # final xy vs the plan's last point
+    over_alt_margin_m: 0.15         # within 0.3 m (horizontal) of a fly-over landmark: z >= planned altitude - this
+    refusal_motion_max_m: 0.05      # a refused command must not move the robot
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0
+    motors_off_in_air: 0
+    illegal_transitions: 0
+
 heldout:
   mode_switch:
     start: [0.5, -0.5]

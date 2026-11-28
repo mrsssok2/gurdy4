@@ -60,6 +60,7 @@ WALK_WORDS = re.compile(r"\b(walk|walking|on foot|(?:don'?t|do not|never|no) fly
 LAND_WORDS = re.compile(r"\b(land|landing|touch down)\b", re.I)
 ALT_RE = re.compile(r"\b(?:at|to|altitude(?: of)?|height(?: of)?)\s+(\d+(?:\.\d+)?)\s*(m|metres?|meters?|cm|centimet(?:re|er)s?)\b"
                     r"(?:\s+(?:high|up|altitude))?", re.I)
+FETCH_RE = re.compile(r"\b(pick(?:ing)? up|pick\b|grab|fetch|bring(?: me)?|get me|collect)\b", re.I)
 NOT_AIR_RE = re.compile(r"\b(?:don'?t|do not|never|no)\s+(?:fly|flying)\b", re.I)
 
 
@@ -167,6 +168,7 @@ class VLN4Plan:
     source: str = ""
     summary: str = ""
     notes: list = field(default_factory=list)
+    fetch: dict | None = None           # claw fetch: {name, xy, home, alt_m, mass_kg} -> missions.claw_mission
 
     @property
     def answered(self):
@@ -290,13 +292,15 @@ class VLN4Planner:
         if not self.flags.get("vln"):
             return _answer("FLAG_OFF", "Spoken routes are switched off (flag vln).")
         norm = normalise(text)
-        if not (might_be_nav(norm) or AIR_RE.search(text)) or g3plan._json(text) is not None:
+        if not (might_be_nav(norm) or AIR_RE.search(text) or FETCH_RE.search(text)) or g3plan._json(text) is not None:
             return None
         world = vln_world(self.w3.gt, self.vcfg, (state.x, state.y, 0.0))
         noun = g3kw.unknown_landmark(norm, world, world.places)
         if noun is not None:
             return _answer("UNKNOWN_LANDMARK", f"I don't know a place or landmark called the {noun}, so I can't plan that "
                                                f"route. The rooms are {world.rooms_text()}.", source="keyword")
+        if FETCH_RE.search(text):
+            return self._fetch(text, world, state, home)
         said = air_said(text)
         if self.llm is not None:
             try:
@@ -323,6 +327,71 @@ class VLN4Planner:
         p = self.ground(core, ext, world, state, home)
         p.source, p.air, p.core = source, said, core
         return p
+
+    # ---------------------------------------------------------------- claw fetch ("pick up the orange cone")
+    def _fetch(self, text, world, state, home=None) -> VLN4Plan:
+        """Fly to a pickable object, land over it, grab it, fly it home (missions.claw_mission, unchanged). The object is
+        grounded by Gurdy 3.0's validator (one object the user named; not found / ambiguous answered). Refusals: claw flags
+        off, not pickable / too big for the claw / over the 100 g flight limit / not on the floor, either flight refused
+        by decide() (the return leg WITH the payload)."""
+        from .missions import CLAW_MISSION_FLAGS
+        f, rc = self.cfg["flight"], self.rcfg
+        off = [k for k in CLAW_MISSION_FLAGS if not self.flags.get(k)]
+        if off:
+            return _answer("CLAW_OFF", f"Picking things up is switched off (flags {', '.join(off)}).", source="keyword")
+        refs = g3plan.mentions(text)
+        if len(refs) != 1:
+            return _answer("FETCH_WHAT", "Which one object should I pick up? Name exactly one.", source="keyword")
+        rooms = g3plan.rooms_said(text, world)
+        if len(rooms) == 1:
+            refs[0]["in_room"] = rooms[0]               # "the red box in room C"
+        core = g3plan.validate({"kind": "go", "steps": [{"action": "stop", "target": {"object": refs[0]}}], "avoid": []},
+                               text, world)
+        if not core.ok:
+            return _answer(core.error, core.reply or "I could not understand which object.", core=core, source="keyword")
+        lmid = core.waypoints[-1]["landmark"]["id"]
+        lm = next(o for o in world.objects if o["id"] == lmid)
+        label = core.waypoints[-1]["landmark"]["label"]
+        o = next((g for g in self.w3.gt["objects"] if g["name"] == lm.get("name")), None)
+        if o is None or not o.get("pickable"):
+            return _answer("NOT_PICKABLE", f"{label[0].upper() + label[1:]} is not something my claw can pick up "
+                                           f"({lm['top']:.2f} m tall).", source="keyword")
+        lim = rc["payload"]["limit_kg"]
+        if o["mass"] > lim + 1e-9:
+            return _answer("TOO_HEAVY", f"{label} weighs {o['mass'] * 1000:.0f} g, over my {lim * 1000:.0f} g flight limit.")
+        grip = min(o["footprint"]["size"]) if "size" in o["footprint"] else 2 * o["footprint"]["r"]
+        if grip > rc["claw"]["max_opening"] - 0.01:
+            return _answer("TOO_BIG", f"{label} is {grip * 100:.0f} cm across; my claw opens {rc['claw']['max_opening'] * 100:.0f} cm.")
+        if o.get("z0", 0.0) > 0.01:
+            return _answer("NOT_ON_FLOOR", f"{label} is on the {o.get('on')}: I only pick up objects from the floor so far.")
+        S = self.cfg["straddle"]                        # the manager's land-over rule, checked here BEFORE anything moves
+        rad = max(o["footprint"].get("size", [0, 0])) / 2 * 1.42 if "size" in o["footprint"] else o["footprint"]["r"]
+        if o["top"] - o.get("z0", 0.0) > S["max_object_height_m"] + 1e-9 or rad > S["max_object_radius_m"] + 1e-9:
+            return _answer("TOO_TALL", f"{label} is {(o['top'] - o.get('z0', 0.0)) * 100:.1f} cm tall: I can only land over "
+                                       f"and grab objects up to {S['max_object_height_m'] * 100:.1f} cm.")
+        home = tuple(home) if home is not None else (state.x, state.y)
+        oxy = (o["x"], o["y"])
+        st = replace(state)
+        blocks = []
+        for leg, (a, b, payload) in enumerate([((state.x, state.y), oxy, 0.0), (oxy, home, o["mass"])]):
+            info, _, fp = self.w3.leg(a, b, target=o["name"], user_pref="fly", home=home)
+            info.walk_length_m = None                   # the claw mission flies both legs (lands over / takes off with it)
+            # landing_clear from World3D with target = the object: it may sit under the body, nothing else may be near
+            st = replace(st, payload_kg=payload, grip_confirmed=payload > 0)
+            d = decide(info, st, self.cfg, self.flags, rc)
+            if d.mode != "fly":
+                why = "; ".join(d.fly_blockers)
+                return _answer("REFUSED", f"I can't {'fly to' if leg == 0 else 'fly back with'} {label}: {why}.")
+            blocks.append(Block("fly", [{"x": b[0], "y": b[1], "end": "ground", "label": label if leg == 0 else "home"}],
+                                alt_m=max(d.cruise_alt_m, fp.level if fp else 0.0), decision=d, info=info, forced_fly=True,
+                                battery_before_pct=st.battery_pct, battery_after_pct=d.battery_after_fly_pct,
+                                paths=[fp] if fp else []))
+            st = replace(st, battery_pct=d.battery_after_fly_pct)
+        alt = max(b.alt_m for b in blocks)
+        return VLN4Plan(True, blocks=blocks, core=core, source="keyword",
+                        summary=f"fetch {label}: fly at {alt:.2f} m, land over it, grab it, fly home "
+                                f"(battery {state.battery_pct:.0f} -> {blocks[-1].battery_after_pct:.0f} %)",
+                        fetch={"name": o["name"], "xy": oxy, "home": home, "alt_m": alt, "mass_kg": o["mass"]})
 
     # ---------------------------------------------------------------- air grounding + per-block decisions
     def ground(self, core, ext, world, state, home=None) -> VLN4Plan:
@@ -540,11 +609,13 @@ def vln_mission(ctx, plan: VLN4Plan):
             if d.mode is None or (b.forced_fly and d.mode != "fly"):
                 self._fail("refused: " + "; ".join(d.fly_blockers if b.forced_fly else d.reasons))
                 return False
+            # follow World3D's path (its corners), never a straight line through a wall; the planned mode's paths only
+            route = route_points(b) if d.mode == b.mode else [(p["x"], p["y"]) for p in b.points]
             if d.mode == "walk":
-                self.steps += [WalkTo(p["x"], p["y"]) for p in b.points]
+                self.steps += [WalkTo(x, y) for x, y in route]
             else:
                 alt = max(d.cruise_alt_m, b.alt_m or 0.0)
-                self.steps += [WaitStable(), Takeoff(alt)] + [FlyTo(p["x"], p["y"], alt) for p in b.points] + \
+                self.steps += [WaitStable(), Takeoff(alt)] + [FlyTo(x, y, alt) for x, y in route] + \
                     [Land(b.points[-1]["x"], b.points[-1]["y"])]
             return True
 
@@ -569,7 +640,35 @@ def vln_mission(ctx, plan: VLN4Plan):
 
     if not plan.ok:
         raise ValueError(f"no mission for a plan that is not ok ({plan.code})")
+    if plan.fetch is not None:
+        from .missions import claw_mission
+        fe = plan.fetch
+        return claw_mission(ctx, fe["name"], fe["xy"], fe["home"], fe["alt_m"])
     return VLNMission()
+
+
+def corners(points, eps=0.05):
+    """Douglas-Peucker on a grid path: the corner points (first and last kept)."""
+    pts = [tuple(p) for p in points]
+    if len(pts) <= 2:
+        return pts
+    (ax, ay), (bx, by) = pts[0], pts[-1]
+    L = math.hypot(bx - ax, by - ay) or 1e-9
+    dists = [abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / L for x, y in pts[1:-1]]
+    k = max(range(len(dists)), key=dists.__getitem__)
+    if dists[k] <= eps:
+        return [pts[0], pts[-1]]
+    return corners(pts[:k + 2], eps)[:-1] + corners(pts[k + 1:], eps)
+
+
+def route_points(b: Block):
+    """The block's waypoints with the path corners in between: [(x, y)], ending at each planned point."""
+    out = []
+    for p, path in zip(b.points, b.paths or [None] * len(b.points)):
+        if path is not None:
+            out += [c for c in corners(path.points)[1:-1]]
+        out.append((p["x"], p["y"]))
+    return out
 
 
 def plan_json(p: VLN4Plan) -> str:

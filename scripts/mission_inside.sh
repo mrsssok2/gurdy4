@@ -16,8 +16,10 @@ elif [ "$MISSION" = "claw" ]; then
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
 else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
-step "launch headless Gazebo (empty.sdf) $ARGS -> $OUT/launch.log"
-setsid ros2 launch gurdy4_bringup sim.launch.py world:=empty.sdf $ARGS > "$OUT/launch.log" 2>&1 &
+WORLD=empty
+[ "$MISSION" = "vln" ] && WORLD=lab4_air                 # VLN dev run: the lab4_air rooms / doors / landmarks
+step "launch headless Gazebo ($WORLD.sdf) $ARGS -> $OUT/launch.log"
+setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WORLD.sdf $ARGS > "$OUT/launch.log" 2>&1 &
 LPID=$!
 cleanup() { step "shutting down"; kill -INT -"$LPID" 2>/dev/null; sleep 3; kill -KILL -"$LPID" 2>/dev/null; pkill -f "gz sim" 2>/dev/null; true; }
 trap cleanup EXIT
@@ -33,7 +35,7 @@ if [ "$MISSION" = "claw" ]; then
 fi
 ros2 topic list > "$OUT/topics.txt" 2>&1
 step "running $MISSION"
-python3 scripts/mission_test.py --mission "$MISSION" --out "$OUT" --world empty
+python3 scripts/mission_test.py --mission "$MISSION" --out "$OUT" --world "$WORLD"
 RC=$?
 grep -iE "error|warn" "$OUT/launch.log" | head -40 > "$OUT/launch_warnings.txt" || true
 exit $RC

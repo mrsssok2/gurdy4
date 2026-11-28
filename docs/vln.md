@@ -84,3 +84,65 @@ runs instead. That parser gets the text with the air verbs mapped to Gurdy 3.0's
   that level, so the mock test proves the plan logic, not the flight.
 * No ROS node yet: the planner is a library call (`VLN4Planner.plan(text, state)` -> plan or reply; `vln_mission`).
 * Not run: Gazebo, any LLM (Ollama / gurdy-sft-400) on `system_prompt4`.
+
+## ROS node (2026-11-28, second step)
+`ros2_ws/src/gurdy4_flight/gurdy4_flight/vln_node.py` (flag `vln`; `python3 -m gurdy4_flight.vln_node --world lab4_air`).
+
+**Topics.** These are `std_msgs/String` topics: named message channels that any ROS node can publish to or listen on.
+
+| topic | direction | content |
+|---|---|---|
+| `/gurdy4/vln/command` | in | the text command |
+| `/gurdy4/vln/reply` | out | the honest reply: summary, refusal, "Done: ..." or "Failed: <reason>" |
+| `/gurdy4/vln/plan` | out | the plan as JSON |
+
+**Commands** are queued in the subscription callback and handled in the control loop. Each loop step runs
+robot -> ModeManager -> mission, so every safety rule stays in the manager, unchanged.
+
+**The server** (`gurdy4_modes/vln_server.py`) is ROS-free:
+* one mission at a time: a new command while busy gets "I'm busy with ...; say stop first";
+* "stop" aborts the mission; in the air that is the manager's emergency descent, never a motor cut;
+* "Done" / "Failed" / "Stopped" are reported once per mission.
+
+**Mission steps:**
+* walk: `WalkTo` for each corner of World3D's path, not a straight line through a wall;
+* fly: `WaitStable`, `Takeoff(alt)`, `FlyTo` for each path corner, then `Land`;
+* claw: "pick up / grab / fetch X" runs the existing `claw_mission`: fly there, land over it, crouch, grab, fly home,
+  release.
+
+**Fetch refusals** come before anything moves:
+* the claw flags are off;
+* one object must be named;
+* not pickable;
+* over the 100 g flight limit;
+* too wide for the claw;
+* not on the floor (the table box);
+* **taller than the 4.4 cm the body can straddle**: this is the manager's own land-over rule, checked at plan time;
+* the land-over spot is not clear;
+* either flight is refused by decide(), the return leg priced WITH the payload.
+
+None of lab4_air's floor pickables qualify (cone 10 cm, toolbox 9.5 cm). So a successful fetch is tested with a
+5 x 5 x 4 cm, 50 g box added to the test world.
+
+**Fake-ROS integration test** (`ros2_ws/src/gurdy4_flight/test/test_vln_node.py`, 8 tests). A fake `std_msgs` and an
+rclpy-style node (publish delivers to subscribers at once) run the real node class over the numpy flight model and the
+real ModeManager. The tests cover:
+* fly over + land (plan JSON, replies, final pose, mode sequence);
+* 4 refusals with no mode change and nothing armed;
+* busy, then stop in the air, which descends through emergency_land;
+* the flag off;
+* the claw fetch delivering the box home;
+* the claw refusals;
+* a regression test for the land-over spot check.
+
+It is NOT ROS / DDS. The numpy model drifts about 9 mm/s in y while standing idle with no command (measured; a model
+property, not root-caused). So the fake-ROS refusal test checks for no mode change, not position.
+
+**Gazebo dev run for 2026-11-29, NOT RUN:** `scripts/vln_dev_run.sh` (`DRY=1` = preflight + offline dry run, which
+passes).
+* Under the GPU lock, on the lab4_air world, with rigid legs and teleported walking.
+* Flags `vln flight_enabled auto_mode_choice` for this run only.
+* The 4 commands of `mission_tests.yaml` `vln_dev`, committed before any run: two refusals, "fly over the blue barrel
+  and land near the red barrel", "go into the hallway". They are sent on `/gurdy4/vln/command` through DDS (ROS 2's
+  network layer) and graded from the replies and the robot state.
+* The claw is not in the dev run: lab4_air has no floor object the body can straddle.

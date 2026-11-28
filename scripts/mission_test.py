@@ -17,26 +17,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
 
-from gurdy4_flight.mission_runs import offline_backend, run_claw, run_mode_switch, run_walk, summary_md  # noqa: E402
+from gurdy4_flight.mission_runs import offline_backend, run_claw, run_mode_switch, run_vln, run_walk, summary_md  # noqa: E402
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk"], required=True)
+    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk", "vln"], required=True)
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--world", default="empty")
     a = ap.parse_args(argv)
     out = a.out or ROOT / "results" / f"{a.mission}_test" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    run = {"mode_switch": run_mode_switch, "claw": run_claw, "walk": run_walk}[a.mission]
+    run = {"mode_switch": run_mode_switch, "claw": run_claw, "walk": run_walk, "vln": run_vln}[a.mission]
     import os
     extra = {f: True for f in os.environ.get("GURDY4_RUN_FLAGS", "").replace(",", " ").split()}   # this run only
     if a.offline:
         res, backend = run(offline_backend, extra_flags=extra), "offline numpy model (NOT Gazebo)"
     else:
         from gurdy4_flight.ros_robot import RosSession
-        with RosSession(world=a.world, rigid=(a.mission == "mode_switch")) as sess:   # claw: joint_ctrl legs
+        with RosSession(world=a.world, rigid=(a.mission in ("mode_switch", "vln"))) as sess:   # claw: joint_ctrl legs
             res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
     res["run_flags"] = sorted(extra)
     res["heldout"] = {"1": "heldout", "2": "heldout_v2"}.get(os.environ.get("GURDY4_HELDOUT", ""), False)

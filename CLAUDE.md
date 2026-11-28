@@ -210,6 +210,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   way), cuts the route into walk / flight blocks, decides each with `decide()` and the battery projected per block, and
   refuses honestly (battery, altitude cap, too low, people, no landing spot, contradiction, unknown landmark). 31 offline
   tests, including 3 fake-robot runs. NOT RUN in Gazebo; no LLM run (fake LLM in tests, keyword parser by default).
+* 2026-11-28 **VLN ROS node** (`gurdy4_flight/vln_node.py`, flag `vln`): `/gurdy4/vln/command` (String) -> plan ->
+  walk / fly / land / claw-fetch missions on the existing ModeManager -> `/gurdy4/vln/reply` + `/gurdy4/vln/plan`;
+  ROS-free core `gurdy4_modes/vln_server.py` (busy, stop = abort, done / failed replies). Missions follow World3D's path
+  corners. Fake-ROS integration tests (8) on the numpy model. Gazebo dev run `scripts/vln_dev_run.sh` (scenario
+  `vln_dev` committed first): NOT RUN, for 2026-11-29 under the lock.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

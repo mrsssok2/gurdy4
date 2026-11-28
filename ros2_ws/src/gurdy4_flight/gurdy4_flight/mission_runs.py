@@ -354,7 +354,122 @@ def summary_md(res) -> str:
         L += [f"## episode {name}: {e['status']}" + (f" ({e['reason']})" if e["reason"] else ""), "",
               "| check | value | threshold | ok |", "|---|---|---|---|"]
         for k, ch in e["checks"].items():
-            v = "n/a" if ch["value"] is None else f"{ch['value']:g} {ch['unit']}".strip()
+            v = "n/a" if ch["value"] is None else (str(ch["value"]) if isinstance(ch["value"], str) else f"{ch['value']:g} {ch['unit']}".strip())
             L.append(f"| {k} | {v} | {ch['threshold']} | {'yes' if ch['ok'] else '**NO**'} |")
         L += ["", "Modes: " + ", ".join(e["modes"]), ""]
     return "\n".join(L) + "\n"
+
+
+# ------------------------------------------------------------------ VLN dev run (the VLN node, commands on its topic)
+class LoopbackNode:
+    """In-process stand-in for an rclpy node: create_publisher / create_subscription with immediate delivery, and a
+    String message type. Used by the OFFLINE dry run of the VLN dev run (not ROS; the Gazebo run uses the real node)."""
+
+    class String:
+        def __init__(self, data=""):
+            self.data = data
+
+    def __init__(self):
+        self.subs, self.sent = {}, []
+
+    def create_publisher(self, _type, topic, _qos):
+        node = self
+
+        class _Pub:
+            def publish(self, msg):
+                node.sent.append((topic, msg.data))
+                for cb in node.subs.get(topic, []):
+                    cb(msg)
+        return _Pub()
+
+    def create_subscription(self, _type, topic, cb, _qos):
+        self.subs.setdefault(topic, []).append(cb)
+
+
+def run_vln(make_backend, T=None, seconds=None, extra_flags=None):
+    import json as _json
+    from gurdy4_flight.vln_node import GT, REPLY, RosTransport, VLNNode, manager_world, run_flags
+    from gurdy4_modes.world3d import World3D
+    T = T or load_tests()
+    V = T["vln_dev"]
+    P = V["pass"]
+    gt = _json.loads(GT[V["world"]].read_text())
+    cfg, flags, rcfg = load_all(**run_flags(extra_flags or {}))
+    world = manager_world(gt)
+    w3 = World3D(gt, cfg, speeds=rcfg["speeds"])
+    r = make_backend(cfg, flags, rcfg, world, tuple(V["start"]))
+    sess = getattr(r, "s", None)
+    rosnode = getattr(sess, "node", None)
+    if rosnode is not None:
+        tr = RosTransport(rosnode)
+    else:
+        import types
+        ln = LoopbackNode()
+        sys.modules.setdefault("std_msgs", types.ModuleType("std_msgs"))
+        sys.modules.setdefault("std_msgs.msg", types.SimpleNamespace(String=LoopbackNode.String))
+        tr = RosTransport(ln)
+    replies = []
+    if rosnode is not None:
+        rosnode.create_subscription(tr.String, REPLY, lambda m: replies.append(m.data), 10)
+    else:
+        ln.create_subscription(None, REPLY, lambda m: replies.append(m.data), 10)
+    node = VLNNode(r, world, cfg, flags, rcfg, w3, tr, home=tuple(V["start"]),
+                   settle=(lambda rr, mm: mm.run(1.5)) if hasattr(r, "offline") else _settle)
+    rec = Recorder(node.mm, r)
+    episodes, ok_all = {}, True
+    dt = 0.05
+    for k, cmd in enumerate(V["commands"]):
+        c = {}
+        s0 = r.state()
+        n0 = len(node.server.history)
+        armed_before = node.mm.events.copy()
+        tr.send_command(cmd["text"])
+        t, peak_air = 0.0, []
+        while t < P["command_time_max_s"]:
+            node.step(dt)
+            rec.sample(dt)
+            t += dt
+            hist = node.server.history[n0:]
+            if hist and hist[0][1] != "STARTED":
+                break                                        # answered / refused: nothing to run
+            if len(hist) >= 2 and node.mm.mode == Mode.STANDING:
+                break                                        # the mission finished and the robot is on the ground
+        hist = node.server.history[n0:]
+        codes = [h[1] for h in hist]
+        s1 = r.state()
+        moved = math.hypot(s1.x - s0.x, s1.y - s0.y)
+        if cmd["expect"] == "done":
+            p = node.server.plan
+            _check(c, "completed", "DONE" in codes, 1, "DONE" in codes)
+            end = p.blocks[-1].points[-1] if p and p.blocks else None
+            ge = math.hypot(s1.x - end["x"], s1.y - end["y"]) if end else math.inf
+            _check(c, "goal_err_m", ge, P["goal_err_m"], ge <= P["goal_err_m"], "m")
+            flew = any(b.mode == "fly" for b in p.blocks) if p else False
+            if "flies" in cmd:
+                _check(c, "flies", flew, cmd["flies"], flew == cmd["flies"])
+            if "end_room" in cmd:
+                room = w3.room_of(s1.x, s1.y)
+                _check(c, "end_room", room == cmd["end_room"], cmd["end_room"], room == cmd["end_room"])
+            low = 0
+            for b in (p.blocks if p else []):
+                for q in b.points:
+                    if q["end"] != "air":
+                        continue
+                    zs = [row[5] for row in rec.trace[-int(t / dt) - 1:] if math.hypot(row[3] - q["x"], row[4] - q["y"]) < 0.3]
+                    low += (not zs) or min(zs) < b.alt_m - P["over_alt_margin_m"]
+            _check(c, "fly_over_too_low", low, 0, low == 0)
+        else:
+            got = codes[0] if codes else None
+            c["reply_code"] = {"value": got, "threshold": cmd["expect"], "ok": got == cmd["expect"], "unit": ""}
+            _check(c, "refusal_motion_m", moved, P["refusal_motion_max_m"], moved <= P["refusal_motion_max_m"], "m")
+        ok = all(ch["ok"] for ch in c.values())
+        ok_all &= ok
+        episodes[f"cmd{k + 1}"] = {"text": cmd["text"], "status": "pass" if ok else "fail", "reason": "; ".join(h[2] for h in hist),
+                                   "checks": c, "replies": [h[2] for h in hist], "modes": [], "log": []}
+    c = {}
+    _touch_tilt(c, rec, P) if rec.touchdowns else None
+    _safety(c, rec, P)
+    ok_all &= all(ch["ok"] for ch in c.values())
+    episodes["safety"] = {"status": "pass" if all(ch["ok"] for ch in c.values()) else "fail", "reason": "", "checks": c,
+                          "modes": rec.modes(), "log": [], "_trace": rec.trace_csv()}
+    return {"test": "vln_dev", "pass": bool(ok_all), "diag": {"replies": replies}, "episodes": episodes}
