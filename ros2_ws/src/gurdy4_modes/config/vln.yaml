@@ -1,0 +1,19 @@
+# Gurdy 4.0 VLN (flag vln, gurdy4_modes/vln.py) on top of Gurdy 3.0's VLN library (third_party/gurdy3_vln, pinned).
+# Thresholds for the air extensions; the safety numbers themselves (altitude cap, person distance, reserves) stay in
+# modes.yaml and are NOT repeated here.
+room_names:                       # spoken names (same demo names as Gurdy 3.0's lab4)
+  hallway: room A
+  office: room B
+  living room: room C
+  kitchen: room D
+classes:                          # world ground-truth class -> Gurdy 3.0 detector class (the VLN vocabulary).
+  box: box                        # Classes not listed (clutter, can, shelf, table) are obstacles, never landmarks:
+  small_box: box                  # "fly over the shelf" is answered "I don't know ... the shelf" (Gurdy 3.0's guard).
+  barrel: barrel
+  fire_extinguisher: fire_extinguisher
+  mini_toolbox: toolbox
+  mini_cone: traffic_cone
+people_class: mannequin           # lab4_air people are mannequins: a landmark you can walk past, never fly near
+land_near_max_m: 1.5              # "land near X": a clear landing spot within this of X (X's own footprint excluded)
+land_near_rings_m: [0.6, 0.8, 1.0, 1.2, 1.5]
+altitude_min_m: 0.3               # a spoken altitude below this is refused (the legs + rotor wash)

@@ -26,3 +26,5 @@ gentle_crawl: false            # walking gait preset "gentle" or "gentle25" (rl/
                                # joint-controlled legs; on per run in scripts/walk_check_test.sh
 belly_camera: false            # belly (down) camera + box detector (gurdy4_walk/box_vision.py) give the box pose for land-over,
                                # recentre and "object seen"; ground truth only for grading. Launch down_camera:=true
+vln: false                     # spoken routes (gurdy4_modes/vln.py on Gurdy 3.0's vendored VLN, third_party/gurdy3_vln):
+                               # per-leg walk / fly, altitude, "fly over X", "land near X", refusals. Fake robot only so far

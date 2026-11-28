@@ -203,6 +203,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     PASSES on vision;
   * Gazebo: `scripts/claw_vision_test.sh`, queued for 2026-11-29 03:00 UTC under the lock. NOT RUN.
     claw_mission_test.sh / heldout_claw_v2.sh unchanged.
+* 2026-11-28 **VLN start** (flag `vln`, `docs/vln.md`, CPU only): Gurdy 3.0's VLN (branch phase10-vln `brain/vln`)
+  **vendored unchanged** in `third_party/gurdy3_vln`, pinned to 2341ca1 (`scripts/vendor_gurdy3_vln.sh`, sha256 in
+  VENDOR.yaml, tests check byte-identity; gurdy3 only read with `git show`). `gurdy4_modes/vln.py` adds "fly" / "walk",
+  the spoken altitude, "fly over X" and "land near X" outside Gurdy 3.0's schema (checked against the user's words the same
+  way), cuts the route into walk / flight blocks, decides each with `decide()` and the battery projected per block, and
+  refuses honestly (battery, altitude cap, too low, people, no landing spot, contradiction, unknown landmark). 31 offline
+  tests, including 3 fake-robot runs. NOT RUN in Gazebo; no LLM run (fake LLM in tests, keyword parser by default).
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -266,6 +273,7 @@ ros2_ws/src/gurdy4_walk           (stage S4) leg poses, crawl gait, claw
 ros2_ws/src/gurdy4_modes          mode manager + walk/fly decision + mock robot/world (ROS-free core), tests
 ros2_ws/src/gurdy4_bringup        sim launch, ros_gz bridge config, claw controller config
 ros2_ws/src/gurdy4_control        C++ ros2_control plugin: coupled claw fingers (copied from Gurdy 3.0)
+third_party/gurdy3_vln            Gurdy 3.0 VLN library, vendored + pinned (never edit; scripts/vendor_gurdy3_vln.sh)
 docs/                             design.md, plan.md (results/ from S2 on)
 scripts/                          setup / test / check scripts
 ```
