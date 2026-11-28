@@ -28,3 +28,5 @@ belly_camera: false            # belly (down) camera + box detector (gurdy4_walk
                                # recentre and "object seen"; ground truth only for grading. Launch down_camera:=true
 vln: false                     # spoken routes (gurdy4_modes/vln.py on Gurdy 3.0's vendored VLN, third_party/gurdy3_vln):
                                # per-leg walk / fly, altitude, "fly over X", "land near X", refusals. Fake robot only so far
+wind_hold: false               # wind feed-forward from attitude (control.WindObserver) + authority-bounded, saturation-frozen
+                               # velocity integrator + position hold after arrival / during the climb. Numpy model only so far

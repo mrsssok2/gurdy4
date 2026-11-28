@@ -107,6 +107,59 @@ and 25, so the tuner chose the gentlest. The S0 placeholder gains (the gz X3 exa
   removes only part of the offset (ki_xy 0.05 is slow; i_max 0.5 m/s is just under what 6 m/s needs). Indoors there
   is no wind, so this does not matter for the first flight.
 
+### Wind (2026-11-28 night, numpy model, flag `wind_hold`, off)
+
+**Root cause of the wind offset** (INC-2026-11-28-15). The plugin is P-only on velocity: force = kv (v_cmd - v), with
+kv 4.5 N/(m/s). Holding against a drag F therefore needs a velocity bias F / kv: 0.52 m/s at 6 m/s (2.36 N). Three
+things prevented it:
+1. **Integrator authority.** The flight node's velocity integrator (`vi`, ki 1.5) was clipped at 0.5 m/s, below the
+   0.52 m/s needed. At 6 m/s it saturated and the hold kept drifting (637 mm after 40 s and growing). The clip was also
+   below what the plugin can use (m x 2 m/s^2 / kv = 0.66 m/s).
+2. **The i_zone gate.** The position loop's integrator only runs within 0.2 m of the setpoint. The offset a steady
+   wind creates exceeds that before it can act, so it never starts. This explains the 0.45 m of the first-flight
+   runner, which has no velocity integrator (0.52 / kp 1.2 = 0.44 m). `pos_integrator_steady` lifted the gate, but
+   with ki 0.05 and i_max 0.5 < 0.52 it could only partly remove the offset.
+3. **No position hold after arrival.** The manager commands zero velocity once within 5 cm of the goal, and none in
+   xy during the climb, so whatever the integrator lags is never corrected.
+
+**Fix (flag `wind_hold`):**
+* `control.WindObserver`: d_hat = m a - m g (R e3)_xy / (R e3)_z (the tilt not explained by acceleration), low-passed
+  over 0.4 s, fed forward as -d_hat / kv and clipped at the plugin's authority. It is an estimate, not an integrator of
+  an error, so it cannot wind up. The estimate is held while a foot touches and reset on disarm.
+* The integrator stays, for model error. It is clipped at the authority and frozen in any axis whose plugin
+  acceleration is saturated (anti-windup).
+* The manager holds the takeoff point during the climb and the goal after arrival (P 1.0, the goal-tracking gain).
+* NumpyRobot and RosRobot use the same law. **NOT RUN in Gazebo**, and not wired into the first-flight runner.
+
+**Hover hold at 0.6 m** (mean error over the last 10 s of 40 s; gusts = +50 % for 2 s every 6 s, +-30 % crosswind):
+
+| wind | flag off | flag on |
+|---|---|---|
+| 0 | 2 mm | 3 mm |
+| 2 m/s steady | 28 mm | 3 mm |
+| 2 m/s gusts | 37 mm (max 76) | 9 mm (max 37) |
+| 4 m/s steady | 47 mm | 3 mm |
+| 4 m/s gusts | 71 mm (max 171) | 22 mm (max 85) |
+| 6 m/s steady | **637 mm, drifting** | **3 mm** |
+| 6 m/s gusts | 437 mm (max 737) | 411 mm (max 753) |
+
+* **6 m/s gusts are not fixed.** The 9 m/s peaks need about 4.2 N; the plugin's 2 m/s^2 limit gives 2.95 N. That is
+  the controller's acceleration limit, not the observer. Raising the limit would be a gains change, not done here.
+* **Claw carry in wind is WORSE with the flag.** The full offline claw mission, wind on whenever armed, landing over
+  the box (20 mm limit):
+
+| wind | flag off | flag on |
+|---|---|---|
+| 0 | PASS, 3.8 mm | PASS, 7.5 mm |
+| 2 m/s steady | PASS, 4.5 mm | **FAIL**, 19.8 mm (claw missed) |
+| 2 m/s gusts | PASS, 14.3 mm | FAIL, 27.4 mm |
+| 4 m/s | FAIL, 98 / 110 mm | FAIL, 56 / 107 mm |
+| 6 m/s | FAIL, no landing over the box | FAIL |
+
+  Not root-caused. The likely cause is the observer lag (0.4 s plus the 0.1 s acceleration filter) misreading the
+  approach deceleration and the touchdown as wind. **Keep `wind_hold` off for claw runs.** The landing over an object
+  in wind > 2 m/s fails either way.
+
 ## 6. Limits (honest)
 
 * No ground effect, blade flapping, prop wash on the legs and claw, rotor-rotor interaction or vibration.

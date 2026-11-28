@@ -346,6 +346,17 @@ class ModeManager:
             self.robot.walk(0.0, 0.0)
             self._set(Mode.STANDING, f"battery {s.battery_pct:.0f} %: critical, stopped")
 
+    def _hold_v(self, s):
+        """Flag wind_hold: P position hold (gain 1.0, the goal-tracking gain; capped at the cruise speed) on the takeoff
+        point / the last goal. Off: zero velocity, as before (a wind offset after arrival was never corrected)."""
+        hold = getattr(self, "_hold_xy", None)
+        if not self.flags.get("wind_hold") or hold is None:
+            return 0.0, 0.0
+        dx, dy = hold[0] - s.x, hold[1] - s.y
+        d = math.hypot(dx, dy)
+        v = min(self.rcfg["speeds"]["fly_mps"], 1.0 * d)
+        return (v * dx / d, v * dy / d) if d > 1e-6 else (0.0, 0.0)
+
     def _fly_step(self, s, f):
         climb = self.rcfg["speeds"]["climb_mps"]
         if self.mode == Mode.TAKEOFF and self.takeoff_stage == "legs":
@@ -355,6 +366,7 @@ class ModeManager:
                     self._cancel_takeoff(f"stance lost while moving the legs ({s.feet_contact} feet, tilt {s.tilt_deg:.1f} deg)")
                     return
                 self.robot.arm()
+                self._hold_xy = (s.x, s.y)            # flag wind_hold: the climb holds the takeoff point
                 self.robot.enable_flight_controller(True)
                 self.takeoff_stage = "climb"
                 self._phase_t0 = self._t
@@ -364,7 +376,8 @@ class ModeManager:
             return
         if self.mode == Mode.TAKEOFF:
             err = self._target_alt - s.z
-            self.robot.set_velocity(0.0, 0.0, max(-climb, min(climb, 2.0 * err)))
+            hx, hy = self._hold_v(s)
+            self.robot.set_velocity(hx, hy, max(-climb, min(climb, 2.0 * err)))
             if abs(err) < 0.05 and abs(s.vz) < 0.1:
                 self._set(Mode.FLYING, f"at {s.z:.2f} m")
             elif self._t - self._phase_t0 > f["takeoff_timeout_s"]:
@@ -385,9 +398,11 @@ class ModeManager:
                 self.robot.set_velocity(vx, vy, max(-climb, min(climb, 2.0 * dz)))
                 if d < 0.05 and abs(dz) < 0.05:
                     self._goal = None
+                    self._hold_xy = (gx, gy)           # flag wind_hold: keep holding the goal after arrival
                     self._ev("arrived", f"({gx:.2f}, {gy:.2f}, {gz:.2f})")
             else:
-                self.robot.set_velocity(0.0, 0.0, 0.0)
+                hx, hy = self._hold_v(s)
+                self.robot.set_velocity(hx, hy, 0.0)
         elif self.mode in (Mode.LANDING, Mode.EMERGENCY_LAND):
             lx, ly = self._land_xy
             dx, dy = lx - s.x, ly - s.y

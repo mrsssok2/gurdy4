@@ -221,6 +221,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   (`quad_model.py`): idle 60 s 0.0 mm, a 1 N push creeps 1.30 mm/s (continuous damper 1.25). All offline tests and the
   dry runs of the queued walk / vision checks, the claw mission and held-out v2 pass on it (Gazebo physics untouched).
   Variant world `lab4_air_fetch` (+ a 5 cm box for VLN fetch), base lab4_air unchanged.
+* 2026-11-28 night, wind on the numpy model (`docs/flight_control.md` "Wind", INC-2026-11-28-15): the offset came
+  from the velocity integrator's 0.5 m/s clip (6 m/s needs 0.52), the position integrator's i_zone gate, and no
+  position hold after arrival. Flag `wind_hold` (off): wind feed-forward from attitude + an authority-bounded,
+  saturation-frozen integrator + position hold. Hover at 6 m/s steady: 637 mm (drifting) -> 3 mm; 6 m/s gusts NOT
+  fixed (plugin force limit). **The claw landing in wind is worse with the flag** (2 m/s: fail vs pass): keep it off for
+  claw runs. NOT RUN in Gazebo.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

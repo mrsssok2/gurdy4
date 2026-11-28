@@ -210,3 +210,47 @@ def load_gains(path=None):
                   max_tilt_deg=vc["max_tilt_deg"])
     pg = PosGains(**{k: pl[k] for k in ("kp_xy", "ki_xy", "kp_z", "ki_z", "i_max", "v_max_xy", "v_up", "v_down")})
     return vg, pg
+
+
+class WindObserver:
+    """Wind / disturbance feed-forward for the flight node (flag wind_hold; the plugin itself is P-only on velocity).
+
+    The external horizontal force (wind drag, a payload offset) is estimated from what the robot measures anyway:
+        d_hat = m a  -  F_thrust,h          F_thrust,h = m g (R e3)_xy / (R e3)_z    (level flight: thrust = weight)
+    i.e. "the body tilts into the wind, and the tilt not explained by acceleration is the disturbance". It is low-passed
+    (tau) and fed forward as a velocity bias v_ff = -d_hat / kv, so the plugin's force kv (v_cmd + v_ff - v) cancels it
+    without first needing a position or velocity error. A pure estimate (not an integrator of an error), so it cannot
+    wind up; it is clipped at the plugin's authority (m x max_lin_acc / kv per axis: beyond that the plugin saturates
+    whatever it is told). Root cause it fixes: docs/flight_control.md 5 (INC-2026-11-28-15)."""
+
+    def __init__(self, mass, kv, max_lin_acc, tau=0.4):
+        self.mass, self.kv = float(mass), np.asarray(kv, float)[:2]
+        self._acc = np.asarray(max_lin_acc, float)[:2]
+        self.lim = self.mass * self._acc / self.kv
+        self.tau = tau
+        self.d = np.zeros(2)
+        self._v = None
+        self.a = np.zeros(2)
+
+    def reset(self):
+        self.d[:] = 0.0
+        self._v = None
+        self.a[:] = 0.0
+
+    def update(self, v, R, dt, mass=None):
+        if mass is not None:                                      # the payload changes the mass (and the authority)
+            self.mass = float(mass)
+            self.lim = self.mass * self._acc / self.kv
+        v = np.asarray(v, float)[:2]
+        if self._v is not None and dt > 0:
+            k = min(1.0, dt / 0.1)
+            self.a += k * ((v - self._v) / dt - self.a)          # 0.1 s low-pass on the differentiated velocity
+        self._v = v.copy()
+        b3 = np.asarray(R, float)[:, 2]
+        f_h = self.mass * G * b3[:2] / max(b3[2], 0.5)
+        d_meas = self.mass * self.a - f_h
+        self.d += min(1.0, dt / self.tau) * (d_meas - self.d)
+        return np.clip(-self.d / self.kv, -self.lim, self.lim)
+
+    def authority(self):
+        return self.lim

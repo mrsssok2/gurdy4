@@ -257,6 +257,34 @@ class RosRobot:
         self._fh = self._feet_heights()
         return self._fh
 
+    def _wind_hold(self, st, S, dt):
+        """Flag wind_hold (same law as NumpyRobot._wind_hold): wind feed-forward from attitude + the velocity
+        integrator, clipped at the plugin's authority and frozen while its acceleration is saturated; the estimate is
+        held while a foot touches. NOT RUN in Gazebo."""
+        from gurdy4_flight.control import WindObserver, load_gains
+        if getattr(self, "_vg", None) is None:
+            self._vg = load_gains()[0]
+        from gurdy4_modes.state import total_mass
+        mass = total_mass(self.rcfg) + st.payload_kg
+        if getattr(self, "_wo", None) is None:
+            self._wo = WindObserver(mass, self._vg.velocity, self._vg.max_lin_acc)
+        r, p_, y = S.rpy
+        cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p_), math.sin(p_), math.cos(y), math.sin(y)
+        R = np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                      [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                      [-sp, cp * sr, cp * cr]])
+        if st.feet_contact > 0:
+            ff = np.clip(-self._wo.d / self._wo.kv, -self._wo.lim, self._wo.lim)
+        else:
+            ff = self._wo.update(S.v, R, dt, mass=mass)
+        lim = np.array([*self._wo.lim, 0.5])
+        ff3 = np.array([ff[0], ff[1], 0.0])
+        a_cmd = np.array(self._vg.velocity) * (self.cmd + self.vi + ff3 - S.v) / mass
+        free = np.abs(a_cmd) < np.array(self._vg.max_lin_acc)
+        if st.feet_contact == 0:
+            self.vi = np.clip(self.vi + self.ki_v * (self.cmd - S.v) * dt * free, -lim, lim)
+        return self.cmd + self.vi + ff3
+
     def _feet_heights(self):
         n = self.rcfg["legs"]["count"]
         q = None if self.s.rigid else self._q_meas()
@@ -294,6 +322,7 @@ class RosRobot:
 
     def disarm(self):
         self.armed = self.ctrl = False
+        self._wo = None                                  # flag wind_hold: a new wind estimate for the next flight
         self.cmd[:] = 0
         self.s.send_twist(0, 0, 0, False)
 
@@ -403,9 +432,12 @@ class RosRobot:
                 self._grasp_xy = None
         st = self.state()
         if self.ctrl and self.armed:
-            if st.feet_contact == 0:
-                self.vi = np.clip(self.vi + self.ki_v * (self.cmd - S.v) * dt, -0.5, 0.5)
-            vw = self.cmd + self.vi
+            if self.flags.get("wind_hold"):
+                vw = self._wind_hold(st, S, dt)
+            else:
+                if st.feet_contact == 0:
+                    self.vi = np.clip(self.vi + self.ki_v * (self.cmd - S.v) * dt, -0.5, 0.5)
+                vw = self.cmd + self.vi
             yaw = S.rpy[2]
             c, s_ = math.cos(yaw), math.sin(yaw)
             S.send_twist(c * vw[0] + s_ * vw[1], -s_ * vw[0] + c * vw[1], vw[2], True)

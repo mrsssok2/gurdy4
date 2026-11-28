@@ -30,7 +30,7 @@ from gurdy4_modes.state import RobotState, stand_power_w, walk_power_w  # noqa: 
 from gurdy4_walk.claw import Claw, MockClawPlant  # noqa: E402
 from gurdy4_walk.leg_sequence import LegSequence  # noqa: E402
 
-from .control import VelocityController, load_gains  # noqa: E402
+from .control import VelocityController, WindObserver, load_gains  # noqa: E402
 from .quad_model import QuadModel, make_params  # noqa: E402
 
 
@@ -126,6 +126,7 @@ class NumpyRobot:
         self.log.append("arm")
 
     def disarm(self):
+        self._wo = None                                  # flag wind_hold: a new wind estimate for the next flight
         self.armed, self.ctrl = False, False
         self.vc.enable(False)
         self.cmd[:] = 0.0
@@ -239,6 +240,28 @@ class NumpyRobot:
                      rng=self._cam_rng)
         self.vision.update(img, (float(m.p[0]), float(m.p[1]), float(m.p[2])), rpy, (0.0, 0.0), self.t)
 
+    def _wind_hold(self, v_meas, dt):
+        """Flag wind_hold: wind feed-forward (control.WindObserver) + the velocity integrator for what is left, with
+        anti-windup: clipped at the plugin's authority (m max_lin_acc / kv, xy) and frozen in an axis whose plugin
+        acceleration is saturated. Ground contact resets the observer (the feet forces are not wind)."""
+        m = self.m
+        if getattr(self, "_wo", None) is None:
+            self._wo = WindObserver(m.P.mass, self.vg.velocity, self.vg.max_lin_acc)
+        if m.contacts.sum() > 0:
+            # feet touching: the contact forces are not wind, so the estimate is HELD (not updated). It was reset here
+            # first, which dropped the wind compensation at the first foot contact of a windy landing: the robot was
+            # pushed 10 cm off and the landing timed out (wind bench, 6 m/s). Reset on disarm.
+            ff = np.clip(-self._wo.d / self._wo.kv, -self._wo.lim, self._wo.lim)
+        else:
+            ff = self._wo.update(v_meas, m.R, dt, mass=m.P.mass)
+        lim = np.array([*self._wo.lim, 0.5])
+        vw = self.cmd + self.vi + np.array([ff[0], ff[1], 0.0])
+        a_cmd = np.array(self.vg.velocity) * (vw - v_meas) / m.P.mass
+        free = np.abs(a_cmd) < np.array(self.vg.max_lin_acc)
+        if m.contacts.sum() == 0:
+            self.vi = np.clip(self.vi + self.ki_v * (self.cmd - v_meas) * dt * free, -lim, lim)
+        return self.cmd + self.vi + np.array([ff[0], ff[1], 0.0])
+
     def _substep(self, dt):
         m = self.m
         self.t += dt
@@ -269,9 +292,12 @@ class NumpyRobot:
         if self._k % self.div == 0:
             if airborne_ctrl:
                 v_meas = m.v + (self.rng.normal(0, self.noise_v, 3) if self.noise_v else 0.0)
-                if m.contacts.sum() == 0:           # integrate only in the air (on the ground it would wind up)
-                    self.vi = np.clip(self.vi + self.ki_v * (self.cmd - m.v) * dt * self.div, -0.5, 0.5)
-                vw = self.cmd + self.vi
+                if self.flags.get("wind_hold"):
+                    vw = self._wind_hold(v_meas, dt * self.div)
+                else:
+                    if m.contacts.sum() == 0:           # integrate only in the air (on the ground it would wind up)
+                        self.vi = np.clip(self.vi + self.ki_v * (self.cmd - m.v) * dt * self.div, -0.5, 0.5)
+                    vw = self.cmd + self.vi
                 yaw = math.atan2(m.R[1, 0], m.R[0, 0])
                 c, s = math.cos(yaw), math.sin(yaw)
                 self.vc.command(c * vw[0] + s * vw[1], -s * vw[0] + c * vw[1], vw[2])
