@@ -160,7 +160,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   **RL v5 for Kaggle:** reward on the velocity averaged per gait cycle, residual over the gentle crawl, fixed steps,
   15-min checkpoints, resumable. Bundle via `scripts/make_kaggle_bundle.sh`, notebook in `rl/kaggle/`, local eval via
   `scripts/eval_kaggle_ckpt.sh`. NOT RUN (no MuJoCo on the host; the notebook's smoke test is its first run).
-* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Kaggle run; then S2 / S3.
+* 2026-11-28 RL v5 moves to **Google Colab** (Kaggle unavailable): `rl/colab/gurdy4_rl_v5_colab.ipynb` + README. The
+  same bundle and script; checkpoints and auto-resume on Drive (`MyDrive/gurdy4/runs/v5`); a session budget under
+  4 h (`--max-minutes`); progress every 3 min. NOT RUN.
+* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

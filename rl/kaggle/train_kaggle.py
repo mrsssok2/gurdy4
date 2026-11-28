@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gurdy 4.0 RL v5 training for a FREE Kaggle notebook (self-contained in the upload bundle; no secrets, no network
+"""Gurdy 4.0 RL v5 training for a FREE Kaggle or Google Colab notebook (self-contained in the upload bundle; no secrets, no network
 beyond the pip install in the notebook).
 
 * Reward v5 (rl/reward_v5.py + rl/walk_env.py): velocity averaged over each gait cycle, exponential kernels; torque /
@@ -8,7 +8,9 @@ beyond the pip install in the notebook).
   a session at its time limit): checkpoints/latest.zip + vecnorm_latest.pkl + state.json, plus a numbered copy.
 * Resume-safe: if OUT/checkpoints/latest.zip exists it continues from there; --resume DIR copies a previous session's
   output (added to the new notebook as an input dataset) into OUT first. The step counter continues (no restart).
-* --baselines: before training, measures the scripted crawls (v1, gentle) in MuJoCo (torque % of rating, tracking per
+* --max-minutes: this session's training budget (free Colab: keep the session under ~4 h). At the budget it saves and
+  exits cleanly; the next session resumes. --print-min: a progress line every few minutes (not every rollout).
+* --baselines: before training (skipped if OUT/baselines.json already exists, e.g. on a resumed session), measures the scripted crawls (v1, gentle) in MuJoCo (torque % of rating, tracking per
   gait cycle, falls): the torque study's predictions become numbers (docs/gait_torque_study.md).
 * PPO with an MLP policy is CPU-bound (MuJoCo stepping); the GPU is not needed (--device cpu is the default).
 
@@ -62,6 +64,9 @@ def make_env(rank, reward, crawl):
 
 def baselines(out):
     """Scripted crawls alone (zero residual) in MuJoCo: the real torque numbers for the presets."""
+    if os.path.exists(os.path.join(out, "baselines.json")):
+        print("baselines: already measured (baselines.json), skipped", flush=True)
+        return json.load(open(os.path.join(out, "baselines.json")))
     import eval as E
     res = {}
     for crawl in ("v1", "gentle"):
@@ -128,6 +133,8 @@ def train(a):
         def __init__(self):
             super().__init__()
             self.next_ck = time.time() + 60 * a.ckpt_min
+            self.next_print = 0.0
+            self.deadline = t0 + 60 * a.max_minutes if a.max_minutes else None
             self.tacc, self.tn = {}, 0
 
         def _on_rollout_start(self):
@@ -145,7 +152,12 @@ def train(a):
             w.writerow([round(el / 60, 2), self.num_timesteps, round((self.num_timesteps - done0) / max(el, 1e-6)),
                         round(rew, 3), round(ln, 2), round(getattr(self, "ps", 1.0), 3), json.dumps(terms)])
             f.flush()
-            print(f"[{el / 60:6.1f} min] {self.num_timesteps:>10d} steps  ep_rew {rew:8.2f}", flush=True)
+            if time.time() >= self.next_print:
+                sps = (self.num_timesteps - done0) / max(el, 1e-6)
+                eta = (a.total_steps - self.num_timesteps) / max(sps, 1e-6) / 3600
+                print(f"[{el / 60:6.1f} min] {self.num_timesteps:>10d} / {a.total_steps} steps ({sps:.0f}/s, "
+                      f"{eta:.1f} h to go)  ep_rew {rew:8.2f}  ep_len {ln:5.1f} s", flush=True)
+                self.next_print = time.time() + 60 * a.print_min
             if time.time() >= self.next_ck:
                 save(f"{int(el // 60)}min_{self.num_timesteps}")
                 print(f"checkpoint at {self.num_timesteps} steps", flush=True)
@@ -156,6 +168,9 @@ def train(a):
                 for k, v in inf.get("terms", {}).items():
                     self.tacc[k] = self.tacc.get(k, 0.0) + float(v)
                 self.tn += 1
+            if self.deadline and time.time() >= self.deadline and not stop["flag"]:
+                print(f"session budget of {a.max_minutes:.0f} min reached: saving, resume in the next session", flush=True)
+                stop["flag"] = True
             return not stop["flag"] and self.num_timesteps < a.total_steps
 
     remaining = a.total_steps - model.num_timesteps
@@ -163,7 +178,7 @@ def train(a):
         if remaining > 0:
             model.learn(total_timesteps=remaining, callback=CB(), reset_num_timesteps=False)
     finally:
-        save(f"final_{model.num_timesteps}" if model.num_timesteps >= a.total_steps else "stopped")
+        save(f"final_{model.num_timesteps}" if model.num_timesteps >= a.total_steps else f"stopped_{model.num_timesteps}")
         f.close()
         venv.close()
         print(f"saved: {model.num_timesteps} / {a.total_steps} steps", flush=True)
@@ -183,7 +198,8 @@ def smoke(a):
     out = os.path.join(a.out, "smoke")
     shutil.rmtree(out, ignore_errors=True)
     for total in (20000, 30000):
-        b = argparse.Namespace(**{**vars(a), "out": out, "total_steps": total, "envs": 2, "ckpt_min": 60})
+        b = argparse.Namespace(**{**vars(a), "out": out, "total_steps": total, "envs": 2, "ckpt_min": 60,
+                                  "max_minutes": None, "print_min": 0.0})
         n = train(b)
         assert n >= total, (n, total)
     print("smoke: OK (train + resume)", flush=True)
@@ -195,6 +211,8 @@ def main(argv=None):
     ap.add_argument("--total-steps", type=int, default=30_000_000)
     ap.add_argument("--envs", type=int, default=max(2, (os.cpu_count() or 4)))
     ap.add_argument("--ckpt-min", type=float, default=15.0)
+    ap.add_argument("--max-minutes", type=float, default=None, help="this session's training budget (then save + exit)")
+    ap.add_argument("--print-min", type=float, default=3.0, help="minutes between progress lines")
     ap.add_argument("--reward", default="v5")
     ap.add_argument("--crawl", default="gentle", choices=["v1", "gentle"])
     ap.add_argument("--resume", default=None, help="a previous session's output dir (input dataset)")

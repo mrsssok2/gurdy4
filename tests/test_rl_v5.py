@@ -117,3 +117,24 @@ def test_env_and_eval_wiring_for_v5_and_the_crawl_preset():
     assert 'c.get("crawl", "v1")' in ev and "--crawl" in ev
     sh = (ROOT / "scripts/eval_kaggle_ckpt.sh").read_text()
     assert "gurdy4_gpu_lock" in sh and "--scripted --crawl gentle" in sh and "compare_runs.py" in sh
+
+
+def test_colab_notebook_drive_resume_and_session_budget():
+    nb = json.loads((ROOT / "rl/colab/gurdy4_rl_v5_colab.ipynb").read_text())
+    assert nb["nbformat"] == 4
+    code = [c for c in nb["cells"] if c["cell_type"] == "code"]
+    text = "".join("".join(c["source"]) for c in code)
+    for need in ("drive.mount('/content/drive')", "/content/drive/MyDrive/gurdy4", "gurdy4_rl_v5.zip", "runs/v5",
+                 "mujoco==3.3.0", "gymnasium==1.0.0", "stable-baselines3==2.4.1", "--smoke", "--baselines",
+                 "--ckpt-min 15", "--max-minutes {MAXMIN}", "--out {OUT}", "--crawl gentle"):
+        assert need in text, need
+    budget = int(re.search(r"SESSION_BUDGET_MIN = (\d+)", text).group(1))
+    assert budget < 240                                         # the whole session stays under ~4 h
+    for c in code:                                              # every cell compiles once the IPython lines are removed
+        py = "\n".join(l for l in "".join(c["source"]).splitlines() if not l.lstrip().startswith(("!", "%")))
+        compile(py, "cell", "exec")
+    tk = (ROOT / "rl/kaggle/train_kaggle.py").read_text()
+    assert "--max-minutes" in tk and "--print-min" in tk
+    assert "already measured (baselines.json), skipped" in tk and 'f"stopped_{model.num_timesteps}"' in tk
+    readme = (ROOT / "rl/colab/README.md").read_text()
+    assert "Run all" in readme and "eval_kaggle_ckpt.sh" in readme and "My Drive/gurdy4/gurdy4_rl_v5.zip" in readme
