@@ -50,16 +50,23 @@ class WalkEnv(gym.Env):
                  obs_noise=True, render=False, reward="v1", render_size=(360, 480), crawl="v1"):
         self.version = reward
         self.W = {"v2": W2, "v3": W3, "v4": W3, "v5": W3}.get(reward, W)
+        if reward == "v6":
+            from reward_v6 import W6_EXTRA
+            self.W = dict(W3, **W6_EXTRA)
         self.scale = SCALE2 if reward in ("v2", "v3") else SCALE
-        if reward in ("v4", "v5"):
+        if reward in ("v4", "v5", "v6"):
             self.scale = np.full(12, RES_SCALE)
         self.m = mujoco.MjModel.from_xml_path(MODEL)
         self.d = mujoco.MjData(self.m)
-        if reward in ("v4", "v5"):
+        self.cmd_lim = CMD_LIM
+        if reward in ("v4", "v5", "v6"):
             from crawl import Crawl
             self.crawl = Crawl(self.m, preset=crawl)     # "v1" (measured) or "gentle" (flag gentle_crawl)
             gait_period = self.crawl.t_cycle               # the policy's gait clock = the crawl cycle
-        if reward == "v5":
+        if reward == "v6":
+            from reward_v6 import cmd_limits
+            self.cmd_lim = cmd_limits(self.crawl.speed_capacity())   # commands the base crawl can serve
+        if reward in ("v5", "v6"):
             from reward_v5 import CycleAverage
             self.cyc = CycleAverage(round(gait_period / (self.m.opt.timestep * 10)))
         m = self.m
@@ -115,17 +122,17 @@ class WalkEnv(gym.Env):
 
     def _sample_cmd(self):
         r = self.np_random
-        if self.version in ("v3", "v4", "v5"):
+        if self.version in ("v3", "v4", "v5", "v6"):
             if r.random() < self.zero_prob:
                 return np.zeros(3)
             c = np.zeros(3)
             if r.random() < 0.5:                          # axis-aligned, >= 50 % of the limit
                 ax = int(r.integers(3))
-                c[ax] = r.choice([-1, 1]) * r.uniform(0.5, 1.0) * CMD_LIM[ax]
+                c[ax] = r.choice([-1, 1]) * r.uniform(0.5, 1.0) * self.cmd_lim[ax]
             else:                                         # mixed, the largest component >= 50 % of its limit
-                c = r.uniform(-1, 1, 3) * CMD_LIM
-                k = int(np.argmax(np.abs(c) / CMD_LIM))
-                c[k] = np.sign(c[k] or 1.0) * max(abs(c[k]), 0.5 * CMD_LIM[k])
+                c = r.uniform(-1, 1, 3) * self.cmd_lim
+                k = int(np.argmax(np.abs(c) / self.cmd_lim))
+                c[k] = np.sign(c[k] or 1.0) * max(abs(c[k]), 0.5 * self.cmd_lim[k])
             return c
         if r.random() < self.zero_prob:
             return np.zeros(3)
@@ -152,7 +159,7 @@ class WalkEnv(gym.Env):
             q = q + r.normal(0, 0.01, len(q))
             qd = qd + r.normal(0, 0.05, len(qd))
         ph = 2 * np.pi * (self.steps * self.dt / self.gait_period)
-        cmd = self.cmd if (self.version not in ("v2", "v3", "v4", "v5") or self.steps * self.dt > WARMUP_S) else np.zeros(3)
+        cmd = self.cmd if (self.version not in ("v2", "v3", "v4", "v5", "v6") or self.steps * self.dt > WARMUP_S) else np.zeros(3)
         return np.concatenate([g, gyro, v, q, qd, self.prev_a, cmd / CMD_LIM, [np.sin(ph), np.cos(ph)]]).astype(np.float32)
 
     # ---------------------------------------------------------------- gym
@@ -173,32 +180,37 @@ class WalkEnv(gym.Env):
         self.fixed = fixed is not None
         self.cmd = np.asarray(fixed, float) if self.fixed else self._sample_cmd()
         self.max_ratio = np.zeros(m.nu)
-        if self.version in ("v4", "v5"):
+        if self.version in ("v4", "v5", "v6"):
             self.crawl.q_prev[:] = 0.0
-        if self.version == "v5":
+        if self.version in ("v5", "v6"):
             self.cyc.reset()
         return self._obs(), {"command": self.cmd.copy()}
 
     def step(self, action):
         m, d = self.m, self.d
         a = np.clip(np.asarray(action, float), -1, 1)
-        if self.version in ("v4", "v5"):
+        if self.version in ("v4", "v5", "v6"):
             t = self.steps * self.dt
             ceff = self.cmd if t > WARMUP_S else np.zeros(3)
             base = self.crawl.q(t, ceff)
         else:
             base = self.q_stance
         d.ctrl[:] = np.clip(base + self.scale * a, self.lo, self.hi)
-        energy, over, tsq = 0.0, 0.0, 0.0
+        energy, over, tsq, hinge = 0.0, 0.0, 0.0, 0.0
+        step_max = np.zeros(m.nu)
         for _ in range(self.n_sub):
             mujoco.mj_step(m, d)
             tau = d.actuator_force
             energy += float(np.sum(np.abs(tau * d.qvel[self.vadr]))) / self.n_sub
             ratio = np.abs(tau) / self.tau_max
             self.max_ratio = np.maximum(self.max_ratio, ratio)
-            if self.version in ("v2", "v3", "v4", "v5"):
+            if self.version in ("v2", "v3", "v4", "v5", "v6"):
                 over += float(np.mean(np.maximum(0.0, ratio - 0.5) ** 2)) / self.n_sub
                 tsq += float(np.mean(ratio ** 2)) / self.n_sub
+                if self.version == "v6":
+                    from reward_v6 import torque_hinge
+                    hinge += torque_hinge(ratio) / self.n_sub
+                    step_max = np.maximum(step_max, ratio)
             else:
                 over += float(np.sum(np.maximum(0.0, ratio - 0.5) ** 2)) / self.n_sub
         self.steps += 1
@@ -210,13 +222,13 @@ class WalkEnv(gym.Env):
         c, bad = self._contacts()
         tilt = np.degrees(np.arccos(np.clip(-g[2], -1, 1)))
         fallen = bool(bad or tilt > 50 or d.qpos[2] < 0.08)
-        cv = self.cmd if self.steps * self.dt > (WARMUP_S if self.version in ("v2", "v3", "v4", "v5") else 0.0) else np.zeros(3)
+        cv = self.cmd if self.steps * self.dt > (WARMUP_S if self.version in ("v2", "v3", "v4", "v5", "v6") else 0.0) else np.zeros(3)
         moving = bool(np.any(np.abs(cv) > 1e-6))
         s_v = max(self.kappa * np.linalg.norm(cv[:2]), 0.03)
         s_w = max(self.kappa * abs(cv[2]), 0.1)
         track = np.exp(-np.sum((self.track[:2] - cv[:2]) ** 2) / s_v ** 2 - (self.track[2] - cv[2]) ** 2 / s_w ** 2)
         td = c & ~self.prev_c
-        if self.version in ("v3", "v4", "v5"):            # swing of 0.2-0.4 s rewarded, shorter penalised
+        if self.version in ("v3", "v4", "v5", "v6"):            # swing of 0.2-0.4 s rewarded, shorter penalised
             air_bonus = float(np.sum(np.minimum(self.air[td] + self.dt, 0.4) - 0.2))
         else:
             air_bonus = float(np.sum(self.air[td] + self.dt - 0.15))
@@ -231,7 +243,16 @@ class WalkEnv(gym.Env):
             foot_slip=float(np.sum(np.sum(fv ** 2, axis=1)[c])),
             air_time=air_bonus if moving else 0.0,
             stand_still=0.0 if moving else float(np.sum(np.abs(d.qpos[self.qadr] - self.q_stance))))
-        if self.version == "v5":
+        if self.version == "v6":
+            from reward_v6 import fidget, peak90, tracking_terms6
+            del terms["track"]
+            cm = self.cyc.push([v[0], v[1], w[2]])
+            terms["track_lin"], terms["track_yaw"], terms["still"] = tracking_terms6(cm, cv, self.cmd_lim)
+            terms["torque"] = tsq
+            terms["torque_hinge"] = hinge
+            terms["peak90"] = peak90(step_max)
+            terms["fidget"] = fidget(a, moving)
+        elif self.version == "v5":
             from reward_v5 import tracking_terms
             del terms["track"]
             cm = self.cyc.push([v[0], v[1], w[2]])     # velocity averaged over the last gait cycle

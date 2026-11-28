@@ -1,0 +1,11 @@
+{
+ "num_timesteps": 3731340,
+ "wall_s_this_session": 2101,
+ "reward": "v6",
+ "crawl": "gentle25",
+ "envs": 10,
+ "total_steps": 30000000,
+ "seed": 0,
+ "n_steps": 1024,
+ "batch_size": 2560
+}

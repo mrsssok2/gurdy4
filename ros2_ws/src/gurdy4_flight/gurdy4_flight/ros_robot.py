@@ -150,6 +150,11 @@ class RosRobot:
         self.diag: dict = {}
         self.seq = None
         self._grasp_xy = None         # claw (body) xy when the claw reported secured
+        self.gait = None
+        if flags.get("gentle_crawl") and not sess.rigid:      # scripted gentle25 crawl instead of teleported walking
+            from gurdy4_walk.crawl_gait import CrawlGait
+            self.gait = CrawlGait()
+            self.teleport_walk = False
         self.teleport_to(*start_xy)
 
     def _height(self):
@@ -341,6 +346,16 @@ class RosRobot:
             self.diag["leg_sequence"] = {"phase": self.seq.label, "log": self.seq.log[-6:], "fault": self.seq.fault}
             if self.seq.done:
                 self.seq, self.legs_moving = None, False
+            return self._step_rest(dt)
+        if self.gait is not None and not self.legs_moving and (any(self.walk_cmd) or self.gait.active):
+            vx, vy = self.walk_cmd                        # world frame (missions) -> body frame for the crawl
+            yaw = S.rpy[2]
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            tg = self.gait.targets(dt, (c * vx + s_ * vy, -s_ * vx + c * vy, 0.0))
+            for i, q in enumerate(tg):
+                for j, v in zip(LEG_JOINTS, q):
+                    self._pub_joint(f"{j}_{i}", v)
+            self.diag["gait"] = {"preset": self.gait.preset, "t": round(self.gait.t, 2), "active": self.gait.active}
             return self._step_rest(dt)
         if self.legs_moving:
             if self.s.rigid:

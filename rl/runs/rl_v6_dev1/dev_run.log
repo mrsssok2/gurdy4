@@ -1,0 +1,72 @@
+smoke env v1: reward 3.046 terms ['action_rate', 'air_time', 'alive', 'ang_xy', 'energy', 'fall', 'foot_slip', 'stand_still', 'still', 'tilt', 'torque', 'torque_over', 'track_lin', 'track_yaw', 'vz']
+smoke env gentle: reward 3.044 terms ['action_rate', 'air_time', 'alive', 'ang_xy', 'energy', 'fall', 'foot_slip', 'stand_still', 'still', 'tilt', 'torque', 'torque_over', 'track_lin', 'track_yaw', 'vz']
+[   0.0 min]       2048 / 20000 steps (1016/s, 0.0 h to go)  ep_rew    66.37  ep_len  12.0 s
+[   0.1 min]       4096 / 20000 steps (937/s, 0.0 h to go)  ep_rew    92.70  ep_len  12.0 s
+[   0.1 min]       6144 / 20000 steps (932/s, 0.0 h to go)  ep_rew    90.96  ep_len  12.0 s
+[   0.1 min]       8192 / 20000 steps (935/s, 0.0 h to go)  ep_rew    90.19  ep_len  12.0 s
+[   0.2 min]      10240 / 20000 steps (943/s, 0.0 h to go)  ep_rew    86.90  ep_len  12.0 s
+[   0.2 min]      12288 / 20000 steps (951/s, 0.0 h to go)  ep_rew    88.91  ep_len  12.0 s
+[   0.3 min]      14336 / 20000 steps (936/s, 0.0 h to go)  ep_rew    88.14  ep_len  12.0 s
+[   0.3 min]      16384 / 20000 steps (941/s, 0.0 h to go)  ep_rew    86.77  ep_len  12.0 s
+[   0.3 min]      18432 / 20000 steps (950/s, 0.0 h to go)  ep_rew    86.05  ep_len  12.0 s
+exported ckpt_final_20000: self-check {'onnx': 1.1920928955078125e-07, 'numpy': 1.2286718714671352e-07, 'python': 1.228671871744691e-07}
+saved: 20000 / 20000 steps
+resumed from /tmp/smoke/smoke/checkpoints/latest.zip at 20000 steps (2 envs, minibatch 512)
+[   0.0 min]      22048 / 30000 steps (856/s, 0.0 h to go)  ep_rew    84.85  ep_len  12.0 s
+[   0.1 min]      24096 / 30000 steps (851/s, 0.0 h to go)  ep_rew    86.31  ep_len  12.0 s
+[   0.1 min]      26144 / 30000 steps (873/s, 0.0 h to go)  ep_rew    87.80  ep_len  12.0 s
+[   0.2 min]      28192 / 30000 steps (889/s, 0.0 h to go)  ep_rew    85.97  ep_len  12.0 s
+exported ckpt_final_30000: self-check {'onnx': 1.1920928955078125e-07, 'numpy': 1.7847520661362637e-07, 'python': 1.7847520666913752e-07}
+saved: 30000 / 30000 steps
+smoke: export OK {'onnx': 1.1920928955078125e-07, 'numpy': 1.7847520661362637e-07, 'python': 1.7847520666913752e-07}
+smoke: OK (train + resume + export)
+[   0.1 min]      10240 / 30000000 steps (1771/s, 4.7 h to go)  ep_rew    83.49  ep_len  12.0 s
+PROJECTED: 30 M steps at 2043 steps/s = 4.1 h of training in all (4.0 h still to go, this session's 35 min ~ 4.3 M steps)
+[   3.2 min]     389120 / 30000000 steps (2043/s, 4.0 h to go)  ep_rew   110.54  ep_len  12.0 s
+exported ckpt_6min_727040: self-check {'onnx': 1.7881393432617188e-07, 'numpy': 1.6736693397856328e-07, 'python': 1.6736693403407443e-07}
+checkpoint at 727040 steps
+[   6.2 min]     747520 / 30000000 steps (1998/s, 4.1 h to go)  ep_rew   146.78  ep_len  12.0 s
+[   9.3 min]    1146880 / 30000000 steps (2063/s, 3.9 h to go)  ep_rew   207.16  ep_len  12.0 s
+exported ckpt_12min_1525760: self-check {'onnx': 2.086162567138672e-07, 'numpy': 2.0736852307523534e-07, 'python': 2.073685231307465e-07}
+checkpoint at 1525760 steps
+[  12.3 min]    1556480 / 30000000 steps (2115/s, 3.7 h to go)  ep_rew   282.62  ep_len  12.0 s
+[  15.3 min]    1986560 / 30000000 steps (2165/s, 3.6 h to go)  ep_rew   333.95  ep_len  12.0 s
+exported ckpt_18min_2355200: self-check {'onnx': 2.384185791015625e-07, 'numpy': 2.3058742787407382e-07, 'python': 2.3058742787407382e-07}
+checkpoint at 2355200 steps
+[  18.3 min]    2375680 / 30000000 steps (2160/s, 3.6 h to go)  ep_rew   379.68  ep_len  12.0 s
+[  21.4 min]    2641920 / 30000000 steps (2056/s, 3.7 h to go)  ep_rew   422.97  ep_len  12.0 s
+exported ckpt_24min_2867200: self-check {'onnx': 2.384185791015625e-07, 'numpy': 3.1691839841307967e-07, 'python': 3.169183982465462e-07}
+checkpoint at 2867200 steps
+[  24.5 min]    2887680 / 30000000 steps (1968/s, 3.8 h to go)  ep_rew   466.44  ep_len  12.0 s
+[  27.5 min]    3123200 / 30000000 steps (1895/s, 3.9 h to go)  ep_rew   470.19  ep_len  12.0 s
+exported ckpt_30min_3338240: self-check {'onnx': 2.384185791015625e-07, 'numpy': 2.2928537779520752e-07, 'python': 2.2928537773969637e-07}
+checkpoint at 3338240 steps
+[  30.5 min]    3368960 / 30000000 steps (1842/s, 4.0 h to go)  ep_rew   518.12  ep_len  12.0 s
+[  33.6 min]    3624960 / 30000000 steps (1798/s, 4.1 h to go)  ep_rew   527.47  ep_len  12.0 s
+session budget of 35 min reached: saving, resume in the next session
+exported ckpt_stopped_3731340: self-check {'onnx': 2.086162567138672e-07, 'numpy': 2.8784977790241584e-07, 'python': 2.8784977801343814e-07}
+saved: 3731340 / 30000000 steps
+ckpt_12min_1525760                       mean normalised cycle error 0.865 falls/min 0.0
+ckpt_18min_2355200                       mean normalised cycle error 0.868 falls/min 0.0
+ckpt_24min_2867200                       mean normalised cycle error 0.862 falls/min 0.0
+ckpt_30min_3338240                       mean normalised cycle error 0.875 falls/min 0.0
+ckpt_6min_727040                         mean normalised cycle error 0.888 falls/min 0.0
+ckpt_stopped_3731340                     mean normalised cycle error 0.885 falls/min 0.0
+best: ckpt_24min_2867200
+forward 0.10 m/s       v (+0.052, +0.001, -0.012) falls/min 0.0 torque/rating {'hip_yaw': 1.0, 'hip_pitch': 1.0, 'knee': 1.0}
+forward 0.15 m/s       v (+0.051, +0.001, -0.008) falls/min 0.0 torque/rating {'hip_yaw': 1.0, 'hip_pitch': 1.0, 'knee': 1.0}
+backward 0.10 m/s      v (-0.056, +0.001, +0.009) falls/min 0.0 torque/rating {'hip_yaw': 1.0, 'hip_pitch': 1.0, 'knee': 1.0}
+sideways 0.08 m/s      v (-0.003, +0.057, -0.004) falls/min 0.0 torque/rating {'hip_yaw': 1.0, 'hip_pitch': 1.0, 'knee': 1.0}
+turn 0.4 rad/s         v (-0.005, +0.004, +0.310) falls/min 0.0 torque/rating {'hip_yaw': 1.0, 'hip_pitch': 1.0, 'knee': 1.0}
+stand (zero command)   v (+0.000, +0.000, +0.001) falls/min 0.0 torque/rating {'hip_yaw': 0.9274611802847376, 'hip_pitch': 0.5894471245017637, 'knee': 0.4843845967962538}
+gif: 134 frames
+# Gurdy 4.0 walking eval: `rl_v6_dev1` / `ckpt_24min_2867200` (MuJoCo, deterministic, no obs noise)
+
+| scenario | command (vx, vy, wz) | mean (vx, vy, wz) | tracking error per gait cycle: |v_xy| m/s, |wz| rad/s | per-step error (stride surges incl.) | falls / min | torque % of rating, mean: yaw, pitch, knee | torque % max | steps with a joint > 90 % |
+|---|---|---|---|---|---|---|---|---|
+| forward 0.10 m/s | (0.1, 0.0, 0.0) | (+0.052, +0.001, -0.012) | 0.069, 0.012 | 0.156, 0.086 | 0.0 | 46, 24, 38 | 100, 100, 100 | 58 % |
+| forward 0.15 m/s | (0.15, 0.0, 0.0) | (+0.051, +0.001, -0.008) | 0.108, 0.011 | 0.179, 0.076 | 0.0 | 46, 24, 38 | 100, 100, 100 | 58 % |
+| backward 0.10 m/s | (-0.1, 0.0, 0.0) | (-0.056, +0.001, +0.009) | 0.070, 0.040 | 0.176, 0.117 | 0.0 | 46, 25, 41 | 100, 100, 100 | 63 % |
+| sideways 0.08 m/s | (0.0, 0.08, 0.0) | (-0.003, +0.057, -0.004) | 0.072, 0.040 | 0.170, 0.132 | 0.0 | 47, 23, 40 | 100, 100, 100 | 62 % |
+| turn 0.4 rad/s | (0.0, 0.0, 0.4) | (-0.005, +0.004, +0.310) | 0.065, 0.091 | 0.166, 0.138 | 0.0 | 55, 24, 44 | 100, 100, 100 | 63 % |
+| stand (zero command) | (0.0, 0.0, 0.0) | (+0.000, +0.000, +0.001) | 0.003, 0.001 | 0.013, 0.012 | 0.0 | 5, 14, 6 | 93, 59, 48 | 0 % |

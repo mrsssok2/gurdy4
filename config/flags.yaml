@@ -21,4 +21,6 @@ claw_recentre: false           # after the crouch, shift the body (feet planted,
                                # (held-out claw run 051223: the crouch drifted the body 27 mm; never secured)
 gentle_crawl: false            # walking gait preset "gentle" or "gentle25" (rl/crawl.py: 1.2 s cycle, 12 mm lift; 30 / 25 mm sway) instead
                                # of "v1". Measured (MuJoCo) forward: gentle 52 / 22 / 46 %, gentle25 46 / 19 / 41 % of rating, 0 falls,
-                               # 0.043 m/s (turning: hip yaw 54 %). docs/gait_torque_study.md
+                               # 0.043 m/s (turning: hip yaw 54 %). docs/gait_torque_study.md. Also: the Gazebo mission stack
+                               # walks with the scripted gentle25 crawl (gurdy4_walk/crawl_gait.py) instead of teleports on
+                               # joint-controlled legs; on per run in scripts/walk_check_test.sh

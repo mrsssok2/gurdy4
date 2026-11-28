@@ -21,7 +21,8 @@ for p in (ROOT, ROOT / "ros2_ws/src/gurdy4_modes", ROOT / "ros2_ws/src/gurdy4_wa
 from gurdy4_modes.config import load_all  # noqa: E402
 from gurdy4_modes.decision import LegInfo  # noqa: E402
 from gurdy4_modes.manager import ModeManager  # noqa: E402
-from gurdy4_modes.missions import CLAW_MISSION_FLAGS, Ctx, RouteLeg, RouteMission, claw_mission  # noqa: E402
+from gurdy4_modes.missions import (CLAW_MISSION_FLAGS, Ctx, Mission, RouteLeg, RouteMission, WaitStable, WalkTo,  # noqa: E402
+                                   claw_mission)
 from gurdy4_modes.mock import MockWorld, Obstacle  # noqa: E402
 from gurdy4_modes.state import TRANSITIONS, Mode  # noqa: E402
 
@@ -286,6 +287,50 @@ def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
     ok = all(ch["ok"] for ch in c.values())
     return {"test": "claw_mission", "pass": ok, "diag": getattr(r, "diag", {}), "episodes": {"claw": {"status": m.status, "reason": m.reason,
             "checks": c, "modes": rec.modes(), "log": m.log, "_trace": rec.trace_csv()}}}
+
+
+# ------------------------------------------------------------------ walk check (scripted gentle25 crawl)
+def run_walk(make_backend, T=None, seconds=None, extra_flags=None):
+    """Walk to each goal in turn on the robot's own legs (Gazebo: flag gentle_crawl -> CrawlGait, no teleport).
+    Offline (NumpyRobot) this checks the mission logic and the grader only: the numpy model does not run the gait."""
+    T = T or load_tests()
+    W = T["walk_check"]
+    P = W["pass"]
+    seconds = seconds or P["mission_time_max_s"] + 30
+    cfg, flags, rcfg = load_all(**(extra_flags or {}))
+    world = make_world(T)
+    r = make_backend(cfg, flags, rcfg, world, tuple(W["start"]))
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
+    goals = [tuple(g) for g in W["goals"]]
+    rec = Recorder(mm, r)
+    reached = []
+
+    class _Goal(WalkTo):
+        def done(self, c):
+            d = super().done(c)
+            if d:
+                s = c.mm.robot.state()
+                reached.append(math.hypot(s.x - self.x, s.y - self.y))
+            return d
+
+    m = drive(r, mm, Mission(Ctx(mm), [WaitStable()] + [_Goal(x, y) for x, y in goals]), rec, seconds)
+    c = {}
+    _check(c, "completed", m.status == "done", 1, m.status == "done")
+    ge = max(reached) if len(reached) == len(goals) else math.inf
+    _check(c, "goal_err_m", ge, P["goal_err_m"], ge <= P["goal_err_m"], "m")
+    _check(c, "tilt_max_deg", rec.max_tilt, P["tilt_max_deg"], rec.max_tilt <= P["tilt_max_deg"], "deg")
+    path = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip([tuple(W["start"])] + goals, goals))
+    starts = [t for t, e in m.log if e.startswith("start: walk to")]
+    t_walk = (m.log[-1][0] - starts[0]) if starts and m.status == "done" else None
+    v = path / t_walk if t_walk else 0.0
+    _check(c, "mean_speed_mps", v, P["mean_speed_min_mps"], v >= P["mean_speed_min_mps"], "m/s")
+    _check(c, "mission_time_s", rec.t, P["mission_time_max_s"], rec.t <= P["mission_time_max_s"], "s")
+    _safety(c, rec, P)
+    ok = all(ch["ok"] for ch in c.values())
+    return {"test": "walk_check", "pass": ok, "diag": getattr(r, "diag", {}), "episodes": {"walk": {
+        "status": m.status, "reason": m.reason, "checks": c, "modes": rec.modes(), "log": m.log,
+        "_trace": rec.trace_csv()}}}
 
 
 # ------------------------------------------------------------------ offline backend factory

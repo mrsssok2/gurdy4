@@ -45,6 +45,19 @@ claw_mission:
 # HELD-OUT scenarios (CLAUDE.md rule 1). COMMITTED 2026-11-28 BEFORE ANY RUN of them; never tuned on. Selected with
 # GURDY4_HELDOUT=1 (scripts/heldout_runs.sh). Only the scenario keys below differ from the dev scenarios above; the
 # PASS thresholds are the dev blocks above, unchanged (mission_runs.load_tests copies nothing from here into "pass").
+walk_check:                         # COMMITTED 2026-11-28 BEFORE ANY RUN: the scripted gentle25 crawl on joint-controlled
+                                    # legs in Gazebo (flag gentle_crawl, this run only), no teleport. MuJoCo measured
+                                    # 0.043 m/s forward / 0.048 sideways, 0 falls (rl/runs/scripted_crawl_gentle25)
+  start: [0.0, 0.0]
+  goals: [[0.5, 0.0], [0.5, 0.3]]   # 0.5 m forward, then 0.3 m sideways (the crawl does not turn)
+  pass:
+    goal_err_m: 0.10                # at each goal (WalkTo stops inside 0.05)
+    tilt_max_deg: 15.0
+    mean_speed_min_mps: 0.02        # path 0.8 m / walking time: under half the MuJoCo speed fails
+    mission_time_max_s: 90.0
+    motors_off_in_air: 0
+    illegal_transitions: 0
+
 heldout:
   mode_switch:
     start: [0.5, -0.5]

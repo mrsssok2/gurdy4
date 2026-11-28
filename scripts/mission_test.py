@@ -17,19 +17,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
 
-from gurdy4_flight.mission_runs import offline_backend, run_claw, run_mode_switch, summary_md  # noqa: E402
+from gurdy4_flight.mission_runs import offline_backend, run_claw, run_mode_switch, run_walk, summary_md  # noqa: E402
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mission", choices=["mode_switch", "claw"], required=True)
+    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk"], required=True)
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--world", default="empty")
     a = ap.parse_args(argv)
     out = a.out or ROOT / "results" / f"{a.mission}_test" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    run = run_mode_switch if a.mission == "mode_switch" else run_claw
+    run = {"mode_switch": run_mode_switch, "claw": run_claw, "walk": run_walk}[a.mission]
     import os
     extra = {f: True for f in os.environ.get("GURDY4_RUN_FLAGS", "").replace(",", " ").split()}   # this run only
     if a.offline:

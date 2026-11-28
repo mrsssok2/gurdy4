@@ -186,6 +186,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     a laptop dev run;
   * exports via `scripts/rl_export_portable.sh` (np2 image build failed on the network). Checked in the ROS Jazzy
     image (numpy 1.26): PASS, 3e-7.
+* 2026-11-28 RL v6 + gentle25 in the mission stack:
+  * reward v6 (`rl/reward_v6.py`): command range = gentle25 capability, torque hinge > 50 % weighted like tracking,
+    a > 90 % step term, yaw kernel 0.005, a zero-command fidget penalty;
+  * laptop dev run `rl_v6_dev1` (35 min, 3.7 M steps): eval 0.888 -> 0.862 -> 0.885, flat, and never below the
+    scripted gentle25 crawl (0.797). Torque held at the base level (48 / 24 / 40 %); peaks unchanged. **No Colab**
+    (`docs/results/2026-11-28g_rl_v6_dev1.md`);
+  * Gazebo: `gurdy4_walk/crawl_gait.py` (gentle25) drives the joint-controlled legs instead of teleports when
+    `gentle_crawl` is on. New walk check: `scripts/walk_check_test.sh` (thresholds committed first). The offline dry run
+    passes (logic only); queued for 2026-11-29 02:30 UTC under the lock. NOT RUN in Gazebo.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
