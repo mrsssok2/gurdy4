@@ -13,3 +13,6 @@ log/
 /results/
 rl/runs/*/checkpoints/
 /dist/
+rl/runs/*/_download/
+rl/runs/*/export/*
+!rl/runs/colab_v5_s1/export/ckpt_15min_282624/

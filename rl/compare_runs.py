@@ -20,17 +20,18 @@ def summary(path):
     tm = {j: np.mean([s["torque_mean_pct"][j] for s in walk]) for j in ("hip_yaw", "hip_pitch", "knee")}
     tx = {j: max(s["max_torque_over_rating"][j] for s in walk) * 100 for j in ("hip_yaw", "hip_pitch", "knee")}
     fpm = sum(s["falls_per_min"] for s in sc.values())
-    return ev.get("ckpt", path), float(np.mean(errs)), fpm, tm, tx, sc["forward 0.10 m/s"]["mean_vx"]
+    o90 = float(np.mean([s["share_steps_any_joint_over_90pct"] for s in walk])) * 100
+    return ev.get("ckpt", path), float(np.mean(errs)), fpm, tm, tx, sc["forward 0.10 m/s"]["mean_vx"], o90
 
 
 def main(paths):
     print("| run | mean normalised tracking error per cycle (lower = better) | falls/min (sum) | forward 0.10: vx | "
-          "torque % mean, walking (yaw / pitch / knee) | torque % max |")
-    print("|---|---|---|---|---|---|")
+          "torque % mean, walking (yaw / pitch / knee) | torque % max | walking steps with any joint > 90 % |")
+    print("|---|---|---|---|---|---|---|")
     for p in paths:
-        name, err, fpm, tm, tx, vx = summary(p)
+        name, err, fpm, tm, tx, vx, o90 = summary(p)
         print(f"| {name} | {err:.3f} | {fpm:.1f} | {vx:+.3f} | {tm['hip_yaw']:.0f} / {tm['hip_pitch']:.0f} / {tm['knee']:.0f} | "
-              f"{tx['hip_yaw']:.0f} / {tx['hip_pitch']:.0f} / {tx['knee']:.0f} |")
+              f"{tx['hip_yaw']:.0f} / {tx['hip_pitch']:.0f} / {tx['knee']:.0f} | {o90:.0f} % |")
 
 
 if __name__ == "__main__":

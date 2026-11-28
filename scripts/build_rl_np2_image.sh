@@ -6,4 +6,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib_gpu_lock.sh
 gurdy4_gpu_lock build_rl_np2_image
-docker build -t gurdy4/rl:np2 docker/rl_np2 || docker build -t gurdy4/rl:np2 --build-arg 'NUMPY_SPEC=numpy>=2,<3' docker/rl_np2
+B() { timeout --foreground "${BUILD_TIMEOUT_S:-900}" docker build --progress=plain "$@" -t gurdy4/rl:np2 docker/rl_np2; }
+B || B --build-arg "NUMPY_SPEC=numpy>=2,<3"

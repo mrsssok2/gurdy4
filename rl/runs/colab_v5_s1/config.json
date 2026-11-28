@@ -1,0 +1,7 @@
+{
+ "reward": "v5",
+ "crawl": "gentle",
+ "envs": 2,
+ "total_steps": 30000000,
+ "seed": 0
+}

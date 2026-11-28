@@ -31,5 +31,6 @@ docker run --rm --init --name gurdy4_rl_eval --memory 6g -v "$PWD":/w -w /w -e M
   for c in v1 gentle gentle25; do python3 rl/eval.py --run x --scripted --crawl \$c || exit 1; done &&
   best=\$(python3 -c \"import json;print(json.load(open('rl/runs/$RUN/eval.json'))['ckpt'])\") &&
   python3 rl/compare_gif.py --ckpt rl/runs/$RUN/export/\$best --out rl/runs/$RUN/compare_scripted_vs_policy.gif"
-python3 rl/compare_runs.py rl/runs/scripted_crawl/eval.json rl/runs/scripted_crawl_gentle/eval.json \
+PY=.venv/bin/python; [ -x "$PY" ] || PY=python3                  # host side: the venv has numpy
+"$PY" rl/compare_runs.py rl/runs/scripted_crawl/eval.json rl/runs/scripted_crawl_gentle/eval.json \
   rl/runs/scripted_crawl_gentle25/eval.json "$D/eval.json" | tee "$D/comparison.md"

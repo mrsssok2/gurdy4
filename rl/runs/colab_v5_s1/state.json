@@ -1,0 +1,9 @@
+{
+ "num_timesteps": 4016360,
+ "wall_s_this_session": 13020,
+ "reward": "v5",
+ "crawl": "gentle",
+ "envs": 2,
+ "total_steps": 30000000,
+ "seed": 0
+}

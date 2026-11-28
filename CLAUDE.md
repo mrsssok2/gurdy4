@@ -177,6 +177,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   * laptop resume: `scripts/rl_train.sh --resume <Drive download> <min>` in the derived `gurdy4/rl:np2` image
     (`scripts/build_rl_np2_image.sh`, NOT BUILT yet).
   * `scripts/test_policy_ros_image.sh` (gurdy2/ros:jazzy, numpy 1.26, under the lock): NOT RUN (no real export yet).
+* 2026-11-28 Colab RL v5 session 1 evaluated locally (`docs/results/2026-11-28f_colab_v5_s1_eval.md`):
+  * 4.0 M steps over gentle; best = the FIRST checkpoint (15 min): 1.004 vs scripted gentle 0.940 / gentle25 0.797,
+    0 falls, 56 / 26 / 48 % torque;
+  * training made the eval WORSE while every reward term improved: commands up to 0.15 m/s exceed the crawl's
+    0.056 m/s, so the residual stretched the gait (last checkpoint 63 / 37 / 57 %, yaw drift);
+  * recommendation: fix the reward (command range, torque hinge + peaks, yaw kernel), then a new run on gentle25 after
+    a laptop dev run;
+  * exports via `scripts/rl_export_portable.sh` (np2 image build failed on the network). Checked in the ROS Jazzy
+    image (numpy 1.26): PASS, 3e-7.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
