@@ -154,8 +154,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   **Caveat:** both dev runs (05:47, 06:11) ran CONCURRENTLY with Gurdy 3.0 can tries (my "wait until docker ps is
   empty" launcher started them between its stacks): contended evidence, and they broke Gurdy 3.0's results. All
   gurdy4 Gazebo / GPU scripts now take `~/projects/.gpu_lock` (rule 3).
-* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL tracking reward per gait cycle;
-  then S2 / S3.
+* 2026-11-28 gait torque study (`docs/gait_torque_study.md`, CPU only, predictions calibrated on one MuJoCo
+  measurement): **gentle crawl** (1.2 s cycle, 12 mm lift, flag `gentle_crawl`, off) predicted 43 / 23 / 37 % of
+  rating vs 64 / 34 / 60 % measured. The X15-1809 on hip yaw fixes only hip yaw and breaks the mass target.
+  **RL v5 for Kaggle:** reward on the velocity averaged per gait cycle, residual over the gentle crawl, fixed steps,
+  15-min checkpoints, resumable. Bundle via `scripts/make_kaggle_bundle.sh`, notebook in `rl/kaggle/`, local eval via
+  `scripts/eval_kaggle_ckpt.sh`. NOT RUN (no MuJoCo on the host; the notebook's smoke test is its first run).
+* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Kaggle run; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

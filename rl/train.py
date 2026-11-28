@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--deadline", type=float, default=None, help="unix time to stop at")
     ap.add_argument("--envs", type=int, default=10)
     ap.add_argument("--ckpt-min", type=float, default=15.0)
-    ap.add_argument("--reward", default="v1", choices=["v1", "v2", "v3", "v4"])
+    ap.add_argument("--reward", default="v1", choices=["v1", "v2", "v3", "v4", "v5"])
     a = ap.parse_args()
     import torch
     torch.set_num_threads(2)

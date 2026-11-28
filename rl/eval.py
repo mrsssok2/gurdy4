@@ -24,11 +24,19 @@ SCENARIOS = [("forward 0.10 m/s", (0.10, 0.0, 0.0), 30.0), ("forward 0.15 m/s", 
              ("turn 0.4 rad/s", (0.0, 0.0, 0.4), 20.0), ("stand (zero command)", (0.0, 0.0, 0.0), 20.0)]
 JOINT_TYPES = ["hip_yaw", "hip_pitch", "knee"]
 REWARD = "v1"                                    # set by load() from the run's config.json
+CRAWL = "v1"                                     # crawl preset of v4 / v5 runs (config.json "crawl"; --crawl for --scripted)
+
+
+def _cfg_of(ckpt):
+    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ckpt))), "config.json")
+    return json.load(open(cfg)) if os.path.exists(cfg) else {}
 
 
 def _reward_of(ckpt):
-    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ckpt))), "config.json")
-    return json.load(open(cfg)).get("reward", "v1") if os.path.exists(cfg) else "v1"
+    global CRAWL
+    c = _cfg_of(ckpt)
+    CRAWL = c.get("crawl", "v1")
+    return c.get("reward", "v1")
 
 
 def load(ckpt):
@@ -40,14 +48,14 @@ def load(ckpt):
     vn = ckpt.replace("ckpt_", "vecnorm_").replace(".zip", ".pkl").replace("final.pkl", "vecnorm_final.pkl")
     if os.path.basename(ckpt) == "final.zip":
         vn = os.path.join(os.path.dirname(ckpt), "vecnorm_final.pkl")
-    norm = VecNormalize.load(vn, DummyVecEnv([lambda: WalkEnv(obs_noise=False, reward=REWARD)]))
+    norm = VecNormalize.load(vn, DummyVecEnv([lambda: WalkEnv(obs_noise=False, reward=REWARD, crawl=CRAWL)]))
     norm.training, norm.norm_reward = False, False
     return PPO.load(ckpt, device="cpu"), norm
 
 
 def run(model, norm, cmd, seconds, frames=None, seed=0):
     from walk_env import WalkEnv
-    env = WalkEnv(obs_noise=False, render=frames is not None, reward=REWARD)
+    env = WalkEnv(obs_noise=False, render=frames is not None, reward=REWARD, crawl=CRAWL)
     obs, _ = env.reset(seed=seed, options={"command": cmd})
     n = int(seconds / env.dt)
     vel, falls, slip, ratio = [], 0, [], np.zeros(12)
@@ -109,7 +117,8 @@ def main():
     ap.add_argument("--ckpt", default=None)
     ap.add_argument("--pick", action="store_true")
     ap.add_argument("--gif", action="store_true")
-    ap.add_argument("--scripted", action="store_true", help="scripted crawl alone (zero residual), out: runs/scripted_crawl")
+    ap.add_argument("--scripted", action="store_true", help="scripted crawl alone (zero residual), out: runs/scripted_crawl[_<crawl>]")
+    ap.add_argument("--crawl", default="v1", help="crawl preset for --scripted (v1 | gentle)")
     a = ap.parse_args()
     rd = os.path.join(HERE, "runs", a.run)
     out = {}
@@ -136,10 +145,11 @@ def main():
         ckpt = os.path.join(rd, "checkpoints", table[0][1])
         out["pick"] = [{"ckpt": t[1], "score": t[0], **t[2]} for t in table]
         print("best:", table[0][1])
-    global REWARD
+    global REWARD, CRAWL
     if a.scripted:
-        REWARD, model, nrm, ckpt = "v4", None, None, "scripted_crawl"
-        rd = os.path.join(HERE, "runs", "scripted_crawl")
+        REWARD, CRAWL, model, nrm = "v4", a.crawl, None, None
+        ckpt = "scripted_crawl" if a.crawl == "v1" else f"scripted_crawl_{a.crawl}"
+        rd = os.path.join(HERE, "runs", ckpt)
         os.makedirs(rd, exist_ok=True)
     else:
         model, nrm = load(ckpt)

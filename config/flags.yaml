@@ -19,3 +19,5 @@ claw_coupled: false            # claw fingers coupled as one rack (gurdy4_contro
                                # Off: two independent force-capped fingers (they slid together +-6 mm, run 2026-11-28)
 claw_recentre: false           # after the crouch, shift the body (feet planted, IK) until the claw is over the object
                                # (held-out claw run 051223: the crouch drifted the body 27 mm; never secured)
+gentle_crawl: false            # walking gait preset "gentle" (rl/crawl.py: 1.2 s cycle, 12 mm lift) instead of "v1": torque <= ~50 % of
+                               # rating (predicted 43 / 23 / 37 %, docs/gait_torque_study.md); MuJoCo measurement pending (Kaggle notebook)

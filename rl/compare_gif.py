@@ -19,9 +19,9 @@ def label(img, text):
     return np.asarray(im)
 
 
-def frames(model, norm, cmd, seconds, size):
+def frames(model, norm, cmd, seconds, size, reward="v4", crawl="v1"):
     from walk_env import WalkEnv
-    env = WalkEnv(obs_noise=False, render=True, reward="v4", render_size=size)
+    env = WalkEnv(obs_noise=False, render=True, reward=reward, render_size=size, crawl=crawl)
     obs, _ = env.reset(seed=0, options={"command": cmd})
     out = []
     for k in range(int(seconds / env.dt)):
@@ -48,8 +48,8 @@ def main():
     import eval as E
     model, norm = E.load(a.ckpt)
     size = (240, 320)
-    top = frames(None, None, a.cmd, a.seconds, size)
-    bot = frames(model, norm, a.cmd, a.seconds, size)
+    top = frames(None, None, a.cmd, a.seconds, size, "v4", E.CRAWL)              # the crawl the policy rides on
+    bot = frames(model, norm, a.cmd, a.seconds, size, E.REWARD, E.CRAWL)
     name = os.path.basename(a.ckpt)
     grid = [np.vstack([label(t, f"scripted crawl, cmd {tuple(a.cmd)}"), label(b, f"residual RL {name}")])
             for t, b in zip(top, bot)]

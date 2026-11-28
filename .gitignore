@@ -12,3 +12,4 @@ log/
 .env
 /results/
 rl/runs/*/checkpoints/
+/dist/
