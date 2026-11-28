@@ -255,6 +255,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 8. Secrets only come from environment variables, never from files or commits. Remote: `origin` =
    github.com/mrsssok2/gurdy4 (branch master). Push only when asked.
 9. Small steps: show the plan for each stage before building it.
+10. **Incident log:** whenever a root cause is found, append a record to `docs/incidents/incidents.jsonl` (id, date,
+   robot, symptom, logs, root_cause, evidence with exact log lines / timestamps or `"status": "partial"` when logs are
+   missing, fix_commit, test_added; format in `docs/incidents/README.md`, checked by `tests/test_incidents.py`).
 
 ## Commands
 ```
