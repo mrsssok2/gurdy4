@@ -148,8 +148,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   shifts by IK with all feet planted, closed loop. Replays of the 3 held-out traces give full finger overlap (run 1:
   < 4 mm before). **Held-out v2** (box (2.1, -1.2), home (0.5, 1.1)) committed before any run; one command for the
   overnight: `scripts/heldout_claw_v2.sh` (waits for a free machine, 3 tries).
-* Next: the claw dev re-test in Gazebo (dev scenario), held-out v2 overnight; the RL tracking reward per gait cycle;
-  then S2 / S3.
+* 2026-11-28 claw dev runs with the re-centre: run 05:47 re-centred 20.2 -> 1.0 mm and secured, then the land
+  sequence exceeded the hip-yaw limit (adaptive per-leg shift added). Run 06:11 **PASS** (re-centre 11.5 -> 2.9 mm,
+  delivered 1.8 cm, touchdown 0.187 m/s, 57 s).
+* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`); the RL tracking reward per gait cycle; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
