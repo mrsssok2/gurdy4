@@ -161,7 +161,8 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   15-min checkpoints, resumable. Bundle via `scripts/make_kaggle_bundle.sh`, notebook in `rl/kaggle/`, local eval via
   `scripts/eval_kaggle_ckpt.sh`. NOT RUN (no MuJoCo on the host; the notebook's smoke test is its first run).
 * 2026-11-28 RL v5 moves to **Google Colab** (Kaggle unavailable): `rl/colab/gurdy4_rl_v5_colab.ipynb` + README. The
-  same bundle and script; checkpoints and auto-resume on Drive (`MyDrive/gurdy4/runs/v5`); a session budget under
+  same bundle and script; numpy 2 set (numpy 2.5.5, mujoco 3.3.0, gymnasium 1.4.0, sb3 2.9.2:
+  the old pins pulled numpy 1.26); checkpoints and auto-resume on Drive (`MyDrive/gurdy4/runs/v5`); a session budget under
   4 h (`--max-minutes`); progress every 3 min. NOT RUN.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run; then S2 / S3.
 

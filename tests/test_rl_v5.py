@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "rl/kaggle"))
 from reward_v5 import CycleAverage, tracking_terms  # noqa: E402
 
 DT = 0.02
+PINS = ("numpy==2.5.5", "mujoco==3.3.0", "gymnasium==1.4.0", "stable-baselines3==2.9.2")   # worked on Colab (Py 3.13)
 
 
 def surge(t, mean=0.10, amp=0.3, period=1.2):
@@ -80,7 +81,7 @@ def test_notebook_is_valid_and_pins_the_versions():
     nb = json.loads((ROOT / "rl/kaggle/gurdy4_rl_v5.ipynb").read_text())
     text = "".join("".join(c["source"]) for c in nb["cells"])
     assert nb["nbformat"] == 4
-    for pin in ("mujoco==3.3.0", "gymnasium==1.0.0", "stable-baselines3==2.4.1"):
+    for pin in PINS:
         assert pin in text
     assert "--smoke" in text and "--baselines" in text and "--crawl gentle" in text and "--resume" in text
 
@@ -125,7 +126,7 @@ def test_colab_notebook_drive_resume_and_session_budget():
     code = [c for c in nb["cells"] if c["cell_type"] == "code"]
     text = "".join("".join(c["source"]) for c in code)
     for need in ("drive.mount('/content/drive')", "/content/drive/MyDrive/gurdy4", "gurdy4_rl_v5.zip", "runs/v5",
-                 "mujoco==3.3.0", "gymnasium==1.0.0", "stable-baselines3==2.4.1", "--smoke", "--baselines",
+                 *PINS, "os.kill(os.getpid(), 9)", "--smoke", "--baselines",
                  "--ckpt-min 15", "--max-minutes {MAXMIN}", "--out {OUT}", "--crawl gentle"):
         assert need in text, need
     budget = int(re.search(r"SESSION_BUDGET_MIN = (\d+)", text).group(1))
@@ -138,3 +139,16 @@ def test_colab_notebook_drive_resume_and_session_budget():
     assert "already measured (baselines.json), skipped" in tk and 'f"stopped_{model.num_timesteps}"' in tk
     readme = (ROOT / "rl/colab/README.md").read_text()
     assert "Run all" in readme and "eval_kaggle_ckpt.sh" in readme and "My Drive/gurdy4/gurdy4_rl_v5.zip" in readme
+
+
+def test_no_old_pins_and_bundle_code_is_numpy2_clean():
+    for nbp in ("rl/colab/gurdy4_rl_v5_colab.ipynb", "rl/kaggle/gurdy4_rl_v5.ipynb"):
+        t = (ROOT / nbp).read_text()
+        assert "gymnasium==1.0.0" not in t and "stable-baselines3==2.4.1" not in t, nbp
+    removed = re.compile(r"np\.(float_|complex_|bool8|int0|uint0|object0|str0|product|cumproduct|alltrue|sometrue|NaN|NINF|"
+                         r"PINF|infty|Inf\b|asfarray|round_|in1d|trapz|row_stack|string_|unicode_|msort)\b|\.tostring\(\)")
+    for f in ("walk_env.py", "crawl.py", "reward_v5.py", "eval.py", "kaggle/train_kaggle.py"):
+        hits = [l for l in (ROOT / "rl" / f).read_text().splitlines() if removed.search(l)]
+        assert not hits, (f, hits)
+    import numpy
+    assert numpy.__version__.startswith("2.")                 # the host tests (crawl, reward_v5) run on numpy 2

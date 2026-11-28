@@ -10,7 +10,8 @@
 
    The script fails the build if any file contains anything that looks like a key, a token, an e-mail or a home path.
 2. **Notebook**: import `rl/kaggle/gurdy4_rl_v5.ipynb` (File -> Import Notebook). Add the dataset as an input.
-   Settings: Internet ON (for the pip install), accelerator optional (PPO here is CPU-bound).
+   Settings: Internet ON (for the pip install), accelerator optional (PPO here is CPU-bound). Packages: numpy 2.5.5,
+   mujoco 3.3.0, gymnasium 1.4.0, sb3 2.9.2 (the set that works on Colab; if numpy changes, restart the session once).
 3. **Run**: Save Version -> **Save & Run All (Commit)**. It does:
    * a smoke test (both crawls, a short train + resume, about 3 min);
    * baselines: the scripted crawls v1 + gentle measured in MuJoCo -> `baselines.json`;

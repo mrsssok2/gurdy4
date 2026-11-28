@@ -17,6 +17,13 @@ No keys or secrets are involved: Drive access is the normal Colab popup.
 1. Open https://colab.research.google.com, then File -> Upload notebook -> `rl/colab/gurdy4_rl_v5_colab.ipynb`.
 2. Runtime -> Change runtime type -> **CPU** is fine. PPO here is CPU-bound, so a GPU does not speed it up.
 3. Runtime -> **Run all**. Allow the Google Drive popup.
+   * **First time in a session:** cell 2 installs `numpy==2.5.5 mujoco==3.3.0 gymnasium==1.4.0 stable-baselines3==2.9.2`
+     and then **restarts the runtime once by itself** ("session crashed" / reconnecting is expected). Press **Run all**
+     again: cell 2 now sees the right versions, skips the install and prints them.
+   * These are the versions that worked on Colab (Python 3.13). The older pins (sb3 2.4.1, gymnasium 1.0.0) pulled
+     numpy 1.26, which fails with `numpy.dtype size changed`. If a future Colab image breaks the exact pins, the fallback
+     is `pip install "numpy>=2" "mujoco>=3.3" "gymnasium>=1.1" "stable-baselines3>=2.5"`, then Runtime -> Restart session.
+   * If cell 2's assert says numpy 1.x is loaded: Runtime -> Restart session, then Run all.
 4. What it does:
    * a smoke test: about 3-5 min, and it must end with `smoke: OK (train + resume)`;
    * the baselines (first session only): about 10 min;
@@ -28,7 +35,7 @@ No keys or secrets are involved: Drive access is the normal Colab popup.
 
 ## 3. Resume (after a disconnect or the 4 h stop)
 
-Open the notebook again and press **Run all**. Cell 1 prints `resume: True`, and training continues from
+Open the notebook again and press **Run all** (a new runtime installs + restarts once again, as above). Cell 1 prints `resume: True`, and training continues from
 `runs/v5/checkpoints/latest.zip`. The step count continues, the baselines are skipped, and `progress.csv` keeps
 appending. Repeat until cell 6 shows `num_timesteps` = 30000000.
 
