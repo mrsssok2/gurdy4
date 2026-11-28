@@ -135,8 +135,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   "legs stand" failed: the touchdown handler and the mission step both asked for "stand", and the second request
   re-planned from a mid-sequence state. 52 targets beyond the joint limits; the joints sat at their limits; not
   torque. Fixed: no restart for the same pose; infeasible plans fault at once.
-* Next: `scripts/claw_mission_test.sh` in Gazebo (only "legs stand" was missing); the RL tracking reward per gait
-  cycle; then S2 / S3.
+* 2026-11-28 **claw mission PASS in Gazebo** (`results/claw_mission_test/20261128_045931`): fly to the box, land over
+  it, grab (coupled fingers), take off with 80 g, fly home, land, release, stand. Viewing run with the GUI
+  (`scripts/view_claw_mission.sh`, low side follow camera; not scored) also completed (delivered 2.2 cm); GIF
+  `docs/media/claw_mission.gif` (GUI screenshots at 1.7 fps, played back ~2.9x).
+* Next: held-out runs of the three Gazebo tests (3 runs each, rule 1); the RL tracking reward per gait cycle; then
+  S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
