@@ -1,0 +1,6 @@
+# Belly camera (flag belly_camera, launch down_camera:=true): 320 x 240 RGB at 10 Hz -> ROS.
+- ros_topic_name: /gurdy4/down_camera
+  gz_topic_name: /gurdy4/down_camera
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS

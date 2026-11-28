@@ -195,6 +195,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   * Gazebo: `gurdy4_walk/crawl_gait.py` (gentle25) drives the joint-controlled legs instead of teleports when
     `gentle_crawl` is on. New walk check: `scripts/walk_check_test.sh` (thresholds committed first). The offline dry run
     passes (logic only); queued for 2026-11-29 02:30 UTC under the lock. NOT RUN in Gazebo.
+* 2026-11-28 belly camera (flag `belly_camera`, `docs/belly_camera.md`):
+  * `down_camera:=true` xacro / launch / bridge; detector `gurdy4_walk/box_vision.py` (HSV + far-edge pose with the
+    known box size); tracker; `Locate` step before the land-over; Recentre and "object seen" use the camera;
+    ground truth only in the grader;
+  * offline on my numpy-rendered frames: <= 4.5 mm in the land pose, <= 5 mm from the hover; the offline claw mission
+    PASSES on vision;
+  * Gazebo: `scripts/claw_vision_test.sh`, queued for 2026-11-29 03:00 UTC under the lock. NOT RUN.
+    claw_mission_test.sh / heldout_claw_v2.sh unchanged.
 * Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

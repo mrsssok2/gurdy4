@@ -18,6 +18,7 @@ def generate_launch_description():
     world = LaunchConfiguration("world")
     lidar = LaunchConfiguration("lidar")
     cameras = LaunchConfiguration("cameras")
+    down_camera = LaunchConfiguration("down_camera")
     rigid_legs = LaunchConfiguration("rigid_legs")
     spawn_z = LaunchConfiguration("spawn_z")
     joint_ctrl = LaunchConfiguration("joint_ctrl")
@@ -25,7 +26,7 @@ def generate_launch_description():
     claw_coupled = LaunchConfiguration("claw_coupled")
     claw_yaml = PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "claw_controllers.yaml"])
     xacro_file = PathJoinSubstitution([FindPackageShare("gurdy4_description"), "urdf", "gurdy4.urdf.xacro"])
-    desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl,
+    desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " down_camera:=", down_camera, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl,
                                           " claw_coupled:=", claw_coupled, " claw_controllers_yaml:=", claw_yaml]), value_type=str)
     gz = IncludeLaunchDescription(
         PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]),
@@ -34,6 +35,7 @@ def generate_launch_description():
         DeclareLaunchArgument("world", default_value="empty.sdf"),
         DeclareLaunchArgument("lidar", default_value="false"),
         DeclareLaunchArgument("cameras", default_value="false"),
+        DeclareLaunchArgument("down_camera", default_value="false"),   # belly camera only (flag belly_camera)
         # "" = normal revolute legs (need leg controllers, stage S4); "land" = legs fixed in the land pose (first flight)
         DeclareLaunchArgument("rigid_legs", default_value=""),
         DeclareLaunchArgument("spawn_z", default_value="0.16"),
@@ -48,6 +50,8 @@ def generate_launch_description():
              parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge.yaml"])}]),
         Node(package="controller_manager", executable="spawner", condition=IfCondition(claw_coupled),
              arguments=["claw_controller", "--controller-manager-timeout", "60"]),
+        Node(package="ros_gz_bridge", executable="parameter_bridge", name="bridge_down_camera", condition=IfCondition(down_camera),
+             parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge_down_camera.yaml"])}]),
         Node(package="ros_gz_bridge", executable="parameter_bridge", name="bridge_joints", condition=IfCondition(joint_ctrl),
              parameters=[{"config_file": PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "bridge_joints.yaml"])}]),
     ])

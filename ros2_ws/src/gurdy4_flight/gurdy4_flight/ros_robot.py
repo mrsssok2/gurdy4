@@ -99,6 +99,8 @@ class GzClawPlant:
         return min(self.fmax, FINGER_P_GAIN * max(0.0, min(ql, qr) - self.q_cmd))
 
     def object_seen(self):
+        if self.r.vision is not None:                 # flag belly_camera: the camera, not the ground truth
+            return self.r.vision.seen(self.r.s.t, (float(self.r.p[0]), float(self.r.p[1])))
         o = self.r.box
         if o is None:
             return False
@@ -145,6 +147,13 @@ class RosRobot:
         self.leg_pose, self.legs_moving, self.leg_target_t = "land" if sess.rigid else "stand", False, 0.0
         self.battery = 100.0
         self.obj = obj
+        self.vision = None
+        if flags.get("belly_camera") and obj is not None:   # box pose from the belly camera (ground truth: grading only)
+            from gurdy4_walk.box_vision import BoxDetector, VisionTracker
+            self.vision = VisionTracker(BoxDetector(rcfg, cfg.get("vision"),
+                                                    (obj["width_m"], obj["width_m"], obj["height_m"])))
+            sess.enable_down_camera()
+            self._img_t = None
         self.plant = ((CoupledGzClawPlant if flags.get("claw_coupled") else GzClawPlant)(self)) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.diag: dict = {}
@@ -203,6 +212,13 @@ class RosRobot:
         return Result(True)
 
     def object_xy(self):
+        """What the robot believes: the belly camera's estimate (flag belly_camera), else the Gazebo box pose."""
+        if self.vision is not None:
+            return self.vision.object_xy()
+        return self.gt_object_xy()
+
+    def gt_object_xy(self):
+        """Gazebo ground truth (grading only when the camera is on)."""
         return None if self.s.box is None else (self.s.box[0], self.s.box[1])
 
     # ---------------------------------------------------------------- interface
@@ -374,6 +390,9 @@ class RosRobot:
 
     def _step_rest(self, dt):
         S = self.s
+        if self.vision is not None and S.image is not None and S.image[0] != self._img_t:
+            self._img_t = S.image[0]
+            self.vision.update(S.image[1], (float(S.p[0]), float(S.p[1]), float(S.p[2])), S.rpy, self.tcp_body_xy, S.image[0])
         if self.claw is not None:
             self.plant.sample()
             self.claw.update(dt)
@@ -406,6 +425,7 @@ class RosSession:
         self.p, self.v, self.rpy, self.t = np.zeros(3), np.zeros(3), (0.0, 0.0, 0.0), 0.0
         self.joints: dict = {}
         self.box = None
+        self.image = None             # (sim time, RGB uint8 H x W x 3) from /gurdy4/down_camera (flag belly_camera)
         self._last = None
 
     def __enter__(self):
@@ -469,6 +489,17 @@ class RosSession:
 
     def _js(self, msg):
         self.joints = dict(zip(msg.name, msg.position))
+
+    def enable_down_camera(self):
+        from sensor_msgs.msg import Image
+        self.node.create_subscription(Image, "/gurdy4/down_camera", self._img, 2)
+
+    def _img(self, msg):
+        if msg.encoding not in ("rgb8", "bgr8"):
+            return
+        a = np.frombuffer(bytes(msg.data), np.uint8).reshape(msg.height, msg.step)[:, :msg.width * 3]
+        a = a.reshape(msg.height, msg.width, 3)
+        self.image = (self.t, a[..., ::-1] if msg.encoding == "bgr8" else a)
 
     def _box(self, msg):
         p = msg.pose.pose.position

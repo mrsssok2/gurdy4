@@ -80,6 +80,15 @@ class NumpyRobot:
         self.q_cmd = [list(q) for q in self.q]
         self.seq = None
         self.joint_rate = 2.0              # rad/s joint tracking (servo stand-in; the leg kinematics are not physics here)
+        self.vision = None
+        if flags.get("belly_camera") and obj is not None:
+            # offline belly camera: frames rendered from the TRUE state by gurdy4_walk/box_vision_sim.py at 10 Hz,
+            # the robot only uses what the detector makes of them (object_xy, "object seen")
+            from gurdy4_walk.box_vision import BoxDetector, VisionTracker
+            self.vision = VisionTracker(BoxDetector(robot_cfg, modes_cfg.get("vision"), (obj.width, obj.width, obj.height)))
+            self._cam_next = 0.0
+            self._cam_rng = np.random.default_rng(seed + 7)
+            self.plant.object_seen = lambda: self.vision.seen(self.t, (float(self.m.p[0]), float(self.m.p[1])))
 
     # ------------------------------------------------------------------ claw geometry
     def _reach_ok(self):
@@ -153,6 +162,15 @@ class NumpyRobot:
         return float(math.atan2(self.m.R[1, 0], self.m.R[0, 0]))
 
     def object_xy(self):
+        """What the robot believes: the belly camera's estimate (flag belly_camera) or, without it, the known position."""
+        if self.vision is not None:
+            if self.obj.held:
+                return (float(self.m.p[0]), float(self.m.p[1]))
+            return self.vision.object_xy()
+        return self.gt_object_xy()
+
+    def gt_object_xy(self):
+        """Ground truth (grading only)."""
         o = self.obj
         if o is None:
             return None
@@ -206,6 +224,20 @@ class NumpyRobot:
         n = max(1, int(round(dt / self.dt)))
         for _ in range(n):
             self._substep(self.dt)
+        if self.vision is not None and self.t >= self._cam_next:
+            self._cam_next = self.t + 0.1
+            self._camera_frame()
+
+    def _camera_frame(self):
+        from gurdy4_walk.box_vision_sim import render
+        o, m = self.obj, self.m
+        r, p_, _ = m.euler()
+        rpy = (r, p_, self.yaw())
+        box = (dict(x=float(m.p[0]), y=float(m.p[1]), yaw=0.0, size=(o.width, o.width, o.height)) if o.held
+               else dict(x=o.x, y=o.y, yaw=0.0, size=(o.width, o.width, o.height)))
+        img = render(self.cfg, (float(m.p[0]), float(m.p[1]), float(m.p[2])), rpy, box, opening=self.plant.o,
+                     rng=self._cam_rng)
+        self.vision.update(img, (float(m.p[0]), float(m.p[1]), float(m.p[2])), rpy, (0.0, 0.0), self.t)
 
     def _substep(self, dt):
         m = self.m

@@ -83,7 +83,7 @@ class Recorder:
     def _trace(self, s):
         cl = getattr(self.r, "claw", None)
         plant = getattr(self.r, "plant", None)
-        op = getattr(self.r, "object_xy", None)
+        op = getattr(self.r, "gt_object_xy", None) or getattr(self.r, "object_xy", None)
         oxy = op() if op else None
         row = [round(self.t, 3), self.mm.mode.value, self.mm.takeoff_stage or "", s.x, s.y, s.z, s.vz, s.roll, s.pitch,
                s.feet_contact, int(s.armed), s.leg_pose, int(s.legs_moving), s.payload_kg, int(s.grip_confirmed),
@@ -133,7 +133,7 @@ class Recorder:
         if mm.mode == Mode.STANDING and self._land_target is not None:
             self.landings.append((self._land_target, (s.x, s.y)))
             self._land_target = None
-        op = getattr(self.r, "object_xy", None)
+        op = getattr(self.r, "gt_object_xy", None) or getattr(self.r, "object_xy", None)
         if op is not None and s.z > 0.05:
             xy = op()
             if xy is not None:
@@ -269,7 +269,8 @@ def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
             if math.hypot(a[0] - o["x"], a[1] - o["y"]) < 0.05]
     lo = over[0] if over else math.inf
     _check(c, "landing_offset_over_object_m", lo, P["landing_offset_over_object_m"], lo <= P["landing_offset_over_object_m"], "m")
-    oxy = r.object_xy() if hasattr(r, "object_xy") else None
+    gt = getattr(r, "gt_object_xy", None) or getattr(r, "object_xy", None)     # GRADING: ground truth only
+    oxy = gt() if gt else None
     de = math.hypot(oxy[0] - C["home"][0], oxy[1] - C["home"][1]) if oxy else math.inf
     _check(c, "delivered_err_m", de, P["delivered_err_m"], de <= P["delivered_err_m"], "m")
     _touch_tilt(c, rec, P)
@@ -285,6 +286,10 @@ def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
     _safety(c, rec, P)
     _check(c, "mission_time_s", rec.t, P["mission_time_max_s"], rec.t <= P["mission_time_max_s"], "s")
     ok = all(ch["ok"] for ch in c.values())
+    if getattr(r, "vision", None) is not None:
+        if not hasattr(r, "diag"):
+            r.diag = {}
+        r.diag["vision"] = r.vision.stats()
     return {"test": "claw_mission", "pass": ok, "diag": getattr(r, "diag", {}), "episodes": {"claw": {"status": m.status, "reason": m.reason,
             "checks": c, "modes": rec.modes(), "log": m.log, "_trace": rec.trace_csv()}}}
 

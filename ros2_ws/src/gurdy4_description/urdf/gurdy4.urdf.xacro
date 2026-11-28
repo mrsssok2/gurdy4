@@ -9,6 +9,8 @@
   <xacro:arg name="robot_yaml" default="$(find gurdy4_description)/config/robot.yaml"/>
   <xacro:arg name="gazebo" default="false"/>
   <xacro:arg name="cameras" default="false"/>
+  <!-- down_camera: ONLY the belly camera (flag belly_camera: box pose for land-over / recentre / "object seen") -->
+  <xacro:arg name="down_camera" default="false"/>
   <xacro:arg name="lidar" default="false"/>
   <xacro:arg name="ros2_control" default="false"/>
   <!-- rigid_legs: leg joints become FIXED in this robot.yaml pose (first flight, before leg controllers exist: a

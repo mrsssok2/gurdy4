@@ -77,3 +77,17 @@ leg_sequence:                     # gurdy4_walk/leg_sequence.py (flag leg_step_s
   min_phase_s: 0.3
   phase_timeout_s: 2.0
   settle_s: 0.5
+vision:                           # belly-camera box detector (flag belly_camera, gurdy4_walk/box_vision.py)
+  hue_deg: [340.0, 20.0]          # red box (box_80g.sdf diffuse 0.9 0.2 0.1); hue wraps through 0
+  sat_min: 0.45
+  val_min: 0.25
+  min_pixels: 12                  # the box is ~11 px wide from the 0.6 m hover
+  max_aspect: 2.5                 # a fully visible blob must be roughly square
+  occluder_hue_deg: [35.0, 75.0]  # yellow claw housing: blob pixels next to it = a hidden edge
+  occluder_sat_min: 0.35
+  dark_val_max: 0.12              # black fingers / shadow: also hide an edge
+  edge_px: 2
+  min_extent_frac: 0.35           # reliable only if >= 35 % of the width is visible on both axes (offline grid)
+  fresh_s: 0.5                    # "seen" needs a detection this recent
+  seen_radius_m: 0.03             # "seen" = believed box centre within this of the claw (as the ground-truth stand-in)
+  locate: {n: 5, spread_m: 0.01, timeout_s: 10.0}   # hover until 5 reliable estimates agree within 1 cm

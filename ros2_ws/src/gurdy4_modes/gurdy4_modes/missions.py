@@ -30,6 +30,7 @@ class Ctx:
     mm: object                      # ModeManager
     claw: object | None = None      # gurdy4_walk.claw.Claw (ClawMission)
     t: float = 0.0
+    located: tuple | None = None    # object xy from the belly camera (Locate step, flag belly_camera)
 
 
 # ------------------------------------------------------------------ steps
@@ -167,7 +168,10 @@ class Land(Step):
         return "land" + (f" over {self.straddle}" if self.straddle else "")
 
     def start(self, c):
-        return c.mm.land(self.x, self.y, straddle=self.straddle) if self.straddle else c.mm.land(self.x, self.y)
+        x, y = self.x, self.y
+        if self.straddle and c.located is not None:   # flag belly_camera: land on where the camera saw the object
+            x, y = c.located
+        return c.mm.land(x, y, straddle=self.straddle) if self.straddle else c.mm.land(x, y)
 
     def done(self, c):
         _air_fail(c)
@@ -220,6 +224,42 @@ class ClawCmd(Step):
                 raise StepFailed("claw closed on nothing (object missed)")
             return c.claw.secured
         return st == "open"
+
+
+@dataclass
+class Locate(Step):
+    """Flag belly_camera: hover over the expected object position until the belly camera's reliable estimates agree
+    (modes.yaml vision.locate: n estimates within spread_m), then put that position into the world model (the
+    straddle check and the landing use it). Fails if the object is not seen in timeout_s."""
+    obj_name: str = "box"
+    timeout_s: float = 12.0
+    name: str = "locate the object with the belly camera"
+
+    def start(self, c):
+        self.samples, self._last_t = [], None
+        return Result(True)
+
+    def done(self, c):
+        _air_fail(c)
+        tr = getattr(c.mm.robot, "vision", None)
+        if tr is None:
+            raise StepFailed("no belly camera (flag belly_camera)")
+        L = c.mm.cfg["vision"]["locate"]
+        e = tr.best
+        if e is not None and e.t != self._last_t:
+            self._last_t = e.t
+            self.samples.append(e.xy_world)
+        if len(self.samples) < L["n"]:
+            return False
+        P = np.asarray(self.samples[-L["n"]:])
+        m = P.mean(0)
+        if float(np.max(np.hypot(*(P - m).T))) > L["spread_m"]:
+            return False
+        c.located = (float(m[0]), float(m[1]))
+        o = c.mm.world.obstacle(self.obj_name)
+        if o is not None:
+            o.x, o.y = c.located
+        return True
 
 
 @dataclass
@@ -404,8 +444,10 @@ def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: fl
     (<= 100 g, carry_in_flight, grip confirmed = claw.secured) or the mission fails on the ground."""
     ox, oy = obj_xy
     hx, hy = home_xy
-    steps = [WaitStable(), ClawCmd("open"), Takeoff(alt), FlyTo(ox, oy, alt), Land(ox, oy, straddle=obj_name),
-             Legs("crouch")]
+    steps = [WaitStable(), ClawCmd("open"), Takeoff(alt), FlyTo(ox, oy, alt)]
+    if ctx.mm.flags.get("belly_camera"):
+        steps.append(Locate(obj_name))           # the expected position only brings the camera over the object
+    steps += [Land(ox, oy, straddle=obj_name), Legs("crouch")]
     if ctx.mm.flags.get("claw_recentre"):
         steps.append(Recentre())
     steps += [ClawCmd("close"), Legs("land"), WaitStable(), Takeoff(alt), FlyTo(hx, hy, alt),
