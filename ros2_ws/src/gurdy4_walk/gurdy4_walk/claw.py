@@ -43,6 +43,7 @@ class Claw:
         self._t = 0.0
         self._t_state = 0.0
         self._hold_t = 0.0
+        self._low_f_t = 0.0
         self._last_open = None
         self.hold_opening = None
         self.max_force_cmd = 0.0             # largest force ever commanded (test: never above the limit)
@@ -114,7 +115,12 @@ class Claw:
                 self._go("fault", "close timeout (stalled without enough force, or object not seen)")
         elif st == "holding":
             self._cmd(0.0, self.force_limit)
-            if o < self.hold_opening - c["slip_m"] or f < 0.5 * c["min_hold_force_n"] or o <= c["closed_empty_m"]:
+            # geometric slip (the opening shrinks by slip_m, or closes fully): lost at once. A force reading below half the
+            # hold force must PERSIST for slip_confirm_s: one low sample is estimator noise (Gazebo run 14:25: a
+            # 0.4 mm finger settle while the box was lifted read 0 N for one sample and failed the mission).
+            self._low_f_t = self._low_f_t + dt if f < 0.5 * c["min_hold_force_n"] else 0.0
+            if (o < self.hold_opening - c["slip_m"] or o <= c["closed_empty_m"]
+                    or self._low_f_t >= c.get("slip_confirm_s", 0.15)):
                 self._go("lost", f"slipped: {o * 1000:.0f} mm, {f:.1f} N")
         elif st in ("empty", "lost", "fault"):
             self._cmd(o, self.force_limit)          # hold where it is until told to open

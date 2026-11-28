@@ -54,7 +54,8 @@ claw:                             # belly claw logic (gurdy4_walk/claw.py, flag 
   closed_empty_m: 0.004           # opening at or below this = closed on nothing
   stall_mps: 0.002                # fingers stopped moving
   secure_hold_s: 0.3              # stalled + force + object seen for this long -> secured
-  slip_m: 0.004                   # opening shrinks by more than this while holding -> slipping (lost)
+  slip_m: 0.004                   # opening shrinks by more than this while holding -> slipping (lost), at once
+  slip_confirm_s: 0.15            # a squeeze reading under half of min_hold_force_n must last this long to count as lost
   close_speed_mps: 0.03
   open_speed_mps: 0.05
   require_camera: true            # the down camera must see the object between the fingers

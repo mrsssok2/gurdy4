@@ -99,7 +99,7 @@ def test_finger_commands_and_force_estimate():
     r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0), obj=dict(name="box", mass_kg=0.08))
     r.plant.command(0.0, 5.0)
     assert s.joint_cmds["finger_left_joint"] == 0.0
-    for _ in range(2):
+    for _ in range(4):                                   # past the 0.15 s startup window after the command
         s.joints.update(finger_left_joint=0.024, finger_right_joint=0.024)    # stalled on a 48 mm object
         s.t += 0.05
         r.plant.sample()
@@ -243,3 +243,57 @@ def test_grader_motors_off_in_air_zero_for_the_standing_crouch_but_counts_a_real
     s.p = np.array([0.0, 0.0, 0.5])                        # really in the air with the motors off
     rec.sample(0.05)
     assert rec.motors_off_in_air == 1
+
+
+# ------------------------------------------------------------------ Gazebo claw run 2026-11-27 14:25 (replay)
+def _replay_close(rows_hook=None):
+    """Replay the measured finger joints / box pose of run 20261127_142550 (22.15-23.10 s) through the real
+    GzClawPlant + Claw. Returns (robot, list of (t, claw state, force))."""
+    import csv
+    from pathlib import Path
+    rows = list(csv.DictReader(open(Path(__file__).resolve().parents[4] / "tests/data/claw_run_20261127_142550_close.csv")))
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (1.4935, 0.004), obj=dict(name="box", mass_kg=0.08))
+    out, closed = [], False
+    for row in rows:
+        t = float(row["t"])
+        s.t = t
+        s.p = np.array([float(row["x"]), float(row["y"]), float(row["base_z"])])
+        s.box = (float(row["box_x"]), float(row["box_y"]), float(row["box_z"]))
+        s.joints.update(finger_left_joint=float(row["finger_l"]), finger_right_joint=float(row["finger_r"]))
+        if rows_hook:
+            rows_hook(t, s)
+        if not closed and t >= 22.30 - 1e-9:
+            assert r.claw.close()
+            closed = True
+        r.plant.sample()
+        r.claw.update(0.05)
+        out.append((t, r.claw.state, r.plant.force()))
+    return r, out
+
+
+def test_replay_of_the_real_grasp_stays_holding_when_the_box_is_lifted():
+    """In the run the box was gripped (fingers stalled at 52 mm, box rose 13 mm with the body), then one finger
+    settled 0.4 mm in one 50 ms sample (6.4 mm/s) and the claw declared 'lost'. A sub-mm settle is not a slip."""
+    r, out = _replay_close()
+    states = [s for _, s, _ in out]
+    assert "holding" in states and states[-1] == "holding" and r.claw.secured, out[-4:]
+    assert "lost" not in states
+
+
+def test_replay_no_force_reported_before_the_fingers_touch():
+    """The run reported 5.0 N on the first closing sample (fingers commanded but not moving yet)."""
+    _, out = _replay_close()
+    before_contact = [f for t, _, f in out if t < 22.55]
+    assert max(before_contact) == 0.0, [(t, f) for t, _, f in out if t < 22.6]
+
+
+def test_a_real_slip_is_still_detected_at_once():
+    def hook(t, s):
+        if t >= 23.0:                                    # the box drops out: fingers close on nothing
+            q = max(0.0, 0.026 - 0.1 * (t - 23.0) / 2)   # both fingers closing at 0.05 m/s each
+            s.joints.update(finger_left_joint=q, finger_right_joint=q)
+    r, out = _replay_close(hook)
+    assert out[-1][1] == "lost" and not r.claw.secured
+    t_lost = next(t for t, st, _ in out if st == "lost")
+    assert t_lost <= 23.0 + 0.151                         # opening shrinks 4 mm in < 0.1 s -> immediate

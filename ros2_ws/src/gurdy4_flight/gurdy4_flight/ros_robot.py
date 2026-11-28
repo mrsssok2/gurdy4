@@ -48,7 +48,12 @@ def standing_heights(rcfg):
 
 
 class GzClawPlant:
-    STALL_MPS = 0.002
+    # The squeeze estimate (controller effort) is only valid while the fingers are NOT travelling. Free closing is
+    # 0.10 m/s per finger (Gazebo run 14:25); a gripped box settling moved a finger 0.4 mm in one 50 ms sample
+    # (6.4 mm/s). The first threshold (2 mm/s on one sample) called that "moving", read 0 N and the claw declared the
+    # held box lost. 20 mm/s separates travel from settling by 5x / 3x.
+    MOVING_MPS = 0.02
+    STARTUP_S = 0.15                  # after a new target the fingers have not started moving yet: effort != squeeze
 
     def __init__(self, robot):
         self.r = robot
@@ -56,6 +61,7 @@ class GzClawPlant:
         self.q_cmd = robot.rcfg["claw"]["finger_travel"]
         self._last = None             # (t, ql, qr)
         self.speed = 1.0              # finger speed (m/s), from the joint states
+        self._t_cmd = -1e9            # sim time of the last target change
 
     def sample(self):
         """Finger speed from successive joint states (called every robot step)."""
@@ -67,7 +73,10 @@ class GzClawPlant:
         self._last = (t, ql, qr)
 
     def command(self, target, max_force):
-        self.q_cmd = max(0.0, min(self.r.rcfg["claw"]["finger_travel"], target / 2.0))
+        q = max(0.0, min(self.r.rcfg["claw"]["finger_travel"], target / 2.0))
+        if abs(q - self.q_cmd) > 1e-6:
+            self._t_cmd = self.r.s.t
+        self.q_cmd = q
         for side in ("left", "right"):
             self.r._pub_joint(f"finger_{side}_joint", self.q_cmd)
 
@@ -81,7 +90,7 @@ class GzClawPlant:
     def force(self):
         """Squeeze estimate = controller effort, ONLY while the fingers are stalled. While they move, the effort drives
         them (Gazebo claw run 13:41 reported 5.0 N with nothing between the fingers)."""
-        if self.speed > self.STALL_MPS:
+        if self.speed > self.MOVING_MPS or self.r.s.t - self._t_cmd < self.STARTUP_S:
             return 0.0
         ql, qr = self._q()
         return min(self.fmax, FINGER_P_GAIN * max(0.0, min(ql, qr) - self.q_cmd))
