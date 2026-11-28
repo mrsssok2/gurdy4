@@ -187,6 +187,9 @@ class Legs(Step):
         return c.mm.set_leg_pose(self.pose)
 
     def done(self, c):
+        seq = getattr(c.mm.robot, "seq", None)
+        if seq is not None and seq.fault:
+            raise StepFailed(f"leg sequence fault: {seq.fault}")
         s = c.mm.robot.state()
         return s.leg_pose == self.pose and not s.legs_moving
 

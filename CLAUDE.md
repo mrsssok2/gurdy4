@@ -130,8 +130,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   time: grasp, lift, all leg re-placements with the box, coupled fingers). The takeoff was refused by the world-model
   clearance check: the carried box's entry stayed at its spawn point, 20.5 mm away. Fixed: the takeoff check skips only
   an obstacle inside the held-object volume (anchored at the grasp point, +3 cm); everything else still blocks.
-* Next: `scripts/claw_mission_test.sh` in Gazebo (takeoff with the box, flight, release still unseen); the RL tracking
-  reward per gait cycle; then S2 / S3.
+* 2026-11-28 claw run 7 (`docs/results/2026-11-28d_claw_run7_analysis.md`): **the whole mission worked in Gazebo up
+  to delivery** (grab, takeoff with the box, flight, landing at home; delivered 2.7 mm, no drop). Only the final
+  "legs stand" failed: the touchdown handler and the mission step both asked for "stand", and the second request
+  re-planned from a mid-sequence state. 52 targets beyond the joint limits; the joints sat at their limits; not
+  torque. Fixed: no restart for the same pose; infeasible plans fault at once.
+* Next: `scripts/claw_mission_test.sh` in Gazebo (only "legs stand" was missing); the RL tracking reward per gait
+  cycle; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

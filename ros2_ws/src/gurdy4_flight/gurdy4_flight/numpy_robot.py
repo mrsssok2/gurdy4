@@ -136,6 +136,8 @@ class NumpyRobot:
         self.walk_cmd = (vx, vy)
 
     def set_leg_pose(self, name):
+        if self.seq is not None and name == self.leg_pose and not self.seq.fault:
+            return          # already sequencing to this pose (do not re-plan from a mid-phase state)
         tgt = [list(self.cfg["legs"]["poses"][name]) for _ in range(self.cfg["legs"]["count"])]
         if self.flags.get("leg_step_sequence"):
             self.seq = LegSequence(self.q, tgt, self.cfg["legs"]["angles_deg"], self.mcfg.get("leg_sequence"),

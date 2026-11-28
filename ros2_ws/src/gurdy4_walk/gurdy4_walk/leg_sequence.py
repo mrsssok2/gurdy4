@@ -56,6 +56,7 @@ class LegSequence:
         if p["mode"] == "body_shift":
             self._build_body_shift(kin, order, n, a, p)
             self._init_run()
+            self._check_limits(kin)
             return
         for i in order:
             if p["mode"] == "body_shift":
@@ -156,11 +157,31 @@ class LegSequence:
             cur = height(cur, z_floor, z_to, "lower")
         self.phases[-1] = (self.phases[-1][0], [list(q) for q in self.to])   # end exactly on the target joints
 
+    def _check_limits(self, kin):
+        """Fault at once if any planned target is outside a joint's limits (URDF). Gazebo claw run 2026-11-28 04:12: a
+        stand sequence re-planned from a mid-sequence state (one foot up, body shifted) asked for knee_0 -1.49 rad
+        (limit -1.2) and hip yaws +-0.68 (limit 0.6); the joints sat at their limits for 21 s until the timeout."""
+        joints = getattr(getattr(kin, "model", None), "joints", None)
+        if not joints:
+            return
+        for label, tg in self.phases:
+            for i, q in enumerate(tg):
+                for j, v in zip(JOINTS, q):
+                    jt = joints.get(f"{j}_{i}")
+                    if jt is not None and not (jt.lower - 1e-6 <= v <= jt.upper + 1e-6):
+                        self.fault = (f"infeasible plan: {label} needs {j}_{i} = {v:.3f} rad, outside its joint limit "
+                                      f"[{jt.lower:.2f}, {jt.upper:.2f}]")
+                        self.infeasible = True
+                        self.log.append(self.fault)
+                        return
+
     @property
     def label(self):
         return "settle" if self.k >= len(self.phases) else self.phases[self.k][0]
 
     def targets(self):
+        if getattr(self, "infeasible", False):
+            return self.cmd                          # hold the start pose: never command unreachable targets
         return self.to if self.k >= len(self.phases) else self.phases[self.k][1]
 
     def update(self, dt, q_meas: list | None):

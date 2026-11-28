@@ -148,3 +148,70 @@ def test_body_shift_load_model_puts_hip_yaw_under_its_rating_with_margin():
     assert m >= 0.02                                                      # CoM >= 2 cm inside the 3-foot support
     r_old, _ = margins(KIN.model, load_robot(), mode="support_yaw", support_yaw=0.25)
     assert r_old["hip_yaw"]["lifted_x"] < 1.0                             # the old sequence overloaded hip yaw
+
+
+# ------------------------------------------------------------------ Gazebo claw run 2026-11-28 04:12 (replay)
+def _stand_rows():
+    import csv
+    return list(csv.DictReader(open(ROOT / "tests/data/claw_run_20261128_041201_stand.csv")))
+
+
+def _q(row):
+    return [[float(row[f"{j}_{i}"]) for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
+
+
+def test_replay_restarted_stand_sequence_is_rejected_as_infeasible():
+    """At 48.10 s the mission asked for 'stand' again while the landing's stand sequence was mid-phase (leg 0 lifted,
+    body shifted). Planned from that state, 52 targets were outside the joint limits (knee_0 -1.49 < -1.2); the joints
+    sat at their limits for 21 s. A plan beyond the limits must fault at once, with the reason."""
+    row = next(r for r in _stand_rows() if abs(float(r["t"]) - 48.10) < 1e-6)
+    s = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    assert s.fault and "joint limit" in s.fault and not s.done
+
+
+def test_replay_stand_from_the_real_landing_stance_is_feasible():
+    row = next(r for r in _stand_rows() if abs(float(r["t"]) - 47.60) < 1e-6)
+    s = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    assert not s.fault
+    q, _ = run(s)
+    assert s.done and all(abs(q[i][j] - POSES["stand"][j]) < 0.05 for i in range(4) for j in range(3))
+
+
+def test_same_pose_request_does_not_restart_a_running_sequence():
+    sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
+    sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight/test"))
+    import test_ros_robot_logic as T
+    from gurdy4_flight.numpy_robot import NumpyRobot
+    from gurdy4_modes.mock import MockWorld
+    cfg, flags, rcfg = load_all(leg_step_sequence=True)
+    s = T.FakeSession(rigid=False)
+    rows = _stand_rows()
+    land = next(r for r in rows if abs(float(r["t"]) - 47.60) < 1e-6)
+    s.joints.update({f"{j}_{i}": v for i, l in enumerate(_q(land)) for j, v in zip(("hip_yaw", "hip_pitch", "knee"), l)})
+    r = T.RosRobot(s, cfg, flags, rcfg, MockWorld(), (0.0, 0.0))
+    r.set_leg_pose("stand")                       # the landing commands stand
+    first = r.seq
+    for _ in range(9):                            # 0.45 s: mid-phase
+        r.step(0.05)
+    r.set_leg_pose("stand")                       # the mission's "legs stand" step asks again
+    assert r.seq is first and r.legs_moving
+    nr = NumpyRobot(rcfg, cfg, flags, world=MockWorld())
+    nr.set_leg_pose("land")
+    seq0 = nr.seq
+    nr.step(0.5)
+    nr.set_leg_pose("land")
+    assert nr.seq is seq0
+
+
+def test_mission_legs_step_fails_at_once_with_the_sequence_fault():
+    from gurdy4_modes.missions import Ctx, Legs, StepFailed
+    from types import SimpleNamespace
+    row = next(r for r in _stand_rows() if abs(float(r["t"]) - 48.10) < 1e-6)
+    bad = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    robot = SimpleNamespace(seq=bad, state=lambda: SimpleNamespace(leg_pose="stand", legs_moving=True))
+    step = Legs("stand")
+    try:
+        step.done(Ctx(mm=SimpleNamespace(robot=robot)))
+        raise AssertionError("no failure")
+    except StepFailed as e:
+        assert "joint limit" in str(e)

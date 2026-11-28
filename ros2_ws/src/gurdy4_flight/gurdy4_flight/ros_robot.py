@@ -273,6 +273,8 @@ class RosRobot:
         return [[J[f"{j}_{i}"] for j in LEG_JOINTS] for i in range(n)]
 
     def set_leg_pose(self, name):
+        if self.seq is not None and name == self.leg_pose and not self.seq.fault:
+            return          # already sequencing to this pose: a restart would re-plan from a mid-phase state (run 04:12)
         self.leg_pose, self.legs_moving = name, True
         self.leg_target_t = self.s.t + 0.6
         if not self.s.rigid and self.flags.get("leg_step_sequence"):
