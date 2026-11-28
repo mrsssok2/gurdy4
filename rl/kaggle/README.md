@@ -3,7 +3,7 @@
 ## What to upload (nothing else; no secrets, no keys)
 
 1. **Dataset** `gurdy4-rl-v5`: upload `dist/gurdy4_rl_v5.zip`, built by `scripts/make_kaggle_bundle.sh`. It contains only:
-   * `gurdy4_rl_v5/rl/walk_env.py`, `crawl.py`, `reward_v5.py`, `eval.py`;
+   * `gurdy4_rl_v5/rl/walk_env.py`, `crawl.py`, `reward_v5.py`, `eval.py`, `policy_export.py`, `policy_runtime.py`;
    * `gurdy4_rl_v5/rl/model/gurdy4.xml` (the MuJoCo model of the current robot: 1476 g, X15-1809 knees);
    * `gurdy4_rl_v5/rl/kaggle/train_kaggle.py`;
    * this README.

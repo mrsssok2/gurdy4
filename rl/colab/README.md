@@ -6,11 +6,20 @@ No keys or secrets are involved: Drive access is the normal Colab popup.
 
 ## 1. Once: put the bundle on Drive
 
-1. On the laptop: `scripts/make_kaggle_bundle.sh` builds `dist/gurdy4_rl_v5.zip` (7 files; the build refuses anything
+1. On the laptop: `scripts/make_kaggle_bundle.sh` builds `dist/gurdy4_rl_v5.zip` (9 files; the build refuses anything
    that looks like a secret or personal data).
 2. In Google Drive (drive.google.com), make a folder **`gurdy4`** at the top of **My Drive**.
 3. Upload `gurdy4_rl_v5.zip` into it. The path must be exactly `My Drive/gurdy4/gurdy4_rl_v5.zip`.
    (If you rebuild the bundle later, replace the file, keeping the same name.)
+
+**Bundle updated on 2026-11-28 (evening):**
+* the gentle25 preset;
+* minibatch = rollout / 4 (512 on Colab's 2 CPUs; was 2560, which is not a factor of the 2048-step rollout);
+* the projected total time;
+* a numpy-free export of every checkpoint.
+
+**Replace the zip on Drive** before the next session, keeping the same name. The running session keeps the old code
+until it stops; the next session resumes from its checkpoints with the new settings.
 
 ## 2. Run
 
@@ -44,13 +53,40 @@ the real number after a few minutes). You can evaluate a partial run at any time
 
 ## 4. Bring the results back and evaluate on the laptop
 
+**Why only the exports.** Colab uses numpy 2.5 / sb3 2.9. The laptop images (gurdy2/rl:cpu, gurdy2/ros:jazzy) have
+numpy 1.26, and the SB3 `.zip` / VecNormalize `.pkl` files hold numpy-2 pickles that may not load there.
+
+So every checkpoint is exported to `runs/v5/export/ckpt_*/`:
+* `policy.json`: the weights as plain numbers, the observation normalisation, and SB3 reference actions;
+* `policy.onnx`;
+* `policy_state_dict.pt`.
+
+The laptop loads only these, through `rl/policy_runtime.py`, which needs no SB3 / torch and works with any numpy or none.
+Run notebook **cell 6** once for checkpoints saved before the export existed.
+
+
 1. In Google Drive, right-click `gurdy4/runs/v5`, then Download. Drive zips the folder, e.g. `v5-2026...-001.zip`.
    If it splits it into several zips, unzip them all into one folder and pass that folder instead.
 2. On the laptop:
 
        scripts/eval_kaggle_ckpt.sh ~/Downloads/v5-2026...-001.zip      # or the unzipped folder
 
-   It waits on the shared GPU lock and runs in the `gurdy2/rl:cpu` image. It writes to `rl/runs/kaggle_v5_<time>/`:
+   It copies only `export/` (the SB3 checkpoints are not copied), waits on the shared GPU lock and runs in the
+   `gurdy2/rl:cpu` image. It first checks every export against its SB3 reference actions (1e-5), then writes to
+   `rl/runs/kaggle_v5_<time>/`:
    * the best checkpoint by the per-gait-cycle tracking error, with GIFs;
    * the scripted v1 / gentle crawls measured the same way;
    * `comparison.md`.
+
+## 5. Continue training on the laptop instead (optional)
+
+    scripts/build_rl_np2_image.sh                                   # once: gurdy4/rl:np2 = gurdy2/rl:cpu + numpy-2 set
+    scripts/rl_train.sh --resume ~/Downloads/v5-2026...-001.zip 120 # 120 min, 10 envs, same step counter
+
+* This uses the same script with the same reward, crawl and total steps. Output: `rl/runs/colab_v5_resume/`.
+* To go back to Colab, upload that folder's contents to `MyDrive/gurdy4/runs/v5/`.
+* Not both at once: whichever has the newest `checkpoints/latest.zip` is the run.
+
+## 6. Version-clash check in the ROS image (later, under the GPU lock)
+
+    scripts/test_policy_ros_image.sh rl/runs/<run>/export/<ckpt>    # gurdy2/ros:jazzy, numpy 1.26: PASS if |a - a_sb3| <= 1e-5

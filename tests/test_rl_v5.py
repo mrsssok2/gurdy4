@@ -92,6 +92,7 @@ def test_bundle_contents_and_no_personal_data():
     import zipfile
     names = set(zipfile.ZipFile(ROOT / "dist/gurdy4_rl_v5.zip").namelist())
     assert names == {f"gurdy4_rl_v5/rl/{f}" for f in ("walk_env.py", "crawl.py", "reward_v5.py", "eval.py",
+                                                     "policy_export.py", "policy_runtime.py",
                                                      "model/gurdy4.xml", "kaggle/train_kaggle.py", "kaggle/README.md")}
     assert not any(n.endswith((".zip", ".pkl", ".env")) for n in names)
 
@@ -117,7 +118,7 @@ def test_env_and_eval_wiring_for_v5_and_the_crawl_preset():
     ev = (ROOT / "rl/eval.py").read_text()
     assert 'c.get("crawl", "v1")' in ev and "--crawl" in ev
     sh = (ROOT / "scripts/eval_kaggle_ckpt.sh").read_text()
-    assert "gurdy4_gpu_lock" in sh and "--scripted --crawl gentle" in sh and "compare_runs.py" in sh
+    assert "gurdy4_gpu_lock" in sh and "--scripted --crawl" in sh and "compare_runs.py" in sh
 
 
 def test_colab_notebook_drive_resume_and_session_budget():
@@ -136,7 +137,7 @@ def test_colab_notebook_drive_resume_and_session_budget():
         compile(py, "cell", "exec")
     tk = (ROOT / "rl/kaggle/train_kaggle.py").read_text()
     assert "--max-minutes" in tk and "--print-min" in tk
-    assert "already measured (baselines.json), skipped" in tk and 'f"stopped_{model.num_timesteps}"' in tk
+    assert "all measured" in tk and 'f"stopped_{model.num_timesteps}"' in tk
     readme = (ROOT / "rl/colab/README.md").read_text()
     assert "Run all" in readme and "eval_kaggle_ckpt.sh" in readme and "My Drive/gurdy4/gurdy4_rl_v5.zip" in readme
 
@@ -147,7 +148,8 @@ def test_no_old_pins_and_bundle_code_is_numpy2_clean():
         assert "gymnasium==1.0.0" not in t and "stable-baselines3==2.4.1" not in t, nbp
     removed = re.compile(r"np\.(float_|complex_|bool8|int0|uint0|object0|str0|product|cumproduct|alltrue|sometrue|NaN|NINF|"
                          r"PINF|infty|Inf\b|asfarray|round_|in1d|trapz|row_stack|string_|unicode_|msort)\b|\.tostring\(\)")
-    for f in ("walk_env.py", "crawl.py", "reward_v5.py", "eval.py", "kaggle/train_kaggle.py"):
+    for f in ("walk_env.py", "crawl.py", "reward_v5.py", "eval.py", "policy_export.py", "policy_runtime.py",
+              "kaggle/train_kaggle.py"):
         hits = [l for l in (ROOT / "rl" / f).read_text().splitlines() if removed.search(l)]
         assert not hits, (f, hits)
     import numpy

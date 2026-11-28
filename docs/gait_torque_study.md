@@ -1,4 +1,4 @@
-# Gait torque study: gentler crawl vs a stronger hip-yaw servo (2026-11-28, CPU only)
+# Gait torque study: gentler crawl vs a stronger hip-yaw servo (2026-11-28, CPU only; gentle measured on Colab)
 
 **Problem:** walking (the scripted crawl, MuJoCo, 2026-11-27) ran the joints at 64 / 34 / 60 % of their ratings on
 average (hip yaw / pitch / knee), with peaks at 100 %. Target: <= 50 % typical.
@@ -55,16 +55,50 @@ c_j (% per rad/s RMS): hip_yaw 20.6, hip_pitch 12.9, knee 17.7
 * **The X15-1809 on hip yaw (B) fixes only hip yaw.** It does nothing for the knee (already an X15-1809, still 60 %).
   It costs +100 g (over the 1.5 kg mass target), T/W 4.84 -> 4.55, hover 6.0 -> 5.4 min, and about +$200.
 
-## Recommendation: A, the gentle crawl (flag `gentle_crawl`, off; `rl/crawl.py` preset "gentle")
+## Measured: the gentle crawl in MuJoCo (2026-11-28, Colab baselines of the RL v5 notebook)
 
-* **Parameters:** cycle 1.2 s (was 0.8), lift 12 mm (was 20), stroke 50 mm, sway 30 mm (unchanged: same CoM margin).
-* **Predicted:** 43 / 23 / 37 % (v1 measured 64 / 34 / 60).
-* **Cost:** speed capacity 0.056 m/s instead of 0.083 (v1 reached 0.057 m/s forward in MuJoCo; expect about
-  0.04 m/s).
-* **Fallback if MuJoCo shows hip yaw above 50 %:** sway 25 mm (predicted 35 / 21 / 32 %, CoM margin 25 mm), then B.
-* **Not changed:** robot.yaml (no servo change).
-* **Tests** (`tests/test_crawl_gentle.py`, MuJoCo-free):
-  * one foot up at a time, lift / stroke bounds, standing at zero command;
-  * joint targets inside the URDF limits for both presets;
-  * the calibration reproduces the measurement, and the gentle preset is predicted <= 50 % and below v1 on every
-    joint.
+| crawl | predicted % (yaw / pitch / knee, one-point model) | **measured %** | forward 0.10 command | falls |
+|---|---|---|---|---|
+| v1 | (calibration) | 64 / 34 / 60 | 0.057 m/s | 0 |
+| gentle (1.2 s, 12 mm lift, 30 mm sway) | 43 / 23 / 37 | **52 / 22 / 46** | **0.042 m/s** | 0 |
+
+* **Prediction vs measurement:** hip pitch matched (22 vs 23). Hip yaw and the knee came out 9 points higher than
+  predicted. **Hip yaw misses the 50 % target (52 %).**
+* **Speed:** 0.042 m/s, as expected (about 0.04).
+* **Why the model missed:** the one-point model assumed all walking torque scales with joint speed. The two-point
+  refit (a line per joint through both measurements) shows a large part that does not:
+  * fixed floor: hip yaw 27.5 %, knee 23.1 %, hip pitch 10.2 % (standing: 0 / 11 / 0 %);
+  * slope: 11.8 / 10.9 / 13.5 % per rad/s RMS.
+
+  Something costs torque in every step regardless of the gait speed: probably stance loads, e.g. the feet scrubbing
+  sideways during the body sway. That is not proven. It means slowing the gait has diminishing returns.
+
+## Fallback: "gentle25" (flag `gentle_crawl`, `rl/crawl.py` preset "gentle25")
+
+Same as gentle, with the body sway 25 mm instead of 30 (the CoM margin with one foot up is 25 mm, still over the 20 mm
+leg_load check). **Not measured yet:** the notebook's baselines measure it on the next session.
+
+| crawl | one-point model | two-point refit (ESTIMATE) | speed capacity |
+|---|---|---|---|
+| gentle25 | 35 / 21 / 32 % | **48 / 21 / 43 %** | 0.056 m/s |
+| (candidate, not a preset) 1.4 s, 25 mm sway | 30 / 20 / 27 % | 45 / 19 / 40 % | 0.048 m/s |
+| (candidate, not a preset) 1.6 s, 25 mm sway | 26 / 19 / 24 % | 43 / 18 / 38 % | 0.042 m/s |
+
+* **The refit, which matches both measurements, predicts 48 % hip yaw for gentle25:** under 50 % but with little
+  margin, not the ~35 % of the one-point model.
+* If gentle25 measures over 50 %, the next gait step (1.4 s, 25 mm) buys only about 3 more points at 15 % less speed.
+* Past that, the floor makes **option B (X15-1809 on hip yaw)** the remaining lever. Its cost: +100 g, over the 1.5 kg
+  target; T/W 4.55; hover 5.4 min; +$200.
+* Hip pitch and the knee are under 50 % in every measured or refitted case.
+
+## Recommendation (updated)
+
+1. **Measure gentle25 next** (notebook baselines). Accept it if hip yaw is <= 50 % typical.
+2. If it is over 50 %: decide between the 1.4 s gait (slower, small gain) and option B (mass target). That is a user
+   decision, not taken here.
+3. The flag stays off. robot.yaml is not changed.
+
+Tests (`tests/test_crawl_gentle.py`, MuJoCo-free):
+* all three presets: one foot up at a time, lift / stroke bounds, standing at zero command, joint targets inside the
+  URDF limits;
+* the two-point refit reproduces both measurements.

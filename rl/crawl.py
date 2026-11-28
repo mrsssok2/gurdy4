@@ -26,6 +26,9 @@ PRESETS = {
     # predicted 43 / 23 / 37 % (yaw / pitch / knee) vs v1's measured 64 / 34 / 60; speed capacity 0.056 (v1 0.083) m/s;
     # sway (= CoM margin with one foot up) kept at 30 mm. Fallback: sway 0.025 -> 35 / 21 / 32 %, margin 25 mm.
     "gentle": dict(t_cycle=1.2, duty=0.75, lift_m=0.012, sway_m=0.03, stroke_max=0.05),
+    # MEASURED (MuJoCo on Colab, 2026-11-28): gentle 52 / 22 / 46 %, forward 0.042 m/s, 0 falls -> hip yaw misses 50 %.
+    # Fallback: the same with 25 mm sway (CoM margin 25 mm, still >= the 20 mm leg_load check). Flag gentle_crawl too.
+    "gentle25": dict(t_cycle=1.2, duty=0.75, lift_m=0.012, sway_m=0.025, stroke_max=0.05),
 }
 
 

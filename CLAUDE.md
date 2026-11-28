@@ -164,7 +164,20 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   same bundle and script; numpy 2 set (numpy 2.5.5, mujoco 3.3.0, gymnasium 1.4.0, sb3 2.9.2:
   the old pins pulled numpy 1.26); checkpoints and auto-resume on Drive (`MyDrive/gurdy4/runs/v5`); a session budget under
   4 h (`--max-minutes`); progress every 3 min. NOT RUN.
-* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run; then S2 / S3.
+* 2026-11-28 evening, Colab RL v5 running (CPU only on the laptop side):
+  * MEASURED baselines: gentle crawl 52 / 22 / 46 % (predicted 43 / 23 / 37), 0.042 m/s, 0 falls: hip yaw misses 50 %;
+  * two-point refit: a speed-independent floor (hip yaw 27.5 %), so gait tuning has diminishing returns;
+  * fallback preset `gentle25` (25 mm sway, flag `gentle_crawl`): refit 48 % hip yaw (estimate; the one-point model
+    said 35). Measured on the next session;
+  * minibatch = rollout / 4 (Colab 512; 2560 was not a factor of 2048), envs = cpu_count, a projected-time line;
+  * **version-clash guard**: every checkpoint is exported (`rl/policy_export.py` -> policy.json + .onnx + state_dict,
+    self-checked against SB3 within 1e-5). `rl/policy_runtime.py` loads them with no SB3 / torch and any numpy or none.
+    eval_kaggle_ckpt.sh loads only exports; nothing under ros2_ws imports SB3 / torch (no ROS gait node exists yet);
+  * laptop resume: `scripts/rl_train.sh --resume <Drive download> <min>` in the derived `gurdy4/rl:np2` image
+    (`scripts/build_rl_np2_image.sh`, NOT BUILT yet).
+  * `scripts/test_policy_ros_image.sh` (gurdy2/ros:jazzy, numpy 1.26, under the lock): NOT RUN (no real export yet).
+* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
+  bundle) + gentle25 baseline; build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

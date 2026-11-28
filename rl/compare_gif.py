@@ -28,7 +28,7 @@ def frames(model, norm, cmd, seconds, size, reward="v4", crawl="v1"):
         if model is None:
             a = np.zeros(12)
         else:
-            a = model.predict(norm.normalize_obs(obs[None]), deterministic=True)[0][0]
+            a = model.predict(norm.normalize_obs(obs[None]) if norm is not None else obs[None], deterministic=True)[0][0]
         obs, _, term, trunc, _ = env.step(a)
         if k % 3 == 0:
             out.append(env.render_views())

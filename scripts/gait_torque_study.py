@@ -12,6 +12,11 @@ along the target path. Peaks reached 100 % (saturated) in v1, so the measured me
 can under-predict v1-like gaits and its reductions are approximate. The Kaggle notebook (rl/kaggle) measures every
 preset in MuJoCo before training: that replaces these predictions with numbers.
 
+Second point (MEASURED, MuJoCo on Colab, 2026-11-28, reported from the RL v5 notebook's baselines): the gentle crawl ran
+52 / 22 / 46 % (prediction 43 / 23 / 37), forward 0.10 command -> 0.042 m/s, 0 falls. With two points the model is
+refitted per joint as torque % = a_j + c_j * RMS joint speed_j (a line through both measurements); the fallback
+"gentle25" is predicted with both fits.
+
     python3 scripts/gait_torque_study.py            # markdown tables
 """
 import copy
@@ -33,6 +38,27 @@ from gurdy4_core.robot import budget, load_robot  # noqa: E402
 JOINTS = ("hip_yaw", "hip_pitch", "knee")
 KGCM = 0.0980665
 GEOM = geometry_from_urdf()
+
+
+MEASURED_GENTLE = {"hip_yaw": 52.0, "hip_pitch": 22.0, "knee": 46.0}   # Colab baselines, 2026-11-28 (user-reported)
+MEASURED_GENTLE_VX = 0.042
+
+
+def refit():
+    """Two-point line per joint through the v1 and gentle measurements: pct = a + c * rms."""
+    walk, _ = measured()
+    r1, _ = joint_speed_rms(PRESETS["v1"])
+    r2, _ = joint_speed_rms(PRESETS["gentle"])
+    fit = {}
+    for j in JOINTS:
+        c = (walk[j] - MEASURED_GENTLE[j]) / (r1[j] - r2[j])
+        fit[j] = (walk[j] - c * r1[j], c)
+    return fit
+
+
+def predict_refit(params, fit):
+    rms, c = joint_speed_rms(params)
+    return {j: fit[j][0] + fit[j][1] * rms[j] for j in JOINTS}, c
 
 
 def measured():
@@ -107,6 +133,19 @@ def main():
         print(f"| {name} | {preset} | {pct['hip_yaw']:.0f} / {pct['hip_pitch']:.0f} / {pct['knee']:.0f} | {c.speed_capacity():.3f} | "
               f"{b.mass_kg * 1000:.0f} | {b.tw_payload:.2f} | {b.flight_min_payload:.1f} | {cost:+.0f} | "
               f"{'pass' if b.mass_kg <= 1.5 else 'FAIL'} |")
+
+
+    fit = refit()
+    print("\n## Prediction vs measurement (MuJoCo), and the fallback\n")
+    print("| crawl | sway mm | one-point model % (yaw / pitch / knee) | MEASURED % | two-point refit % | speed capacity m/s |")
+    print("|---|---|---|---|---|---|")
+    for preset in ("v1", "gentle", "gentle25"):
+        p1, c = predict(PRESETS[preset], cal, stand)
+        p2, _ = predict_refit(PRESETS[preset], fit)
+        m = {"v1": walk, "gentle": MEASURED_GENTLE}.get(preset)
+        ms = f"{m['hip_yaw']:.0f} / {m['hip_pitch']:.0f} / {m['knee']:.0f}" if m else "not measured yet"
+        print(f"| {preset} | {PRESETS[preset]['sway_m'] * 1000:.0f} | {p1['hip_yaw']:.0f} / {p1['hip_pitch']:.0f} / {p1['knee']:.0f} | {ms} | "
+              f"{p2['hip_yaw']:.0f} / {p2['hip_pitch']:.0f} / {p2['knee']:.0f} | {c.speed_capacity():.3f} |")
 
 
 if __name__ == "__main__":

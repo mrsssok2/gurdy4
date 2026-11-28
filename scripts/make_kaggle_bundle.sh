@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 B=dist/bundle/gurdy4_rl_v5
 rm -rf dist/bundle dist/gurdy4_rl_v5.zip
 mkdir -p "$B/rl/model" "$B/rl/kaggle"
-cp rl/walk_env.py rl/crawl.py rl/reward_v5.py rl/eval.py "$B/rl/"
+cp rl/walk_env.py rl/crawl.py rl/reward_v5.py rl/eval.py rl/policy_export.py rl/policy_runtime.py "$B/rl/"
 cp rl/model/gurdy4.xml "$B/rl/model/"
 cp rl/kaggle/train_kaggle.py rl/kaggle/README.md "$B/rl/kaggle/"
 # values, not words: key = "..." assignments, known key formats, private keys, e-mail addresses, home paths

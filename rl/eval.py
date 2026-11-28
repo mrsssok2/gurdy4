@@ -39,11 +39,28 @@ def _reward_of(ckpt):
     return c.get("reward", "v1")
 
 
+class ExportedPolicy:
+    """An exported policy (rl/policy_export.py) behind SB3's predict() interface: raw observations in (the observation
+    normalisation is part of the export), no SB3 / torch / numpy pickles. The only way Colab-trained policies are
+    evaluated (their SB3 .zip / .pkl need numpy 2)."""
+
+    def __init__(self, export_dir):
+        from policy_runtime import Policy
+        self.p = Policy(export_dir)
+
+    def predict(self, obs, deterministic=True):
+        return np.asarray([self.p.act([float(v) for v in o]) for o in obs]), None
+
+
 def load(ckpt):
+    global REWARD, CRAWL
+    if os.path.isdir(ckpt) and os.path.exists(os.path.join(ckpt, "policy.json")):
+        pol = ExportedPolicy(ckpt)
+        REWARD, CRAWL = pol.p.meta.get("reward", "v5"), pol.p.meta.get("crawl", "v1")
+        return pol, None                                 # no VecNormalize: folded into the export
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
     from walk_env import WalkEnv
-    global REWARD
     REWARD = _reward_of(ckpt)
     vn = ckpt.replace("ckpt_", "vecnorm_").replace(".zip", ".pkl").replace("final.pkl", "vecnorm_final.pkl")
     if os.path.basename(ckpt) == "final.zip":
@@ -65,7 +82,7 @@ def run(model, norm, cmd, seconds, frames=None, seed=0):
         if model is None:                            # scripted gait alone (v4 env, zero residual)
             a = np.zeros((1, 12))
         else:
-            a, _ = model.predict(norm.normalize_obs(obs[None]), deterministic=True)
+            a, _ = model.predict(norm.normalize_obs(obs[None]) if norm is not None else obs[None], deterministic=True)
         env.max_ratio[:] = 0.0                       # per-step peak (the env keeps a running max)
         obs, r, term, trunc, info = env.step(a[0])
         since_reset += 1
@@ -116,16 +133,22 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--ckpt", default=None)
     ap.add_argument("--pick", action="store_true")
+    ap.add_argument("--exports", action="store_true",
+                    help="with --pick: choose among RUN/export/ckpt_*/ (numpy-free exports), never the SB3 .zip files")
     ap.add_argument("--gif", action="store_true")
     ap.add_argument("--scripted", action="store_true", help="scripted crawl alone (zero residual), out: runs/scripted_crawl[_<crawl>]")
-    ap.add_argument("--crawl", default="v1", help="crawl preset for --scripted (v1 | gentle)")
+    ap.add_argument("--crawl", default="v1", help="crawl preset for --scripted (v1 | gentle | gentle25)")
     a = ap.parse_args()
     rd = os.path.join(HERE, "runs", a.run)
     out = {}
     ckpt = a.ckpt
     if a.pick:
-        cks = sorted(glob.glob(os.path.join(rd, "checkpoints", "ckpt_*.zip")) +
-                     glob.glob(os.path.join(rd, "checkpoints", "final.zip")))
+        if a.exports:
+            cks = sorted(d for d in glob.glob(os.path.join(rd, "export", "ckpt_*")) if os.path.exists(os.path.join(d, "policy.json")))
+            assert cks, f"no exports in {rd}/export (rl/policy_export.py --run, in a numpy-2 environment)"
+        else:
+            cks = sorted(glob.glob(os.path.join(rd, "checkpoints", "ckpt_*.zip")) +
+                         glob.glob(os.path.join(rd, "checkpoints", "final.zip")))
         table = []
         for c in cks:
             m, nrm = load(c)
@@ -142,7 +165,7 @@ def main():
             print(f"{os.path.basename(c):40s} mean normalised cycle error {np.mean(errs):.3f} falls/min {fpm:.1f}",
                   flush=True)
         table.sort(key=lambda x: -x[0])
-        ckpt = os.path.join(rd, "checkpoints", table[0][1])
+        ckpt = os.path.join(rd, "export" if a.exports else "checkpoints", table[0][1])
         out["pick"] = [{"ckpt": t[1], "score": t[0], **t[2]} for t in table]
         print("best:", table[0][1])
     global REWARD, CRAWL
