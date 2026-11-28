@@ -39,6 +39,7 @@ def main(argv=None):
         with RosSession(world=a.world, rigid=(a.mission == "mode_switch")) as sess:   # claw: joint_ctrl legs
             res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
     res["run_flags"] = sorted(extra)
+    res["heldout"] = os.environ.get("GURDY4_HELDOUT", "") == "1"
     res["backend"] = backend
     for name, e in res["episodes"].items():                     # per-sample traces next to the summary
         tr = e.pop("_trace", None)

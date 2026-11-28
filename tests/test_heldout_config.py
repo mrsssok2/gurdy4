@@ -1,0 +1,36 @@
+"""Held-out scenarios (rule 1): only scenario keys change, the pass thresholds are the dev blocks, the box spawn
+follows the selected scenario. Config checks only: this test never runs a held-out scenario."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
+
+from gurdy4_flight.mission_runs import load_tests  # noqa: E402
+
+
+def test_heldout_changes_only_scenarios_never_thresholds():
+    dev, ho = load_tests(heldout=False), load_tests(heldout=True)
+    for t in ("mode_switch", "claw_mission"):
+        assert ho[t]["pass"] == dev[t]["pass"]
+    assert ho["claw_mission"]["object"]["x"] != dev["claw_mission"]["object"]["x"]
+    assert ho["claw_mission"]["home"] != dev["claw_mission"]["home"]
+    assert ho["mode_switch"]["route"] != dev["mode_switch"]["route"]
+    assert "pass" not in ho["heldout"]["mode_switch"] and "pass" not in ho["heldout"]["claw_mission"]
+
+
+def test_heldout_scenarios_are_inside_the_arena():
+    T = load_tests(heldout=True)
+    x0, y0, x1, y1 = T["world"]["rooms"]["arena"]
+    pts = [T["mode_switch"]["start"]] + [r[:2] for r in T["mode_switch"]["route"]]
+    pts += [T["claw_mission"]["start"], T["claw_mission"]["home"],
+            [T["claw_mission"]["object"]["x"], T["claw_mission"]["object"]["y"]]]
+    sx, sy = T["mode_switch"]["start"]
+    pts.append([sx, sy + 3.0])                                    # the abort episode's fly goal
+    assert all(x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4 for x, y in pts)
+
+
+def test_box_spawn_reads_the_selected_scenario():
+    s = (ROOT / "scripts/mission_inside.sh").read_text()
+    assert "load_tests()['claw_mission']['object']" in s and '-x "$BX" -y "$BY"' in s
+    assert "GURDY4_HELDOUT" in (ROOT / "scripts/lib_gz_test.sh").read_text()

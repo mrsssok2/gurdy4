@@ -41,3 +41,19 @@ claw_mission:
     motors_off_in_air: 0
     illegal_transitions: 0
     mission_time_max_s: 150.0
+
+# HELD-OUT scenarios (CLAUDE.md rule 1). COMMITTED 2026-11-28 BEFORE ANY RUN of them; never tuned on. Selected with
+# GURDY4_HELDOUT=1 (scripts/heldout_runs.sh). Only the scenario keys below differ from the dev scenarios above; the
+# PASS thresholds are the dev blocks above, unchanged (mission_runs.load_tests copies nothing from here into "pass").
+heldout:
+  mode_switch:
+    start: [0.5, -0.5]
+    route:
+      - [0.5, 0.7, 1.2, 1.2]        # short: walk (+y)
+      - [2.5, 0.7, null, 2.0]       # no walking path: fly (+x)
+      - [2.5, 1.5, 0.8, 0.8]        # short: walk (+y)
+    expect_decisions: [walk, fly, walk]
+  claw_mission:
+    start: [0.0, 0.0]
+    home: [-0.6, 0.4]
+    object: {name: box, x: 1.1, y: 0.9, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place

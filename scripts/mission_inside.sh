@@ -22,8 +22,9 @@ if ! timeout 90 ros2 topic echo --once /gurdy4/odom nav_msgs/msg/Odometry > /dev
   step "NO ODOMETRY:"; tail -40 "$OUT/launch.log"; ros2 topic list > "$OUT/topics.txt" 2>&1; exit 2
 fi
 if [ "$MISSION" = "claw" ]; then
-  step "spawn the 80 g box at (1.5, 0)"
-  ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x 1.5 -y 0 -z 0.021 \
+  read BX BY < <(python3 -c "import sys; sys.path.insert(0, 'ros2_ws/src/gurdy4_flight'); from gurdy4_flight.mission_runs import load_tests; o = load_tests()['claw_mission']['object']; print(o['x'], o['y'])")
+  step "spawn the 80 g box at ($BX, $BY)"
+  ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x "$BX" -y "$BY" -z 0.021 \
     > "$OUT/spawn_box.log" 2>&1 || { step "BOX SPAWN FAILED"; cat "$OUT/spawn_box.log"; exit 2; }
   timeout 30 ros2 topic echo --once /box/odom nav_msgs/msg/Odometry > /dev/null 2>&1 || { step "NO /box/odom"; exit 2; }
 fi

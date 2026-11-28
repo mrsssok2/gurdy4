@@ -30,8 +30,24 @@ ROUTE_FLAGS = dict(flight_enabled=True, auto_mode_choice=True, mode_switch_missi
 CLAW_FLAGS = {k: True for k in CLAW_MISSION_FLAGS}
 
 
-def load_tests(path=None):
-    return yaml.safe_load(Path(path or TESTS_YAML).read_text())
+SCENARIO_KEYS = {"mode_switch": ("start", "route", "expect_decisions"),
+                 "claw_mission": ("start", "home", "object")}
+
+
+def load_tests(path=None, heldout=None):
+    """mission_tests.yaml. heldout (default: env GURDY4_HELDOUT=1): the held-out SCENARIO keys replace the dev ones;
+    the pass thresholds stay the dev blocks (never taken from the held-out section)."""
+    import os
+    T = yaml.safe_load(Path(path or TESTS_YAML).read_text())
+    if heldout is None:
+        heldout = os.environ.get("GURDY4_HELDOUT", "") == "1"
+    if heldout:
+        for test, keys in SCENARIO_KEYS.items():
+            for k in keys:
+                if k in T["heldout"][test]:
+                    T[test][k] = T["heldout"][test][k]
+        T["_heldout"] = True
+    return T
 
 
 def make_world(T, obj=None) -> MockWorld:
