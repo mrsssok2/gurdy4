@@ -1,0 +1,9 @@
+{
+ "leg_sequence": {
+  "phase": "leg 0: shift",
+  "log": [
+   "leg 0: shift: timeout, knee_2 off by 0.053 rad"
+  ],
+  "fault": "leg 0: shift: timeout, knee_2 off by 0.053 rad"
+ }
+}

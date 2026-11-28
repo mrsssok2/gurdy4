@@ -139,7 +139,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   it, grab (coupled fingers), take off with 80 g, fly home, land, release, stand. Viewing run with the GUI
   (`scripts/view_claw_mission.sh`, low side follow camera; not scored) also completed (delivered 2.2 cm); GIF
   `docs/media/claw_mission.gif` (GUI screenshots at 1.7 fps, played back ~2.9x).
-* Next: held-out runs of the three Gazebo tests (3 runs each, rule 1); the RL tracking reward per gait cycle; then
+* 2026-11-28 **held-out Gazebo runs** (`docs/results/2026-11-28e_heldout_gazebo.md`; held-out scenarios committed
+  before the runs, thresholds unchanged): first_flight **3/3**, mode_switch **3/3**, claw_mission **2/3**. The claw
+  failure: the landing was fine (18 mm), but the crouch leg sequence drifted the body 27 mm + 0.024 rad, so the box
+  was 34.5 mm off at the close, outside the 3 cm "seen" radius, never secured. The leg re-placement is not
+  position-neutral (1-3 cm drift in all runs). Not tuned on.
+* Next: claw re-centring after the crouch (dev cycle) + a new held-out; the RL tracking reward per gait cycle; then
   S2 / S3.
 
 ## The user

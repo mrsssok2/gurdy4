@@ -10,5 +10,5 @@ log/
 *.bag
 *.mcap
 .env
-results/
+/results/
 rl/runs/*/checkpoints/
