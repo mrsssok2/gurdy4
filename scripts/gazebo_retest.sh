@@ -12,8 +12,9 @@ cd "$(dirname "$0")/.."
 OUT="results/gazebo_retest/$(date -u +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 log() { echo "[gazebo_retest $(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
-if [ -n "$(docker ps -q 2>/dev/null)" ] && [ "${DRY:-0}" != "1" ]; then
-  log "REFUSED: containers are running (Gazebo is shared: wait until docker ps is empty):"; docker ps | tee -a "$OUT/run.log"; exit 3
+if [ "${DRY:-0}" != "1" ]; then
+  source scripts/lib_gpu_lock.sh
+  gpu_lock_acquire                # held for the WHOLE batch; the test scripts inside see GPU_LOCK_HELD=1
 fi
 declare -A RC
 for t in claw_mission_test first_flight mode_switch_test; do

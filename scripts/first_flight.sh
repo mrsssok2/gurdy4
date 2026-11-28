@@ -5,7 +5,7 @@
 #   -> scripts/first_flight.py: arm -> climb 1 m -> hover 10 s -> land -> disarm -> PASS / FAIL + log
 #
 #   scripts/first_flight.sh            # the run
-#   FORCE=1 scripts/first_flight.sh    # skip the "something else is running" checks (NOT the RAM check)
+#   (waits on the shared GPU lock ~/projects/.gpu_lock for the whole run; refuses if it does not exist)
 #   DRY=1 scripts/first_flight.sh      # preflight + offline dry run only (no Docker)
 #
 # Results: results/first_flight/<UTC stamp>/ (flight_log.csv, summary.md, summary.json, launch.log, build.log)
@@ -30,17 +30,6 @@ if [ "$AVAIL" -lt 1500 ]; then
 fi
 if [ "${DRY:-0}" != "1" ]; then
   if ! command -v docker >/dev/null; then log "REFUSED: docker not found"; exit 3; fi
-  RUNNING=$(docker ps --format '{{.Names}} ({{.Image}})' || true)
-  if [ -n "$RUNNING" ] && [ "${FORCE:-0}" != "1" ]; then
-    log "REFUSED: containers are running (one heavy workload at a time, CLAUDE.md rule 3):"; echo "$RUNNING" | tee -a "$OUT/run.log"
-    log "stop them, or FORCE=1 if they are idle"; exit 3
-  fi
-  if command -v nvidia-smi >/dev/null; then
-    GPU=$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null || true)
-    if [ -n "$GPU" ] && [ "${FORCE:-0}" != "1" ]; then
-      log "REFUSED: a GPU job is running (YOLO training? Ollama?):"; echo "$GPU" | tee -a "$OUT/run.log"; exit 3
-    fi
-  fi
   if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then log "REFUSED: image $IMAGE not found (reuse the Gurdy images; do not rebuild)"; exit 3; fi
 fi
 
@@ -50,6 +39,9 @@ if ! "$PY" scripts/first_flight.py --offline --enable-flight --out "$OUT/offline
 fi
 log "offline dry run: PASS"
 if [ "${DRY:-0}" = "1" ]; then log "DRY=1: stopping before Docker"; exit 0; fi
+# the shared GPU / Gazebo lock for the whole run (waits; refuses if the lock file is missing)
+source "$(dirname "$0")/lib_gpu_lock.sh"
+gpu_lock_acquire
 
 # ------------------------------------------------------------------ Gazebo run (container, headless, CPU)
 log "container $IMAGE: build + headless Gazebo + first flight (about 3-6 min, the first build is the slow part)"

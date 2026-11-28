@@ -151,7 +151,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 * 2026-11-28 claw dev runs with the re-centre: run 05:47 re-centred 20.2 -> 1.0 mm and secured, then the land
   sequence exceeded the hip-yaw limit (adaptive per-leg shift added). Run 06:11 **PASS** (re-centre 11.5 -> 2.9 mm,
   delivered 1.8 cm, touchdown 0.187 m/s, 57 s).
-* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`); the RL tracking reward per gait cycle; then S2 / S3.
+  **Caveat:** both dev runs (05:47, 06:11) ran CONCURRENTLY with Gurdy 3.0 can tries (my "wait until docker ps is
+  empty" launcher started them between its stacks): contended evidence, and they broke Gurdy 3.0's results. All
+  gurdy4 Gazebo / GPU scripts now take `~/projects/.gpu_lock` (rule 3).
+* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL tracking reward per gait cycle;
+  then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /
@@ -164,8 +168,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
    that every flag is off). Turn flags on per run or test, never in the file, until the held-out test has passed and
    the user agrees.
 3. **One heavy GPU job at a time across ALL projects** (Gurdy 3.0 and others share the 6 GB RTX 4050 and Ollama).
-   Before starting one, check that nothing else is running (`nvidia-smi`, `docker ps`). One heavy workload of any
-   kind at a time (WSL has 8 GB RAM).
+   Every gurdy4 Gazebo / GPU script takes the shared flock **`~/projects/.gpu_lock`** for its WHOLE run and waits on
+   it (`scripts/lib_gpu_lock.sh`; batches take it once; it refuses if the lock file does not exist). **Never** launch on
+   "docker ps is empty": on 2026-11-28 two gurdy4 runs started that way in the gaps between Gurdy 3.0's per-try stacks
+   and broke its can results (3/3 -> 0/3). One heavy workload of any kind at a time (WSL has 8 GB RAM).
 4. **Honest limits.** Report only measured numbers and label estimates as estimates. Say what was not run
    ("NOT RUN in Gazebo"). Never claim a behaviour the tests did not show. A mock pass is not a physics pass.
 5. **Efficiency:**
@@ -193,6 +199,8 @@ scripts/setup_venv.sh                         # host venv (pytest, numpy, pyyaml
 scripts/test_host.sh                          # all offline tests + description checks (about 2 min)
 scripts/first_flight.sh                       # Gazebo first flight (Docker; DRY=1 = preflight + offline dry run)
 scripts/gazebo_retest.sh                      # claw + first_flight + mode_switch in Gazebo, one after the other
+scripts/heldout_claw_v2.sh                    # held-out v2: 3 claw tries (all Gazebo / GPU scripts wait on ~/projects/.gpu_lock)
+scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GPU lock
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
 ```

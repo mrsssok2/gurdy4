@@ -20,13 +20,6 @@ gz_test_main() {
   if [ "$AVAIL" -lt 1500 ]; then log "REFUSED: under 1500 MB available"; exit 3; fi
   if [ "${DRY:-0}" != "1" ]; then
     command -v docker >/dev/null || { log "REFUSED: docker not found"; exit 3; }
-    local RUNNING; RUNNING=$(docker ps --format '{{.Names}} ({{.Image}})' || true)
-    if [ -n "$RUNNING" ] && [ "${FORCE:-0}" != "1" ]; then
-      log "REFUSED: containers running (one heavy workload at a time):"; echo "$RUNNING" | tee -a "$OUT/run.log"; exit 3; fi
-    if command -v nvidia-smi >/dev/null; then
-      local GPU; GPU=$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null || true)
-      if [ -n "$GPU" ] && [ "${FORCE:-0}" != "1" ]; then log "REFUSED: GPU job running:"; echo "$GPU" | tee -a "$OUT/run.log"; exit 3; fi
-    fi
     docker image inspect "$IMAGE" >/dev/null 2>&1 || { log "REFUSED: image $IMAGE missing (reuse, never rebuild)"; exit 3; }
   fi
   log "offline dry run (same scenario + grader on the numpy model)"
@@ -34,6 +27,11 @@ gz_test_main() {
     log "REFUSED: offline dry run failed: $OUT/offline.log"; exit 3; fi
   log "offline dry run: PASS"
   if [ "${DRY:-0}" = "1" ]; then log "DRY=1: stopping before Docker"; exit 0; fi
+  # the shared GPU / Gazebo lock for the whole run (waits; refuses if the lock file is missing)
+  source "$(dirname "${BASH_SOURCE[0]}")/lib_gpu_lock.sh"
+  gpu_lock_acquire                # in THIS shell (not a pipeline subshell): the lock lives as long as this script
+  AVAIL=$(free -m | awk '/^Mem:/ {print $7}')
+  if [ "$AVAIL" -lt 1500 ]; then log "REFUSED: under 1500 MB available after the lock"; exit 3; fi
   log "container $IMAGE: build + headless Gazebo + $MISSION (about 5-10 min)"
   set +e
   timeout --foreground 1200 docker run --rm --init --name "gurdy4_${NAME}" --memory 5g \

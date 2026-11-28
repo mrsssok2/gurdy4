@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
 # HELD-OUT v2 claw runs (CLAUDE.md rule 1): 3 tries of claw_mission_test on the heldout_v2 scenario of
 # mission_tests.yaml (box at (2.1, -1.2), home (0.5, 1.1); committed before any run), with the claw_recentre dev fix.
-# Thresholds: the committed dev claw block, unchanged. One container at a time; waits (up to WAIT_MIN, default 120 min)
-# until docker ps is empty and no GPU compute job is running, so it can be appended after other overnight blocks.
+# Thresholds: the committed dev claw block, unchanged. One container at a time. Takes the shared GPU lock
+# ~/projects/.gpu_lock for the whole batch (waits on it; refuses if it does not exist): append it to the overnight queue.
 #   scripts/heldout_claw_v2.sh     ->  results/heldout_v2/<UTC stamp>/summary.md
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT="results/heldout_v2/$(date -u +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 log() { echo "[heldout_v2 $(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
-deadline=$(( $(date +%s) + 60 * ${WAIT_MIN:-120} ))
-until [ -z "$(docker ps -q)" ] && [ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; do
-  [ "$(date +%s)" -lt "$deadline" ] || { log "REFUSED: machine still busy after ${WAIT_MIN:-120} min"; exit 3; }
-  sleep 30
-done
+source scripts/lib_gpu_lock.sh
+gpu_lock_acquire                  # waits on ~/projects/.gpu_lock, held for all 3 tries (GPU_LOCK_WAIT_MIN = optional limit)
 echo "| try | result | exit | results dir |" > "$OUT/summary.md"
 echo "|---|---|---|---|" >> "$OUT/summary.md"
 pass=0
