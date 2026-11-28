@@ -16,5 +16,5 @@ checks the format). Only CONFIRMED root causes: hypotheses stay in the run analy
 | `test_added` | the test(s) that pin it (or an honest "none for ...") |
 
 Backfill 2026-11-28 sources: the Gazebo `results/*/summary.json` / traces, `docs/results/*.md`, CLAUDE.md status and
-commit messages. Not included: the numpy model's idle drift (~9 mm/s in y; no root cause yet) and the
+commit messages. Not included: the
 `gurdy4/rl:np2` image build failures (network timeouts / a hash mismatch; worked around, not fixed).
