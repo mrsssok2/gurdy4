@@ -160,6 +160,28 @@ things prevented it:
   approach deceleration and the touchdown as wind. **Keep `wind_hold` off for claw runs.** The landing over an object
   in wind > 2 m/s fails either way.
 
+**Follow-up 2026-11-28 night (numpy model, 2 m/s; experiments reverted, nothing committed but this note):**
+* **The estimate is NOT the cause.** Logged against the true drag:
+  * it is wrong only in the approach slowdown (5.0-6.5 s: 0.73 vs 0.27 N), and that is corrected before the descent;
+  * in the final descent and at first contact it is accurate: 0.57-0.61 vs 0.58-0.59 N, and 0.594 vs 0.578 N.
+* **The error appears at touchdown.** After the first foot touches, the body slides downwind for about 0.4 s:
+  * flag on: x 1.4985 -> 1.5201 (+22 mm);
+  * flag off: 1.4947 -> 1.5046 (+10 mm). It started short of the box, so it ended 4.6 mm from it.
+* **Tried and reverted** (landing over the box, 20 mm limit; flag on):
+
+| variant | 0 | 2 m/s steady | 2 m/s gusts | 4 m/s steady | 4 m/s gusts |
+|---|---|---|---|---|---|
+| committed (b44a42d) | PASS 7.5 mm | FAIL 19.8 | FAIL 27.4 | FAIL 56 | FAIL 107 |
+| + estimate frozen below 0.3 m feet height | PASS 9.1 | FAIL 21.2 | FAIL 23.3 | FAIL 78 | - |
+| + estimate frozen below 0.15 m | PASS 7.7 | FAIL 22.6 | PASS 14.8 | FAIL 84 | - |
+| + descent only when xy error < 10 mm and speed < 0.02 m/s (8 s wait timeout) | PASS 8.3 | FAIL 22.0 | FAIL 37.3 | FAIL 43.2 | FAIL 61.4 |
+
+* **Hypothesis left** (untested): the single-foot touchdown. The first contact rights the upwind-tilted body, takes
+  away the upwind part of the thrust, and the wind pushes it about 2 cm downwind. A settled hover before the descent
+  does not change that.
+* **Next test:** log tilt and per-foot contact through the first 0.4 s of contact; options are a short attitude /
+  push hold at first contact, or a faster last 2 cm of descent.
+
 ## 6. Limits (honest)
 
 * No ground effect, blade flapping, prop wash on the legs and claw, rotor-rotor interaction or vibration.
