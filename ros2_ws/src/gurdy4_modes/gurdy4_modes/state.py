@@ -73,6 +73,8 @@ class RobotState:
     leg_pose: str = "stand"
     legs_moving: bool = False    # a leg pose change is still in progress
     holding: bool = False        # the claw is closing on / holding / lost an object (claw state, not the mass)
+    held: tuple | None = None    # object HELD with a confirmed grip: (x, y, radius, height), x / y = the claw position
+                                 # when the grip was secured (where the world model's entry of that object stays)
 
     @property
     def ground_speed(self) -> float:

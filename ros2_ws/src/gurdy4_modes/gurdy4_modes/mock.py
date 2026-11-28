@@ -55,8 +55,20 @@ class MockWorld:
     def obstacle(self, name):
         return next((o for o in self.obstacles if o.name == name), None)
 
-    def obstacle_top(self, x, y, radius=0.0) -> float:
-        return max([o.h for o in self.obstacles if math.hypot(o.x - x, o.y - y) < o.r + radius] or [0.0])
+    def obstacle_top(self, x, y, radius=0.0, exclude=None, margin=0.0) -> float:
+        """Highest obstacle within radius. exclude = (x, y, r, h) of the object held in the claw: an obstacle is skipped
+        only if it fits INSIDE that volume + margin (footprint and height): the world model keeps a picked object's
+        entry where it lay (Gazebo run 20261128_035237: the carried box blocked the takeoff)."""
+        out = 0.0
+        for o in self.obstacles:
+            if math.hypot(o.x - x, o.y - y) >= o.r + radius:
+                continue
+            if exclude is not None:
+                ex, ey, er, eh = exclude
+                if math.hypot(o.x - ex, o.y - ey) + o.r <= er + margin and o.h <= eh + margin:
+                    continue
+            out = max(out, o.h)
+        return out
 
     def nearest_person(self, x, y) -> float:
         return min([math.hypot(px - x, py - y) for px, py in self.people] or [math.inf])

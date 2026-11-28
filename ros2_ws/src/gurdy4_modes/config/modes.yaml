@@ -44,6 +44,8 @@ decision:
                                   # ~133 s). 0 = the old time-only rule. cost = time (+ fly_penalty_s) + price x Wh
 payload:
   grip_confirm_required: true     # no takeoff holding an object without a confirmed grip
+  held_exclusion_margin_m: 0.03   # takeoff clearance ignores ONLY a world obstacle that fits inside the held object's
+                                  # volume (at the claw) + this margin (claw tolerance 20 mm + 10 mm)
 straddle:                         # land OVER an object to grasp it (flag straddle_grasp; design.md 4, strategy 2)
   max_object_radius_m: 0.06       # object footprint radius: stays clear of the feet (0.159 m from the centre) with margin
   max_object_height_m: 0.044      # claw fingertips are 0.054 m above the floor in the land pose (checks.py): 1 cm margin

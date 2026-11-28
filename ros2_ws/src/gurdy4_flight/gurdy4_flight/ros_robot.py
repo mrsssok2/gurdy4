@@ -149,6 +149,7 @@ class RosRobot:
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.diag: dict = {}
         self.seq = None
+        self._grasp_xy = None         # claw (body) xy when the claw reported secured
         self.teleport_to(*start_xy)
 
     def _height(self):
@@ -229,11 +230,18 @@ class RosRobot:
         n_contact = sum(h < 0.01 for h in fh)
         on_ground = n_contact > 0
         holding = self.claw is not None and self.claw.state in ("holding", "lost")
+        held = None
+        if self.claw is not None and self.claw.state == "holding" and self.claw.secured and self._grasp_xy is not None:
+            o = self.obj
+            # anchored at the claw position when the grip was secured (claw at the body centre, TCP offset 2.7 mm):
+            # the world entry of a picked object stays where it was grasped, while the body keeps moving during the
+            # leg re-placement (offline 5.7 cm)
+            held = (self._grasp_xy[0], self._grasp_xy[1], o.get("width_m", 0.05) / 2 * 1.42, o.get("height_m", 0.04))
         return RobotState(
             t=S.t, x=S.p[0], y=S.p[1], z=0.0 if on_ground else max(0.0, feet_h), vx=S.v[0], vy=S.v[1], vz=S.v[2],
             roll=r, pitch=pi, feet_contact=n_contact, battery_pct=self.battery,
             payload_kg=self.obj["mass_kg"] if holding else 0.0, grip_confirmed=bool(self.claw and self.claw.secured),
-            armed=self.armed, leg_pose=self.leg_pose, legs_moving=self.legs_moving, holding=holding)
+            armed=self.armed, leg_pose=self.leg_pose, legs_moving=self.legs_moving, holding=holding, held=held)
 
     def arm(self):
         self.armed = True
@@ -324,6 +332,11 @@ class RosRobot:
         if self.claw is not None:
             self.plant.sample()
             self.claw.update(dt)
+            if self.claw.state == "holding" and self.claw.secured:
+                if self._grasp_xy is None:
+                    self._grasp_xy = (float(S.p[0]), float(S.p[1]))
+            else:
+                self._grasp_xy = None
         st = self.state()
         if self.ctrl and self.armed:
             if st.feet_contact == 0:

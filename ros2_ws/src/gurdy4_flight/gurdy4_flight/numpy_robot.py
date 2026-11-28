@@ -107,7 +107,10 @@ class NumpyRobot:
             feet_contact=int(m.contacts.sum()), battery_pct=100.0 * m.soc,
             payload_kg=self.obj.perceived if (holding and self.obj) else 0.0,
             grip_confirmed=self.claw.secured, armed=self.armed, leg_pose=self.leg_pose,
-            legs_moving=self.legs_moving, holding=holding)
+            legs_moving=self.legs_moving, holding=holding,
+            held=((self._grasp_xy[0], self._grasp_xy[1], self.obj.width / 2 * 1.42, self.obj.height)
+                  if (self.obj is not None and self.obj.held and self.claw.secured
+                      and getattr(self, "_grasp_xy", None) is not None) else None))
 
     def arm(self):
         self.armed = True
@@ -156,9 +159,10 @@ class NumpyRobot:
         o = self.obj
         if on and not o.held:
             o.held = True
+            self._grasp_xy = (float(self.m.p[0]), float(self.m.p[1]))      # claw position at the secured grasp
             self.m.P = make_params("land", payload_kg=o.mass, robot_cfg=self.cfg)
-            if self.world is not None:
-                self.world.obstacles = [w for w in self.world.obstacles if w.name != o.name]
+            # the world-model entry stays where the object lay (as in the Gazebo backend); the takeoff check
+            # excludes it through RobotState.held instead
             self.log.append(f"object {o.name} attached ({o.mass * 1000:.0f} g)")
         elif not on and o.held:
             o.held = False
@@ -168,6 +172,7 @@ class NumpyRobot:
             self.m.P = self.P0
             if self.world is not None:
                 from gurdy4_modes.mock import Obstacle
+                self.world.obstacles = [w for w in self.world.obstacles if w.name != o.name]
                 self.world.obstacles.append(Obstacle(o.x, o.y, o.width / 2 * 1.42, o.height, o.name))
             self.plant.remove_object() if o.dropped_in_air else None
             self.log.append(f"object {o.name} released at ({o.x:.2f}, {o.y:.2f})")

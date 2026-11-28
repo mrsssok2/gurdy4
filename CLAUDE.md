@@ -126,8 +126,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   claw_mission_test.sh. New package `gurdy4_control` (CoupledGripperController copied from Gurdy 3.0, gz_ros2_control,
   500 Hz), gains in robot.yaml `claw.coupling`. Host tests cover the stability, the replays of both traces and the
   wiring. NOT RUN in Gazebo (first C++ build of this repo).
-* Next: `scripts/claw_mission_test.sh` in Gazebo (coupled fingers, last leg re-placement, takeoff with the box, flight,
-  release still unseen); the RL tracking reward per gait cycle; then S2 / S3.
+* 2026-11-28 claw run 6 (`docs/results/2026-11-28c_claw_run6_analysis.md`): **secured_before_takeoff = 1** (first
+  time: grasp, lift, all leg re-placements with the box, coupled fingers). The takeoff was refused by the world-model
+  clearance check: the carried box's entry stayed at its spawn point, 20.5 mm away. Fixed: the takeoff check skips only
+  an obstacle inside the held-object volume (anchored at the grasp point, +3 cm); everything else still blocks.
+* Next: `scripts/claw_mission_test.sh` in Gazebo (takeoff with the box, flight, release still unseen); the RL tracking
+  reward per gait cycle; then S2 / S3.
 
 ## The user
 * Final-year B.Tech AI & Data Science student, comfortable with Python, still new to ROS 2. **Explain new ROS 2 /

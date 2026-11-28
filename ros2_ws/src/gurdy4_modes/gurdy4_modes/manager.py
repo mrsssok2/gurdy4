@@ -167,7 +167,9 @@ class ModeManager:
         cap = self.max_altitude(s.x, s.y)
         if alt > cap + 1e-9:
             return self._refuse(Code.ALTITUDE_LIMIT, f"{alt:.2f} m is above the limit here ({cap:.2f} m)")
-        top = self.world.obstacle_top(s.x, s.y, self.cfg["landing"]["clear_radius_m"])
+        held = s.held if (s.held is not None and s.grip_confirmed) else None
+        top = self.world.obstacle_top(s.x, s.y, self.cfg["landing"]["clear_radius_m"], exclude=held,
+                                      margin=self.cfg["payload"].get("held_exclusion_margin_m", 0.03))
         if top > 0:
             return self._refuse(Code.CEILING_LOW, "something is above or right next to the robot")
         self._target_alt = alt

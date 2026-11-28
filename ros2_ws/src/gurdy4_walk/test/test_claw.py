@@ -146,3 +146,66 @@ def test_grip_lost_in_flight_lands_at_once():
     mm.run(0.2)
     assert mm.mode == Mode.LANDING and "grip lost" in mm.events[-1][2]
     assert mm.run(20, until=lambda m: m.mode == Mode.STANDING)
+
+
+# ------------------------------------------------------------------ takeoff clearance with a carried object
+# Gazebo run 20261128_035237: secured box in the claw, takeoff refused "something is above or right next to the
+# robot". The check reads the world model; the box's entry stayed at its spawn point (20.5 mm from the robot).
+def _held_setup(held=(0.0, 0.0, 0.0355, 0.04), grip=True, extra=()):
+    from gurdy4_modes.mock import Obstacle
+    from gurdy4_modes.state import Mode  # noqa: F401
+    mm, r = _mm(holding=True, payload_kg=0.08, grip_confirmed=grip)
+    r.s.held = held
+    mm.world.obstacles = [Obstacle(0.0205, 0.0, 0.0355, 0.04, "box"), *extra]
+    return mm, r
+
+
+def test_carried_box_does_not_block_takeoff():
+    mm, _ = _held_setup()
+    assert mm.takeoff(0.6), mm.events[-1]
+
+
+def test_real_obstacle_at_the_same_distance_still_refuses():
+    from gurdy4_modes.mock import Obstacle
+    # the same spot, but taller than the held box (a post), or wider: not inside the held volume
+    for o in (Obstacle(0.0205, 0.0, 0.0355, 0.50, "post"), Obstacle(0.0205, 0.0, 0.10, 0.04, "crate")):
+        mm, _ = _held_setup()
+        mm.world.obstacles = [o]
+        assert mm.takeoff(0.6).code == Code.CEILING_LOW, o
+    # the held box excluded, but a second object 10 cm away inside the 0.35 m clearance still blocks
+    mm, _ = _held_setup(extra=(Obstacle(0.10, 0.0, 0.02, 0.04, "can"),))
+    assert mm.takeoff(0.6).code == Code.CEILING_LOW
+
+
+def test_dropped_or_unconfirmed_box_is_not_excluded():
+    mm, r = _held_setup(held=None)                       # box dropped: no held volume any more
+    r.s.holding, r.s.payload_kg = False, 0.0
+    assert mm.takeoff(0.6).code == Code.CEILING_LOW
+    mm, _ = _held_setup(grip=False)                      # holding but the grip not confirmed
+    res = mm.takeoff(0.6)
+    assert not res and res.code in (Code.GRIP_UNCONFIRMED, Code.CEILING_LOW)
+
+
+def test_gazebo_backend_reports_the_held_volume_only_while_secured():
+    import numpy as np
+    sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
+    sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight/test"))
+    import test_ros_robot_logic as T
+    s = T.FakeSession(rigid=False)
+    obj = dict(name="box", mass_kg=0.08, width_m=0.05, height_m=0.04)
+    r = T.RosRobot(s, T.CFG, T.FLAGS, T.RCFG, T.MockWorld(), (1.48, -0.0035), obj=obj)
+    assert r.state().held is None
+    r.claw.close()
+    r.claw.state, r.claw.secured = "holding", True
+    r.claw.hold_opening = 0.05
+    s.joints.update(finger_left_joint=0.025, finger_right_joint=0.025)
+    r.plant.command(0.0, 5.0)
+    r._step_rest(0.05)                                    # grasp secured here: anchor = claw xy now
+    x0, y0 = float(s.p[0]), float(s.p[1])
+    s.p = s.p + np.array([0.0, 0.057, 0.0])               # the body then moves 5.7 cm during the leg re-placement
+    h = r.state().held
+    assert h is not None and abs(h[0] - x0) < 1e-9 and abs(h[1] - y0) < 1e-9
+    assert abs(h[2] - 0.05 / 2 * 1.42) < 1e-9 and h[3] == 0.04
+    r.claw.state, r.claw.secured = "lost", False
+    r._step_rest(0.05)
+    assert r.state().held is None
