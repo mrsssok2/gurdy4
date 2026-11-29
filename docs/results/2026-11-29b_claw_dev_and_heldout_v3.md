@@ -107,3 +107,13 @@ grasp, contact from the grasp to the release.
   fingers <= 48 mm + a lower crouch) blocks the pitch whatever the pad contact is; option 3 (two bumps per pad) adds a
   lever only while both bumps touch, which a 0.1-3 deg misaligned box in this rigid contact model does not guarantee.
   One dev run: an indication, not a result. No fix applied.
+
+## Night: first palm-stop claw dev run (`results/claw_mission_test/20261129_183245`): FAIL, held-out v4 NOT RUN
+`CLAW_PALM_STOP=1 scripts/claw_mission_test.sh` at 0540e5e, dev scenario, under the lock. Landing over the box 0.9 mm,
+touchdown 0.291 m/s (limit 0.3; watch item), crouch body 90.0 mm (model 92.0). Failed at 28.35 s: "legs land: object
+lost from the claw" (INC-2026-11-29-12): a **false "lost"**. The re-centre in the lower crouch yawed the body +8.6 deg;
+the claw closed on the box 10.9 deg off square (stalled at 54.7 mm); when the raise lifted it off the floor the squeeze
+turned it square and the opening fell to 50.6 mm, > slip_m 4 mm under the secured opening. The box was still held:
+offset in the body frame -70.0 -> -70.2 mm over a 76 mm lift (no sink), pitch +-0.6 deg (no tipping), both pads in
+contact (2 / 2 points, 4.3-4.5 N). Short evidence (1 s of holding, before any leg move or flight): not a palm-stop
+result. Per the instruction (dev run must pass first) held-out v4 was not run; nothing changed.
