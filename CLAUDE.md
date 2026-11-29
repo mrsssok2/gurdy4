@@ -283,8 +283,17 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   `scripts/pad_contact_diag.sh`). Fixed and checked in Gazebo: 4 points per pad over a 20 x 34 mm patch, 4.44 N squeeze per
   pad at claw_u -5 N (static, on the floor). Trace states no_sensor / no_messages instead of blanks. Option study (offline):
   palm grasp needs fingers <= 48 mm (60 mm reach the floor first); two bumps per pad ~+12-16 g, wider fingers (estimates).
-* Next: the claw dev run with the fixed pad sensor (queued for 2026-11-30, `scripts/queue_claw_pads_dev.sh`) to root-cause
-  the box creep; then a fix only on the user's go, with held-out v4 committed first; the RL v5 Colab run (re-upload the
+* 2026-11-29 night: claw dev run with working pad sensors (PASS): squeeze 4.42-4.45 N per pad throughout, but only 1-2
+  contact points per pad; all 12 fast tipping events on the ground (leg moves), none in the climb; Gazebo's tangential
+  (z) forces are not consistent at point contacts (INC-2026-11-29-11, partial). The box is **50 x 50 x 40 mm** (earlier
+  notes used 50 mm tall). User decision: **palm stop** (flag `claw_palm_stop`, off): robot.yaml `claw.palm_stop` (36 mm
+  fingers, crouch 25.2 mm lower, palm 2 mm over the box top), `claw.pad`; xacro / launch `claw_palm_stop:=true`,
+  `CLAW_PALM_STOP=1 scripts/claw_mission_test.sh`; 39 variant checks in check_description (74/74), the numpy reach
+  is now geometric, renderer follows. **Held-out v4** committed before any run (box (-1.2, 1.6), home (1.3, 0.6),
+  `scripts/heldout_claw_v4.sh`, palm stop on). NOT RUN in Gazebo.
+  **Watch item:** touchdown 0.294 m/s in the pad run (limit 0.3, unchanged; 0.24-0.26 in the other claw runs today).
+* Next (2026-11-30): ONE palm-stop claw dev run (`CLAW_PALM_STOP=1 scripts/claw_mission_test.sh`), then held-out v4
+  x3 (`scripts/heldout_claw_v4.sh`), both under the GPU lock; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user

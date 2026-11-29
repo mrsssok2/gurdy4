@@ -114,6 +114,45 @@ def test_summary_heldout_label_names_every_heldout_section():
     """INC-2026-11-29-08: scripts/mission_test.py had its own {"1", "2"} map, so v3 summaries said "heldout": false."""
     from gurdy4_flight.mission_runs import heldout_label
     assert heldout_label("") is False and heldout_label("0") is False
-    assert [heldout_label(k) for k in ("1", "2", "3")] == ["heldout", "heldout_v2", "heldout_v3"]
+    assert [heldout_label(k) for k in ("1", "2", "3", "4")] == ["heldout", "heldout_v2", "heldout_v3", "heldout_v4"]
     src = (Path(__file__).resolve().parents[1] / "scripts/mission_test.py").read_text()
     assert 'res["heldout"] = heldout_label()' in src
+
+
+def test_heldout_v4_is_new_keeps_the_thresholds_and_runs_the_palm_stop():
+    """Committed 2026-11-29 BEFORE any run of it and before any Gazebo run of the palm stop (v3 was looked at)."""
+    sets = [load_tests(heldout=h) for h in (False, "1", "2", "3")]
+    v4 = load_tests(heldout="4")
+    o = lambda T: (T["claw_mission"]["object"]["x"], T["claw_mission"]["object"]["y"])  # noqa: E731
+    assert o(v4) not in [o(T) for T in sets]
+    assert v4["claw_mission"]["home"] not in [T["claw_mission"]["home"] for T in sets]
+    assert o(v4)[0] < 0 < o(v4)[1] and not any(o(T)[0] < 0 < o(T)[1] for T in sets)   # a quadrant no set used
+    assert v4["claw_mission"]["pass"] == sets[0]["claw_mission"]["pass"] and "pass" not in v4["heldout_v4"]["claw_mission"]
+    assert v4["claw_mission"]["object"]["height_m"] == 0.04 and v4["_heldout"] == "heldout_v4"
+    x0, y0, x1, y1 = v4["world"]["rooms"]["arena"]
+    for x, y in (o(v4), v4["claw_mission"]["home"]):
+        assert x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4
+    s = (ROOT / "scripts/heldout_claw_v4.sh").read_text()
+    assert s.count("CLAW_PALM_STOP=1 GURDY4_HELDOUT=4") == 2 and "GURDY4_HELDOUT=3" not in s and "gurdy4_gpu_lock heldout_claw_v4" in s
+
+
+def test_heldout_v4_script_honours_dry_before_any_lock_or_results_dir(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/heldout_claw_v4.sh", tmp_path / "scripts/heldout_claw_v4.sh")
+    (tmp_path / "scripts/lib_gpu_lock.sh").write_text('gurdy4_gpu_lock() { echo LOCK_TAKEN; exit 99; }\n')
+    (tmp_path / "scripts/claw_mission_test.sh").write_text(
+        '#!/usr/bin/env bash\necho "ran HELDOUT=$GURDY4_HELDOUT DRY=$DRY PALM=$CLAW_PALM_STOP"\n')
+    os.chmod(tmp_path / "scripts/claw_mission_test.sh", 0o755)
+    env = {**os.environ, "DRY": "1"}
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v4.sh")], env=env, capture_output=True, text=True,
+                       timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert "ran HELDOUT=4 DRY=1 PALM=1" in p.stdout and "LOCK_TAKEN" not in p.stdout
+    assert not (tmp_path / "results").exists()
+    env.pop("DRY")
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v4.sh")], env=env, capture_output=True, text=True,
+                       timeout=30)
+    assert "LOCK_TAKEN" in p.stdout and "ran HELDOUT" not in p.stdout

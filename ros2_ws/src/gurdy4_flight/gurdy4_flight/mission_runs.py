@@ -42,7 +42,8 @@ def load_tests(path=None, heldout=None):
     T = yaml.safe_load(Path(path or TESTS_YAML).read_text())
     if heldout is None:
         heldout = os.environ.get("GURDY4_HELDOUT", "")
-    section = {True: "heldout", "1": "heldout", 1: "heldout", "2": "heldout_v2", 2: "heldout_v2", "3": "heldout_v3", 3: "heldout_v3"}.get(heldout)
+    section = {True: "heldout", "1": "heldout", 1: "heldout", "2": "heldout_v2", 2: "heldout_v2", "3": "heldout_v3", 3: "heldout_v3",
+               "4": "heldout_v4", 4: "heldout_v4"}.get(heldout)
     if section:
         for test, keys in SCENARIO_KEYS.items():
             for k in keys:

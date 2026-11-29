@@ -107,3 +107,12 @@ heldout_v3:
     start: [0.0, 0.0]
     home: [0.9, -0.6]
     object: {name: box, x: -1.7, y: -0.8, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}  # same box, new place
+# HELD-OUT v4 (claw only), COMMITTED 2026-11-29 BEFORE ANY RUN of it and before any Gazebo run of the palm stop (flag
+# claw_palm_stop): v3 was looked at (2/3, the box-in-claw trace analysis, INC-2026-11-29-11), so the palm-stop fix needs a
+# new set. Box in the -x / +y quadrant (no earlier scenario used it), home on the other side. Never tuned on. Selected
+# with GURDY4_HELDOUT=4 (scripts/heldout_claw_v4.sh, palm stop on). Pass thresholds = the dev claw_mission block, unchanged.
+heldout_v4:
+  claw_mission:
+    start: [0.0, 0.0]
+    home: [1.3, 0.6]
+    object: {name: box, x: -1.2, y: 1.6, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place
