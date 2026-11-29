@@ -94,4 +94,5 @@ vision:                           # belly-camera box detector (flag belly_camera
   min_extent_frac: 0.35           # reliable only if >= 35 % of the width is visible on both axes (offline grid)
   fresh_s: 0.5                    # "seen" needs a detection this recent
   seen_radius_m: 0.03             # "seen" = believed box centre within this of the claw (as the ground-truth stand-in)
-  locate: {n: 5, spread_m: 0.01, timeout_s: 10.0}   # hover until 5 reliable estimates agree within 1 cm
+  locate: {n: 5, spread_m: 0.01, timeout_s: 10.0,     # hover until 5 reliable estimates agree within 1 cm,
+           settle_speed_mps: 0.05, settle_tilt_deg: 3.0}  # from frames captured in a settled hover (INC-2026-11-29-04)

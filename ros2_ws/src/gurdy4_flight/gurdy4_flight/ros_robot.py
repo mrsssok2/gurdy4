@@ -244,6 +244,11 @@ class RosRobot:
         b = S.box
         d["box_x"], d["box_y"], d["box_z"] = (b if b else ("", "", ""))
         d["seq_phase"] = self.seq.label if self.seq is not None else ""
+        if self.vision is not None:                   # camera timing + the estimate, per sample (INC-2026-11-29-04)
+            v = self.vision
+            d["img_lag"] = v.lags[-1] if v.lags else ""
+            b = v.last_reliable
+            d["cam_x"], d["cam_y"] = (b.xy_world if b is not None else ("", ""))
         return d
 
     def feet_heights(self):
@@ -420,8 +425,13 @@ class RosRobot:
     def _step_rest(self, dt):
         S = self.s
         if self.vision is not None and S.image is not None and S.image[0] != self._img_t:
-            self._img_t = S.image[0]
-            self.vision.update(S.image[1], (float(S.p[0]), float(S.p[1]), float(S.p[2])), S.rpy, self.tcp_body_xy, S.image[0])
+            t_cap = self._img_t = S.image[0]
+            pose = S.poses.at(t_cap)
+            if pose is None:                          # no odometry at the capture time: never guess with a newer pose
+                self.vision.n_skipped += 1
+            else:
+                self.vision.lags.append(S.t - t_cap)  # processing time - capture time (measured)
+                self.vision.update(S.image[1], pose[0], pose[1], self.tcp_body_xy, t_cap)
         if self.claw is not None:
             self.plant.sample()
             self.claw.update(dt)
@@ -457,8 +467,10 @@ class RosSession:
         self.p, self.v, self.rpy, self.t = np.zeros(3), np.zeros(3), (0.0, 0.0, 0.0), 0.0
         self.joints: dict = {}
         self.box = None
-        self.image = None             # (sim time, RGB uint8 H x W x 3) from /gurdy4/down_camera (flag belly_camera)
+        self.image = None             # (capture time, RGB uint8 H x W x 3, arrival time) from /gurdy4/down_camera
         self._last = None
+        from gurdy4_flight.pose_buffer import PoseBuffer
+        self.poses = PoseBuffer()     # odometry history: a frame is projected with the pose at its capture time
 
     def __enter__(self):
         import rclpy
@@ -518,6 +530,7 @@ class RosSession:
             self.v = self.v + a * ((pn - self._last[1]) / (t - self._last[0]) - self.v)
         self._last = (t, pn)
         self.p, self.t, self.rpy = pn, t, quat_to_rpy(q.x, q.y, q.z, q.w)
+        self.poses.add(t, pn, self.rpy)
 
     def _js(self, msg):
         self.joints = dict(zip(msg.name, msg.position))
@@ -531,7 +544,10 @@ class RosSession:
             return
         a = np.frombuffer(bytes(msg.data), np.uint8).reshape(msg.height, msg.step)[:, :msg.width * 3]
         a = a.reshape(msg.height, msg.width, 3)
-        self.image = (self.t, a[..., ::-1] if msg.encoding == "bgr8" else a)
+        # capture time = the image header stamp (sim time of the render), NOT the arrival: the frame used to be stamped
+        # and projected at arrival, ~40-100 ms later while the body still moved (INC-2026-11-29-04)
+        st = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        self.image = (st if st > 0.0 else self.t, a[..., ::-1] if msg.encoding == "bgr8" else a, self.t)
 
     def _box(self, msg):
         p = msg.pose.pose.position

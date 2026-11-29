@@ -189,16 +189,24 @@ class VisionTracker:
         self.det = detector
         self.last = None             # latest detection (any)
         self.best = None             # latest reliable detection
+        self.last_reliable = None    # the newest reliable detection, whatever its visible_frac (Locate samples these)
+        self.last_t = None           # capture time of the newest frame processed (Locate's settled-hover watermark)
+        self.located = None          # what Locate put into the world model (diag only)
         self.n_frames = self.n_det = self.n_rel = 0
+        self.n_skipped = 0           # frames with no pose at their capture time (outside the pose buffer)
+        self.lags: list = []         # arrival - capture (s) per frame, measured by the Gazebo backend
 
     def update(self, rgb, base_xyz, rpy, tcp_body_xy, t):
+        """t = the frame's CAPTURE time; base_xyz / rpy = the robot pose at that time (INC-2026-11-29-04)."""
         self.n_frames += 1
+        self.last_t = t if self.last_t is None else max(self.last_t, t)
         e = self.det.estimate(rgb, base_xyz, rpy, tcp_body_xy, t)
         if e is not None:
             self.n_det += 1
             self.last = e
             if e.reliable:
                 self.n_rel += 1
+                self.last_reliable = e
                 if self.best is None or e.visible_frac >= 0.9 * self.best.visible_frac:
                     self.best = e
         return e
@@ -213,7 +221,13 @@ class VisionTracker:
         return math.hypot(self.best.xy_world[0] - claw_xy[0], self.best.xy_world[1] - claw_xy[1]) < c["seen_radius_m"]
 
     def stats(self):
-        return {"frames": self.n_frames, "detections": self.n_det, "reliable": self.n_rel,
+        lag = {}
+        if self.lags:
+            ls = sorted(self.lags)
+            lag = {"lag_ms": {"n": len(ls), "mean": round(1000 * sum(ls) / len(ls), 1),
+                              "p50": round(1000 * ls[len(ls) // 2], 1), "max": round(1000 * ls[-1], 1)}}
+        return {"frames": self.n_frames, "detections": self.n_det, "reliable": self.n_rel, "skipped": self.n_skipped,
+                **lag, "located": None if self.located is None else [round(v, 4) for v in self.located],
                 "last": None if self.last is None else {"xy": [round(v, 4) for v in self.last.xy_world],
                                                        "reliable": self.last.reliable, "pixels": self.last.pixels}}
 

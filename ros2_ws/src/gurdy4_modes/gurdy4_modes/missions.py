@@ -230,14 +230,27 @@ class ClawCmd(Step):
 class Locate(Step):
     """Flag belly_camera: hover over the expected object position until the belly camera's reliable estimates agree
     (modes.yaml vision.locate: n estimates within spread_m), then put that position into the world model (the
-    straddle check and the landing use it). Fails if the object is not seen in timeout_s."""
+    straddle check and the landing use it). Fails if the object is not seen in timeout_s.
+
+    Only frames CAPTURED in a settled hover count (ground speed and |vz| <= settle_speed_mps, roll / pitch <=
+    settle_tilt_deg): Gazebo vision runs 2026-11-29 located while the body still moved 0.1-0.3 m/s after "fly to", and
+    the frame / pose timing then put the landing 12-32 mm off (INC-2026-11-29-04). A frame captured before the latest
+    unsettled moment is never sampled (watermark = the tracker's newest capture time, the camera's own clock); the
+    samples already taken are kept, so odometry noise in a hover does not restart the count (Gazebo takeoff hover: 53 %
+    of samples settled, longest stretch 0.95 s). The real fix is the capture-time pose (gurdy4_flight/pose_buffer.py)."""
     obj_name: str = "box"
     timeout_s: float = 12.0
     name: str = "locate the object with the belly camera"
 
     def start(self, c):
-        self.samples, self._last_t = [], None
+        self.samples, self._last_t, self._min_t = [], None, None
         return Result(True)
+
+    def _settled(self, c, L):
+        s = c.mm.robot.state()
+        v = L.get("settle_speed_mps", 0.05)
+        tilt = math.radians(L.get("settle_tilt_deg", 3.0))
+        return s.ground_speed <= v and abs(s.vz) <= v and abs(s.roll) <= tilt and abs(s.pitch) <= tilt
 
     def done(self, c):
         _air_fail(c)
@@ -245,8 +258,13 @@ class Locate(Step):
         if tr is None:
             raise StepFailed("no belly camera (flag belly_camera)")
         L = c.mm.cfg["vision"]["locate"]
-        e = tr.best
-        if e is not None and e.t != self._last_t:
+        if not self._settled(c, L):                   # skip every frame captured up to now; the samples so far
+            self._min_t = tr.last_t if tr.last_t is not None else -math.inf   # stay (n must still agree)
+            return False
+        if self._min_t is None:
+            self._min_t = tr.last_t if tr.last_t is not None else -math.inf
+        e = tr.last_reliable
+        if e is not None and e.t != self._last_t and e.t > self._min_t:
             self._last_t = e.t
             self.samples.append(e.xy_world)
         if len(self.samples) < L["n"]:
@@ -256,6 +274,7 @@ class Locate(Step):
         if float(np.max(np.hypot(*(P - m).T))) > L["spread_m"]:
             return False
         c.located = (float(m[0]), float(m[1]))
+        tr.located = c.located
         o = c.mm.world.obstacle(self.obj_name)
         if o is not None:
             o.x, o.y = c.located

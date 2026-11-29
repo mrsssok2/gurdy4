@@ -88,6 +88,12 @@ class NumpyRobot:
             self.vision = VisionTracker(BoxDetector(robot_cfg, modes_cfg.get("vision"), (obj.width, obj.width, obj.height)))
             self._cam_next = 0.0
             self._cam_rng = np.random.default_rng(seed + 7)
+            # simulated camera latency (tests; 0 = none): a frame rendered at t arrives at t + cam_lag_s and is projected
+            # with the pose at its capture time from a PoseBuffer, as the Gazebo backend does ("capture"), or with the
+            # pose at arrival ("arrival" = the old Gazebo pairing, INC-2026-11-29-04)
+            from gurdy4_flight.pose_buffer import PoseBuffer
+            self.cam_lag_s, self.cam_pairing = 0.0, "capture"
+            self._cam_poses, self._cam_queue = PoseBuffer(), []
             self.plant.object_seen = lambda: self.vision.seen(self.t, (float(self.m.p[0]), float(self.m.p[1])))
 
     # ------------------------------------------------------------------ claw geometry
@@ -225,9 +231,24 @@ class NumpyRobot:
         n = max(1, int(round(dt / self.dt)))
         for _ in range(n):
             self._substep(self.dt)
-        if self.vision is not None and self.t >= self._cam_next:
-            self._cam_next = self.t + 0.1
-            self._camera_frame()
+        if self.vision is not None:
+            self._cam_poses.add(self.t, self._pose()[0], self._pose()[1])
+            if self.t >= self._cam_next:
+                self._cam_next = self.t + 0.1
+                self._camera_frame()
+            while self._cam_queue and self._cam_queue[0][0] + self.cam_lag_s <= self.t + 1e-9:
+                t_cap, img = self._cam_queue.pop(0)
+                pose = self._cam_poses.at(t_cap) if self.cam_pairing == "capture" else self._pose()
+                if pose is None:
+                    self.vision.n_skipped += 1
+                    continue
+                self.vision.lags.append(self.t - t_cap)
+                self.vision.update(img, pose[0], pose[1], (0.0, 0.0), t_cap)
+
+    def _pose(self):
+        m = self.m
+        r, p_, _ = m.euler()
+        return (float(m.p[0]), float(m.p[1]), float(m.p[2])), (r, p_, self.yaw())
 
     def _camera_frame(self):
         from gurdy4_walk.box_vision_sim import render
@@ -238,7 +259,7 @@ class NumpyRobot:
                else dict(x=o.x, y=o.y, yaw=0.0, size=(o.width, o.width, o.height)))
         img = render(self.cfg, (float(m.p[0]), float(m.p[1]), float(m.p[2])), rpy, box, opening=self.plant.o,
                      rng=self._cam_rng)
-        self.vision.update(img, (float(m.p[0]), float(m.p[1]), float(m.p[2])), rpy, (0.0, 0.0), self.t)
+        self._cam_queue.append((self.t, img))     # delivered in step() after cam_lag_s
 
     def _wind_hold(self, v_meas, dt):
         """Flag wind_hold: wind feed-forward (control.WindObserver) + the velocity integrator for what is left, with
