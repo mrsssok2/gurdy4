@@ -14,7 +14,8 @@ vendored here unchanged, pinned to one commit and hash-checked (`third_party/gur
 * **What works in Gazebo (held-out, 3 runs each, scenarios committed before running):**
   * first flight **3/3**;
   * walk → fly → walk mode switching **3/3**;
-  * the full claw mission (fly to a box, land over it, grab 80 g, fly home, release) **2/3**.
+  * the full claw mission (fly to a box, land over it, grab 80 g, fly home, release) **2/3**, then **3/3** on a
+    second held-out set after one fix (re-centring over the box after the crouch).
 * **How it decides:** an energy-priced walk-or-fly choice per route leg. Battery reserves, the indoor altitude cap and
   a 1.5 m clearance from people are hard rules that are never relaxed. When a route is unsafe it refuses and says why.
 * **How it's built:**
@@ -22,8 +23,8 @@ vendored here unchanged, pinned to one commit and hash-checked (`third_party/gur
   * held-out tests are committed before they run and are never tuned on;
   * every root cause found goes into an incident log (`docs/incidents/incidents.jsonl`);
   * about 500 offline tests run in about 5 minutes without Docker.
-* **Honest status:** simulation only. Several newer features (belly camera, VLN node, scripted gait, wind hold) are
-  tested offline and **NOT RUN in Gazebo** yet. See the limits section.
+* **Honest status:** simulation only. The VLN node and wind hold are tested offline only and are **NOT RUN in
+  Gazebo**. The belly camera and the leg gait have one dev run each in Gazebo. See the limits section.
 
 <p align="center">
   <img src="docs/media/claw_mission.gif" width="480" alt="Gurdy 4.0 claw mission in Gazebo"><br>
@@ -47,7 +48,9 @@ Every number below was measured. "Held-out" means the scenario was committed bef
 | **mode_switch 3/3** | held-out, Gazebo | walk-fly-walk: landing offset 1.5 cm, touchdown 0.221 m/s; aborted flight: emergency descent touchdown 0.189 m/s | same |
 | **claw_mission 2/3** | held-out, Gazebo | passes: landing over the box 1.7 cm (limit 2.0), delivered 2.7 cm, 57 s. Failure: the crouch drifted the body 27 mm, the box ended 34.5 mm off and was never grasped (root cause in the doc) | same |
 | claw mission with re-centre after the crouch | dev, Gazebo, 1 run | PASS: re-centre 11.5 → 2.9 mm, delivered 1.8 cm. **Caveat:** it ran next to another project's simulation, so the evidence is contended | `CLAUDE.md` status, 2026-11-28 |
-| held-out v2 for the re-centre fix | held-out, Gazebo | **NOT RUN yet** (queued) | `scripts/heldout_claw_v2.sh` |
+| **claw_mission held-out v2 3/3** (with the re-centre fix) | held-out, Gazebo | new box / home positions: landing over the box 7.6 mm mean (6.5-9.3), delivered 19.6 mm, touchdown 0.203 m/s, 61 s | [`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
+| walking on its own legs (scripted gentle25 crawl) | dev, Gazebo, 1 run | PASS: goal error 46 mm, 0.068 m/s, walking tilt 5.4° max | same |
+| belly camera finds the box | dev, Gazebo, 1 run | 132 reliable detections, estimate 4.8 mm from the box, landing over it 12.2 mm; the mission then failed at the next leg sequence (joint limit after the re-centre) | same |
 | hover in steady wind (numpy model, flag `wind_hold`) | dev, offline model | 6 m/s: 637 mm (drifting) → 3 mm; 4 m/s 47 → 3 mm; 2 m/s 28 → 3 mm. 6 m/s gusts NOT fixed (411 mm, force limit). The claw landing in wind gets worse with the flag (2 m/s: 19.8 mm, fail vs 4.5 mm, pass), so the flag stays off | [`docs/flight_control.md`](docs/flight_control.md) "Wind" |
 | gait torque study (MuJoCo) | dev, MuJoCo | % of servo rating (hip yaw / hip pitch / knee), forward crawl: v1 64 / 34 / 60, gentle 52 / 22 / 46, gentle25 **46 / 19 / 41**, 0.043 m/s, 0 falls; peaks still reach 100 % | [`docs/gait_torque_study.md`](docs/gait_torque_study.md) |
 | learned (RL) walking gait | dev, MuJoCo | **not usable yet:** residual PPO policies did not beat the scripted crawl (best 0.856 vs 0.797 eval error, lower is better) | [`docs/rl_walking.md`](docs/rl_walking.md), [`docs/results/2026-11-28g_rl_v6_dev1.md`](docs/results/2026-11-28g_rl_v6_dev1.md) |
@@ -121,12 +124,11 @@ flowchart TD
 * **Simulation only.** No hardware exists. Masses, thrust and servo data come from datasheets or are estimates (each
   value in `robot.yaml` is tagged with its source).
 * **NOT RUN in Gazebo** (tested offline only):
-  * belly camera + box detector: tested on my own rendered frames, not Gazebo's;
   * VLN ROS node and its dev run;
-  * scripted gentle25 walking on the real leg joints (Gazebo walking still teleports);
   * wind hold;
-  * the `lab4_air` and `lab4_air_fetch` worlds;
-  * held-out v2 for the re-centre fix (queued).
+  * the `lab4_air` and `lab4_air_fetch` worlds.
+* **Only one dev run each in Gazebo** (no held-out yet): walking on the robot's own legs (PASS) and the belly camera
+  (it sees the box; the camera-guided claw mission then failed at a leg joint limit after the re-centre).
 * **Learned walking is not usable yet;** the scripted crawl is better. Gait torque stays at 41-46 % of rating, and
   peaks reach 100 %.
 * **Wind:** the claw landing over an object fails above 2 m/s; 6 m/s gusts exceed the flight plugin's force limit.

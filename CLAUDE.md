@@ -227,7 +227,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   saturation-frozen integrator + position hold. Hover at 6 m/s steady: 637 mm (drifting) -> 3 mm; 6 m/s gusts NOT
   fixed (plugin force limit). **The claw landing in wind is worse with the flag** (2 m/s: fail vs pass): keep it off for
   claw runs. NOT RUN in Gazebo.
-* Next: held-out v2 overnight (`scripts/heldout_claw_v2.sh`, waits on the lock); the RL v5 Colab run (re-upload the
+* 2026-11-29 morning Gazebo queue (`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`):
+  * **held-out claw v2 3/3 PASS** (landing over the box 7.6 mm mean, delivered 19.6 mm, touchdown 0.203 m/s, 61 s);
+  * dev walk check PASS: the first walk on the robot's own legs in Gazebo (gentle25 crawl). Its tilt check was vacuous
+    (in-air only, INC-2026-11-29-01): grader fixed, threshold unchanged, real tilt 5.4 deg;
+  * dev vision check: run 1 got 0 camera frames (no Sensors system, INC-2026-11-29-02, fixed); run 2 sees the box
+    (132 reliable detections, 4.8 mm), lands 12.2 mm over it, then fails "legs land": after a 23 mm re-centre the land
+    sequence needs hip_yaw_1 0.648 > 0.60 rad. Next blocker, not root-caused by a replay yet.
+* Next: fix the post-re-centre land sequence (vision run); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user

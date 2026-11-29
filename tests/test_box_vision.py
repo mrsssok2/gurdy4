@@ -138,6 +138,10 @@ def test_description_launch_bridge_and_scripts():
     x = expand_xacro(gazebo=True, down_camera=True)
     assert 'sensor name="down_camera"' in x and "front_rgbd" not in x and "<near>0.01</near>" in x
     assert 'sensor name="down_camera"' not in expand_xacro(gazebo=True)          # off by default
+    # Gazebo renders cameras only with the Sensors system (ogre2); without it the 2026-11-29 run got 0 frames
+    assert x.count("gz-sim-sensors-system") == 1 and "<render_engine>ogre2</render_engine>" in x
+    assert "<always_on>true</always_on>" in x
+    assert "gz-sim-sensors-system" not in expand_xacro(gazebo=True)              # no render engine without a camera
     launch = (ROOT / "ros2_ws/src/gurdy4_bringup/launch/sim.launch.py").read_text()
     assert 'DeclareLaunchArgument("down_camera", default_value="false")' in launch and "bridge_down_camera.yaml" in launch
     br = yaml.safe_load((ROOT / "ros2_ws/src/gurdy4_bringup/config/bridge_down_camera.yaml").read_text())

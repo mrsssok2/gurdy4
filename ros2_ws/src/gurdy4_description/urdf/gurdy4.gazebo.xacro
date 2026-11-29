@@ -170,8 +170,17 @@
   <!-- belly camera: with cameras:=true, or alone with down_camera:=true (flag belly_camera). Near clip 1 cm: the box
        top is ~4-9 cm away at grasp range (the gz default 0.1 m would hide it). -->
   <xacro:if value="${'$(arg cameras)' == 'true' or '$(arg down_camera)' == 'true'}">
+    <!-- Gazebo renders camera sensors only when the Sensors system is loaded; neither this model nor the stock
+         empty.sdf loaded it, so the 2026-11-29 vision run got 0 frames (INC-2026-11-29-02). Loaded with the robot only
+         when a camera is on (Gurdy 3.0 pattern: no render engine, no RTF cost, when cameras are off). -->
+    <gazebo>
+      <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+        <render_engine>ogre2</render_engine>
+      </plugin>
+    </gazebo>
     <gazebo reference="down_camera_link">
       <sensor name="down_camera" type="camera">
+        <always_on>true</always_on>
         <gz_frame_id>down_camera_link</gz_frame_id><topic>${ns}/down_camera</topic><update_rate>${S['down_camera']['rate_hz']}</update_rate>
         <camera><horizontal_fov>${S['down_camera']['hfov']}</horizontal_fov>
           <image><width>${S['down_camera']['width']}</width><height>${S['down_camera']['height']}</height><format>R8G8B8</format></image>

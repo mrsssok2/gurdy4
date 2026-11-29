@@ -66,7 +66,8 @@ class Recorder:
         self.air = False
         self._near_vz = 0.0
         self.touchdowns = []
-        self.max_tilt = 0.0
+        self.max_tilt = 0.0           # in the air (flight tests grade this one)
+        self.max_tilt_ground = 0.0    # with a foot on the ground (the walk check grades it too: INC-2026-11-29-01)
         self.motors_off_in_air = 0
         self.max_grip = 0.0
         self.landings = []            # (target, actual) at each landing -> standing
@@ -122,6 +123,8 @@ class Recorder:
         elif s.feet_contact > 0 and self.air:
             self.air = False
             self.touchdowns.append(min(self._near_vz, s.vz))
+        if s.feet_contact > 0:
+            self.max_tilt_ground = max(self.max_tilt_ground, s.tilt_deg)
         if s.z > 0.02 and not s.armed:
             self.motors_off_in_air += 1
         plant = getattr(self.r, "plant", None)
@@ -324,7 +327,9 @@ def run_walk(make_backend, T=None, seconds=None, extra_flags=None):
     _check(c, "completed", m.status == "done", 1, m.status == "done")
     ge = max(reached) if len(reached) == len(goals) else math.inf
     _check(c, "goal_err_m", ge, P["goal_err_m"], ge <= P["goal_err_m"], "m")
-    _check(c, "tilt_max_deg", rec.max_tilt, P["tilt_max_deg"], rec.max_tilt <= P["tilt_max_deg"], "deg")
+    # a walk is on the ground: the in-air maximum alone was always 0 here (vacuous check, INC-2026-11-29-01)
+    tilt = max(rec.max_tilt, rec.max_tilt_ground)
+    _check(c, "tilt_max_deg", tilt, P["tilt_max_deg"], tilt <= P["tilt_max_deg"], "deg")
     path = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip([tuple(W["start"])] + goals, goals))
     starts = [t for t, e in m.log if e.startswith("start: walk to")]
     t_walk = (m.log[-1][0] - starts[0]) if starts and m.status == "done" else None
