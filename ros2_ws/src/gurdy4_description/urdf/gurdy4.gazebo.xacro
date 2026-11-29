@@ -127,6 +127,8 @@
           <command_interface name="effort"/>
           <state_interface name="position"><param name="initial_value">${C['finger_travel']}</param></state_interface>
           <state_interface name="velocity"/>
+          <!-- the measured finger force in /joint_states (box slide investigation 2026-11-29): logging only -->
+          <state_interface name="effort"/>
         </joint>
       </xacro:macro>
       <xacro:finger_rc side="left"/><xacro:finger_rc side="right"/>

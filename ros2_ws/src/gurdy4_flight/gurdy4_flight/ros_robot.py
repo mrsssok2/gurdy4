@@ -107,6 +107,27 @@ class GzClawPlant:
         return math.hypot(o[0] - self.r.p[0], o[1] - self.r.p[1]) < 0.03
 
 
+def box_in_body(S) -> dict:
+    """Box attitude + its offset from base_link in the body frame, using the body pose at the box odometry stamp."""
+    out = {k: "" for k in ("box_roll", "box_pitch", "box_yaw", "box_age", "box_bx", "box_by", "box_bz")}
+    b, rpy, tb = getattr(S, "box", None), getattr(S, "box_rpy", None), getattr(S, "box_t", None)
+    if b is None or rpy is None or tb is None:
+        return out
+    out["box_roll"], out["box_pitch"], out["box_yaw"] = rpy
+    out["box_age"] = S.t - tb
+    buf = getattr(S, "poses", None)
+    pose = buf.at(tb) if hasattr(buf, "at") else None
+    if pose is None:
+        return out
+    (px, py, pz), (r, p, y) = pose
+    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    R = np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                  [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr], [-sp, cp * sr, cp * cr]])
+    o = R.T @ (np.asarray(b, float) - [px, py, pz])
+    out["box_bx"], out["box_by"], out["box_bz"] = (float(v) for v in o)
+    return out
+
+
 class CoupledGzClawPlant(GzClawPlant):
     """Flag claw_coupled: the fingers are driven by gurdy4_control/CoupledGripperController (one squeeze effort per
     finger u on /claw_controller/commands, + = open; the controller adds the coupling on the finger difference).
@@ -243,6 +264,14 @@ class RosRobot:
         d["finger_speed"] = self.plant.speed if self.plant else ""
         b = S.box
         d["box_x"], d["box_y"], d["box_z"] = (b if b else ("", "", ""))
+        # the box in the claw (box slide investigation, failures of held-out v2 on the balanced robot): its attitude, its
+        # odometry stamp, and its offset in the BODY frame with the body pose AT THAT STAMP (/box/odom is 20 Hz: pairing
+        # it with the newest body pose read up to 22 mm of false offset in a 0.45 m/s leg shift); the measured finger
+        # efforts from /joint_states (the real squeeze, if the controller publishes effort)
+        d.update(box_in_body(S))
+        eff = getattr(S, "efforts", {}) or {}
+        d["eff_finger_l"] = eff.get("finger_left_joint", "")
+        d["eff_finger_r"] = eff.get("finger_right_joint", "")
         d["seq_phase"] = self.seq.label if self.seq is not None else ""
         # the flight layer, per sample (the landing slide of run 20261129_095337 could not be explained without it):
         # the manager's world velocity command, this node's velocity integrator, the twist sent to the plugin (yaw
@@ -561,6 +590,8 @@ class RosSession:
 
     def _js(self, msg):
         self.joints = dict(zip(msg.name, msg.position))
+        if len(msg.effort) == len(msg.name):          # measured joint efforts (the fingers: the real squeeze, N)
+            self.efforts = dict(zip(msg.name, msg.effort))
 
     def enable_down_camera(self):
         from sensor_msgs.msg import Image
@@ -577,8 +608,11 @@ class RosSession:
         self.image = (st if st > 0.0 else self.t, a[..., ::-1] if msg.encoding == "bgr8" else a, self.t)
 
     def _box(self, msg):
-        p = msg.pose.pose.position
+        from gurdy4_flight.first_flight import quat_to_rpy
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
         self.box = (p.x, p.y, p.z)
+        self.box_rpy = quat_to_rpy(q.x, q.y, q.z, q.w)
+        self.box_t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
 
     # ---------------------------------------------------------------- actions
     def wait(self, dt):

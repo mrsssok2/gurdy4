@@ -405,3 +405,24 @@ def test_recorder_trace_has_the_landing_target_and_the_hold_point():
     rows = list(csv.DictReader(io.StringIO(rec.trace_csv())))
     assert (rows[0]["land_x"], rows[0]["hold_x"], rows[0]["hold_y"]) == ("", "1.50000", "0.00000")
     assert (rows[1]["land_x"], rows[1]["land_y"], rows[1]["hold_x"]) == ("1.49530", "-0.00430", "")
+
+
+def test_box_offset_uses_the_body_pose_at_the_box_stamp_and_finger_efforts_are_logged():
+    """/box/odom is 20 Hz: pairing it with the newest body pose read up to 22 mm of false offset during a 0.45 m/s leg
+    shift (held-out v2 traces). The trace now uses the body pose at the box odometry stamp."""
+    from types import SimpleNamespace
+    from gurdy4_flight.pose_buffer import PoseBuffer
+    from gurdy4_flight.ros_robot import box_in_body
+    S = SimpleNamespace(poses=PoseBuffer(), t=1.05)
+    for k in range(22):                                      # body moving +x at 0.45 m/s, yaw 90 deg
+        S.poses.add(0.05 * k, (0.45 * 0.05 * k, 0.0, 0.164), (0.0, 0.0, math.pi / 2))
+    S.box, S.box_rpy, S.box_t = (0.45 * 1.00, 0.0, 0.06), (0.0, 0.1, 1.5), 1.00   # held under the claw, stamp 1.00 s
+    d = box_in_body(S)
+    assert d["box_age"] == pytest.approx(0.05) and d["box_pitch"] == 0.1
+    assert d["box_bx"] == pytest.approx(0.0, abs=1e-9) and d["box_by"] == pytest.approx(0.0, abs=1e-9)
+    assert d["box_bz"] == pytest.approx(0.06 - 0.164)
+    s = FakeSession()
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    s.efforts = {"finger_left_joint": -4.2, "finger_right_joint": -4.9}
+    d = r.trace_extra()
+    assert (d["eff_finger_l"], d["eff_finger_r"]) == (-4.2, -4.9) and d["box_bx"] == ""
