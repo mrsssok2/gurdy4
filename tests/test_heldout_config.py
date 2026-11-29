@@ -108,3 +108,12 @@ def test_heldout_v3_script_honours_dry_before_any_lock_or_results_dir(tmp_path):
     p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v3.sh")], env=env, capture_output=True, text=True,
                        timeout=30)
     assert "LOCK_TAKEN" in p.stdout and "ran HELDOUT" not in p.stdout
+
+
+def test_summary_heldout_label_names_every_heldout_section():
+    """INC-2026-11-29-08: scripts/mission_test.py had its own {"1", "2"} map, so v3 summaries said "heldout": false."""
+    from gurdy4_flight.mission_runs import heldout_label
+    assert heldout_label("") is False and heldout_label("0") is False
+    assert [heldout_label(k) for k in ("1", "2", "3")] == ["heldout", "heldout_v2", "heldout_v3"]
+    src = (Path(__file__).resolve().parents[1] / "scripts/mission_test.py").read_text()
+    assert 'res["heldout"] = heldout_label()' in src

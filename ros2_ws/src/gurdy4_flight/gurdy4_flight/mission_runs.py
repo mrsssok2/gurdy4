@@ -52,6 +52,14 @@ def load_tests(path=None, heldout=None):
     return T
 
 
+def heldout_label(env=None):
+    """The summary's "heldout" field: the section load_tests() used, or False. One mapping (load_tests): the old
+    copy in mission_test.py had no "3", so the held-out v3 summaries of 2026-11-29 said false (INC-2026-11-29-08)."""
+    import os
+    h = os.environ.get("GURDY4_HELDOUT", "") if env is None else env
+    return load_tests(heldout=h).get("_heldout", False)
+
+
 def make_world(T, obj=None) -> MockWorld:
     w = MockWorld(rooms={k: tuple(v) for k, v in T["world"]["rooms"].items()}, ceiling_m=T["world"]["ceiling_m"])
     if obj:

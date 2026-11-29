@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
 
-from gurdy4_flight.mission_runs import offline_backend, run_claw, run_mode_switch, run_vln, run_walk, summary_md  # noqa: E402
+from gurdy4_flight.mission_runs import heldout_label, offline_backend, run_claw, run_mode_switch, run_vln, run_walk, summary_md  # noqa: E402
 
 
 def main(argv=None):
@@ -39,7 +39,7 @@ def main(argv=None):
         with RosSession(world=a.world, rigid=(a.mission in ("mode_switch", "vln"))) as sess:   # claw: joint_ctrl legs
             res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
     res["run_flags"] = sorted(extra)
-    res["heldout"] = {"1": "heldout", "2": "heldout_v2"}.get(os.environ.get("GURDY4_HELDOUT", ""), False)
+    res["heldout"] = heldout_label()
     res["backend"] = backend
     for name, e in res["episodes"].items():                     # per-sample traces next to the summary
         tr = e.pop("_trace", None)
