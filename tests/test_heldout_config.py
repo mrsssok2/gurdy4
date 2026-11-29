@@ -46,3 +46,27 @@ def test_heldout_v2_is_new_and_keeps_the_thresholds():
         assert x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4
     s = (ROOT / "scripts/heldout_claw_v2.sh").read_text()
     assert "GURDY4_HELDOUT=2" in s and "claw_mission_test.sh" in s
+
+
+def test_heldout_v2_script_honours_dry_before_any_lock_or_results_dir(tmp_path):
+    """2026-11-29: DRY=1 was ignored and queued a real held-out run on the GPU lock. The script is run in a sandbox copy
+    with stub scripts: DRY=1 must reach only the dry run of claw_mission_test.sh (GURDY4_HELDOUT=2 DRY=1), never the
+    lock, and create no results directory."""
+    import os
+    import shutil
+    import subprocess
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/heldout_claw_v2.sh", tmp_path / "scripts/heldout_claw_v2.sh")
+    (tmp_path / "scripts/lib_gpu_lock.sh").write_text('gurdy4_gpu_lock() { echo LOCK_TAKEN; exit 99; }\n')
+    (tmp_path / "scripts/claw_mission_test.sh").write_text('#!/usr/bin/env bash\necho "ran HELDOUT=$GURDY4_HELDOUT DRY=$DRY"\n')
+    os.chmod(tmp_path / "scripts/claw_mission_test.sh", 0o755)
+    env = {**os.environ, "DRY": "1"}
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v2.sh")], env=env, capture_output=True, text=True,
+                       timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert "ran HELDOUT=2 DRY=1" in p.stdout and "LOCK_TAKEN" not in p.stdout
+    assert not (tmp_path / "results").exists()
+    env.pop("DRY")                                       # without DRY the real path still takes the lock first
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v2.sh")], env=env, capture_output=True, text=True,
+                       timeout=30)
+    assert "LOCK_TAKEN" in p.stdout and "ran HELDOUT" not in p.stdout

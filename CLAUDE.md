@@ -242,7 +242,8 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   delivered 59.7 mm); its stance was feasible under both rules, so the hard case is shown offline only.
   Open: the camera-guided landing offset (12.2 / 32.4 / 19.2 mm) comes from pairing each frame with a newer pose while
   the body still moves after "fly to" (replay: 0.7-3 mm with capture-time poses); fix proposed, not applied.
-  `scripts/heldout_claw_v2.sh` ignores DRY=1 (its dry run is `GURDY4_HELDOUT=2 DRY=1 scripts/claw_mission_test.sh`).
+  `scripts/heldout_claw_v2.sh` ignored DRY=1 (a dry-run loop queued a real held-out run; stopped while waiting): it now
+  honours it (offline dry run of the same scenario only, no lock), tested.
 * Next: the camera frame / pose timing fix (approval pending); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

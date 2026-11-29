@@ -4,8 +4,15 @@
 # Thresholds: the committed dev claw block, unchanged. One container at a time. Takes the shared GPU lock
 # ~/projects/.gpu_lock (scripts/gpu_lock.sh) for the whole batch and waits on it: append it to the overnight queue.
 #   scripts/heldout_claw_v2.sh     ->  results/heldout_v2/<UTC stamp>/summary.md
+#   DRY=1 scripts/heldout_claw_v2.sh  ->  the offline dry run of the same scenario only (no lock, no Gazebo, no results dir)
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# DRY=1 used to be IGNORED here: on 2026-11-29 a dry-run loop queued a REAL 3-try held-out run on the GPU lock (stopped
+# while still waiting). Now it is honoured BEFORE any lock / results dir: scenario and thresholds unchanged.
+if [ "${DRY:-0}" = "1" ]; then
+  echo "[heldout_v2 $(date +%H:%M:%S)] DRY=1: offline dry run of the held-out v2 scenario only (no lock, no Gazebo)"
+  GURDY4_HELDOUT=2 DRY=1 exec scripts/claw_mission_test.sh
+fi
 OUT="results/heldout_v2/$(date -u +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 log() { echo "[heldout_v2 $(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
