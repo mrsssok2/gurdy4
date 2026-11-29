@@ -129,3 +129,47 @@ The first walk in Gazebo on the robot's own legs: the scripted gentle25 crawl (f
     slide (the measured 50-60 ms matches the 50 ms fits, not run 3's 100 ms);
   * the cause of the -x push during the descent is NOT identified (the trace has no commanded velocity or flight-node
     integrator state). Not fixed, and no threshold changed.
+
+### Vision check run 6 (f7d5018 flight-layer trace + 52ce30a Locate hold): **PASS** (`results/claw_vision_test/20261129_111700`), dev, 1 run
+
+| check | value | threshold |
+|---|---|---|
+| completed | 1 | 1 |
+| landing over the box | 13.7 mm | <= 20 mm |
+| secured before takeoff | 1 | 1 |
+| delivered | 26.7 mm | <= 150 mm |
+| touchdown | 0.223 m/s | <= 0.3 |
+| tilt | 14.5 deg | <= 20 |
+| mission time | 59.3 s | <= 150 s |
+
+* Camera: lag mean 43.3 / p50 50 / max 70 ms (n 612), 9 frames skipped; Locate estimate (1.5024, -0.0018) = 3.0 mm.
+* Locate hold: the body still overshot "fly to" to x 1.521 and swung back to 1.386 (the P hold, gain 1.0), then
+  returned to 1.5017 and settled; the land-over started 3 mm from its target (run 5: 141 mm).
+* **Landing slide root-caused (INC-2026-11-29-05, from the new trace columns):** the Gazebo multicopter plugin
+  allocates thrust about base_link, but the CoM is 2.68 mm ahead of it (URDF, land pose). Equal thrusts pitch the body,
+  the plugin's P-only attitude loop holds a tilt, i.e. a +x force that scales with thrust, and the flight node's velocity
+  integrator carries it as a bias:
+  * takeoff climb with a zero xy command: x 0 -> +104 mm, vi_x 0 -> -0.142 m/s (vi_y -0.002);
+  * still in the hover only with -0.18 m/s commanded (tw_x, 14.10-14.25 s);
+  * descent from the target x 1.5024: slide to 1.4731 (-29 mm, 15.15 s), swing back to 1.5135 at touchdown
+    (+11.1 mm past the target). Run 5 touched down in the -x phase (-13.7 mm);
+  * offline reproduction, no tuning: the numpy model with the plugin's allocation gives +94 mm takeoff drift,
+    vi_x -0.140, a -7 / +11 mm descent swing, touchdown +10.8 mm; with its own true-CoM mixer all of it is 0
+    (`tests/test_com_allocation.py`). The offline model never showed the slide because its mixer is "too good".
+  * **Fix proposed, not applied** (needs a decision): balance the CoM over the rotor centre in robot.yaml (estimate:
+    the 232 g battery ~17 mm aft, or the same moment elsewhere), and put the plugin's allocation into the offline
+    mixer so the numpy model matches Gazebo. The landing control was not changed.
+
+## Held-out claw v2 regression on the new code: **3 / 3 PASS** (`results/heldout_v2/`, tries `results/claw_mission_test/20261129_111947`, `_112150`, `_112345`)
+
+Same committed scenario and thresholds as the first held-out v2 (code at 52ce30a: the leg-sequence fix 18fcb49, the
+camera timing fix, the trace columns, the Locate hold; the camera is not used in this test).
+
+| try | landing over the box | delivered | touchdown | tilt | time |
+|---|---|---|---|---|---|
+| 1 | 6.5 mm | 23.3 mm | 0.183 m/s | 14.3 deg | 62.8 s |
+| 2 | 6.3 mm | 32.5 mm | 0.198 m/s | 14.1 deg | 61.8 s |
+| 3 | 4.6 mm | 10.5 mm | 0.222 m/s | 14.0 deg | 60.7 s |
+
+Mean landing over the box 5.8 mm (4.6-6.5; first held-out v2: 7.6 mm, 6.5-9.3), delivered 22.1 mm (10.5-32.5),
+touchdown max 0.222 m/s. No regression. (It ran right after the vision dev run, under the GPU lock, not at night.)

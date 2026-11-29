@@ -250,7 +250,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   estimate 6.4 mm from the box (was the error), but the landing is still 18.7 mm off: the body reaches the target and
   then slides 14-20 mm in -x during the descent (all 4 runs show an 11-20 mm slide; P-only landing loop, no hold after
   "fly to"). Cause not identified; open.
-* Next: the landing descent slide (log the commanded velocity and flight-node integrator first); the RL v5 Colab run (re-upload the
+* 2026-11-29 landing slide ROOT-CAUSED (INC-2026-11-29-05): Gazebo traces now carry the flight layer (command,
+  velocity integrator, twist sent, land target, hold point; f7d5018); Locate holds the "fly to" goal (52ce30a). Vision
+  dev run 6 PASS (landing 13.7 mm, Locate 3.0 mm). Cause: the gz multicopter plugin allocates thrust about base_link,
+  the CoM is 2.68 mm ahead (land pose): a thrust-scaled +x force carried by the velocity integrator (-0.14..-0.18 m/s),
+  which the descent cannot follow (swing -29 / +11 mm). Reproduced offline with the plugin's allocation
+  (`tests/test_com_allocation.py`). Fix (balance the CoM in robot.yaml + the offline mixer on the plugin's allocation)
+  **awaits the user's decision**. **Held-out claw v2 regression 3/3 PASS** on the new code (landing 5.8 mm mean).
+* Next: the CoM balance decision; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
