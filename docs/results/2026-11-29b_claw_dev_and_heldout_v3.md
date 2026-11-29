@@ -53,3 +53,20 @@ now spent (2/3 reported); a fix needs a new held-out set.
 * the pad contact force (needs a contact sensor on the pads, logging only; proposal);
 * the landing settle events ("settled over ... after t s") go to the manager's event list but are not saved in
   summary.json; the landing numbers above are the evidence for f581b72.
+
+## Evening: pad contact logging (INC-2026-11-29-09 / -10)
+* Finger efforts replaced by contact sensors on the finger pads (573eca7, logging only, `pad_contacts:=true` for claw
+  runs). Claw dev run `results/claw_mission_test/20261129_164632` (dev scenario): **PASS** (landing 1.7 mm, delivered
+  24.9 mm, touchdown 0.238 m/s, 61.4 s; the box again tipped -39..+39 deg and sank to 123 mm), but every pad column
+  was blank.
+* Diagnostic `scripts/pad_contact_diag.sh` (~1 min under the lock; `results/pad_contact_diag/`): Gazebo published
+  the contacts on the scoped default topic, because the Contact system ignores a sensor-level `<topic>`
+  (INC-2026-11-29-10). The topic is now in `<contact><topic>`; the re-run receives messages in Gazebo and in ROS.
+  (One diagnostic hung on its crouch commands and held the lock 10 min until its timeout; fixed with one timed
+  publisher.)
+* First measured contact (robot crouched on the floor, claw closed at -5 N): **4 points per pad at the corners of a
+  20 x 34 mm patch, squeeze 4.44 N per pad** (claw_u -5.0 N), the pads lifting 0.784 N (the box weight). Static, on the
+  ground only: not yet what happens during the leg moves or the climb.
+* The trace now writes pad states (`no_sensor` / `no_messages` / `contact` / `no_contact`) and message counts instead
+  of blank cells; the pad z force sign is fixed (gz `body_1_wrench` = force of the pad ON the box).
+* NOT RUN: a claw dev run with the fixed sensor (queued for 2026-11-30, `scripts/queue_claw_pads_dev.sh`).

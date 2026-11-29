@@ -278,7 +278,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   down through the pads in every run (pitch 32-86 deg, sink to 106-130 mm), and reached the finger tips. Why it creeps
   under a 5 N squeeze: root cause NOT found; the finger-effort log was empty (INC-2026-11-29-09, no broadcaster, and
   joint effort is not contact force). Summary label bug INC-2026-11-29-08 fixed (82f34b9). v3 is spent.
-* Next: measure the pad contact force (contact sensor, logging only) to root-cause the box creep, then a new held-out set; the RL v5 Colab run (re-upload the
+* 2026-11-29 evening: finger pad contact sensors (logging only, `pad_contacts:=true` on claw runs). The dev run with them
+  PASSED but logged nothing: the gz Contact system ignores a sensor-level `<topic>` (INC-2026-11-29-10, found with
+  `scripts/pad_contact_diag.sh`). Fixed and checked in Gazebo: 4 points per pad over a 20 x 34 mm patch, 4.44 N squeeze per
+  pad at claw_u -5 N (static, on the floor). Trace states no_sensor / no_messages instead of blanks. Option study (offline):
+  palm grasp needs fingers <= 48 mm (60 mm reach the floor first); two bumps per pad ~+12-16 g, wider fingers (estimates).
+* Next: the claw dev run with the fixed pad sensor (queued for 2026-11-30, `scripts/queue_claw_pads_dev.sh`) to root-cause
+  the box creep; then a fix only on the user's go, with held-out v4 committed first; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
