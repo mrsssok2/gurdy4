@@ -257,7 +257,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   which the descent cannot follow (swing -29 / +11 mm). Reproduced offline with the plugin's allocation
   (`tests/test_com_allocation.py`). Fix (balance the CoM in robot.yaml + the offline mixer on the plugin's allocation)
   **awaits the user's decision**. **Held-out claw v2 regression 3/3 PASS** on the new code (landing 5.8 mm mean).
-* Next: the CoM balance decision; the RL v5 Colab run (re-upload the
+* 2026-11-29 **CoM balanced** (user decision, 4e0482a): battery 17.0 mm aft in robot.yaml, CoM over the rotor centre in
+  every leg pose; the numpy model's mixer uses the plugin's thrust split. check_description all pass. The earlier
+  held-out results were on the old geometry: re-runs (`scripts/rebalance_reruns.sh`: first_flight x3, mode_switch
+  held-out x3, claw held-out v2 x3, vision dev x1) queued behind the humanoid's voice run.
+* Next: report the re-runs (old vs new); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
