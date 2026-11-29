@@ -32,6 +32,27 @@ Total S1-S10: about 23-25 working days.
 never tuned on, and are run 3 times at the end. Every Gazebo test resets the world instead of relaunching, uses
 teleports whenever walking or flying is not what is being tested, and turns on cameras only when it needs them.
 
+## Roadmap notes (user, 2026-11-29; notes only, no work started)
+
+**Core (before 2026-12-10):**
+* the VLN Gazebo dev run (`scripts/vln_dev_run.sh`, NOT RUN so far) + a held-out VLN test;
+* a VLM as a **checked second witness**, reusing Gurdy 3.0's design and its Ollama models:
+  * (a) a landing-site safety check from the belly camera before every landing (people / clutter / slope / water),
+    cross-checked against depth and the map. It can only **refuse** a landing, never force one;
+  * (b) "what do you see from above" answers, built only from checked fields;
+  * held-out tests committed first.
+
+**Upgrades (after the core):**
+1. an RL flight + landing controller on MuJoCo MJX, randomised over wind / gusts, payload, CoM offset, box swing and
+   sensor lag. Held-out landing tests first; it must beat the current controller. Colab free tier for debug / smoke
+   runs; RunPod A100 only after showing the user the measured hours + the rupee cost (shared cap ₹1000);
+2. "brain + reflexes": the VLM / VLN picks WHERE ("land next to the red box", a safe spot), the RL policy executes HOW;
+3. RL walking gait v7 on MJX with a torque-aware reward; it must beat gentle25;
+4. optional bonus: a VLA for the claw, only if time allows.
+
+The safety rules (altitude cap, >= 1.5 m from people, e-stop = emergency landing) stay enforced **outside** any
+learned policy.
+
 ## What needs Gazebo / GPU later (nothing today)
 
 * **Gazebo (CPU):** S2-S6 physics (hover, gait, landings, grasp), S5 / S8 / S10 episodes.
