@@ -261,7 +261,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   every leg pose; the numpy model's mixer uses the plugin's thrust split. check_description all pass. The earlier
   held-out results were on the old geometry: re-runs (`scripts/rebalance_reruns.sh`: first_flight x3, mode_switch
   held-out x3, claw held-out v2 x3, vision dev x1) queued behind the humanoid's voice run.
-* Next: report the re-runs (old vs new); the RL v5 Colab run (re-upload the
+* 2026-11-29 re-runs on the balanced robot (`results/rebalance/`): first_flight **3/3** (drift 3.6 -> 0.44 cm, tilt 1.9 -> 0.3
+  deg), mode_switch held-out **3/3** (landing 1.5 -> 0.40 cm), vision dev PASS (landing 13.7 -> 2.4 mm), but **claw
+  held-out v2 0/3**: landing 20.8 mm (fail) / box lost at liftoff / knee_2 stall in a leg-0 shift. The landing misses:
+  velocity-integrator windup from "fly to" no longer masked by the old hover bias (INC-2026-11-29-06, fix not
+  applied). The box slide and the knee stall: root cause NOT found (the box slides +-15-18 mm in the claw in the old
+  passes too). Not tuned on; held-out v2 is now spent: a fix needs a new held-out set.
+* Next: decide the integrator anti-windup; root-cause the box slide / knee stall; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user

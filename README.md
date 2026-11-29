@@ -49,6 +49,7 @@ Every number below was measured. "Held-out" means the scenario was committed bef
 | **claw_mission 2/3** | held-out, Gazebo | passes: landing over the box 1.7 cm (limit 2.0), delivered 2.7 cm, 57 s. Failure: the crouch drifted the body 27 mm, the box ended 34.5 mm off and was never grasped (root cause in the doc) | same |
 | claw mission with re-centre after the crouch | dev, Gazebo, 1 run | PASS: re-centre 11.5 → 2.9 mm, delivered 1.8 cm. **Caveat:** it ran next to another project's simulation, so the evidence is contended | `CLAUDE.md` status, 2026-11-28 |
 | **claw_mission held-out v2 3/3** (with the re-centre fix), re-run **3/3** on the later code | held-out, Gazebo | new box / home positions: landing over the box 7.6 mm mean (6.5-9.3), delivered 19.6 mm, touchdown 0.203 m/s, 61 s. Regression re-run: 5.8 mm (4.6-6.5), delivered 22.1 mm, touchdown max 0.222 m/s | [`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
+| re-runs after the CoM balance (battery 17 mm aft) | held-out + dev, Gazebo | first_flight 3/3 (drift 3.6 -> 0.44 cm); mode_switch held-out 3/3 (landing 1.5 -> 0.40 cm); vision dev PASS (13.7 -> 2.4 mm); **claw held-out v2 0/3** (landing 20.8 mm; box lost at liftoff; a knee stall): landing misses root-caused (integrator windup, INC-2026-11-29-06), the other two open | [`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
 | walking on its own legs (scripted gentle25 crawl) | dev, Gazebo, 1 run | PASS: goal error 46 mm, 0.068 m/s, walking tilt 5.4° max | same |
 | camera-guided claw mission (belly camera) | dev, Gazebo, 6 runs | last 3 runs **PASS**; the last one: landing over the box 13.7 mm (limit 20), camera estimate 3.0 mm, delivered 2.7 cm, 59 s. Fixed on the way: no camera frames, a leg joint limit after the re-centre (INC-2026-11-29-03), camera/pose timing (INC-2026-11-29-04). Open: the landing swings 11-29 mm in the descent: root-caused (CoM 2.7 mm off the plugin's thrust centre, INC-2026-11-29-05), not fixed yet | same |
 | hover in steady wind (numpy model, flag `wind_hold`) | dev, offline model | 6 m/s: 637 mm (drifting) → 3 mm; 4 m/s 47 → 3 mm; 2 m/s 28 → 3 mm. 6 m/s gusts NOT fixed (411 mm, force limit). The claw landing in wind gets worse with the flag (2 m/s: 19.8 mm, fail vs 4.5 mm, pass), so the flag stays off | [`docs/flight_control.md`](docs/flight_control.md) "Wind" |
@@ -127,6 +128,8 @@ flowchart TD
   * VLN ROS node and its dev run;
   * wind hold;
   * the `lab4_air` and `lab4_air_fetch` worlds.
+* **Claw held-out v2 fails 0/3 on the balanced robot** (3/3 before the CoM change): one landing 20.8 mm off (velocity
+  integrator windup, fix not applied), one box lost at liftoff and one knee stall (root causes not found).
 * **Dev runs only in Gazebo** (no held-out yet): walking on the robot's own legs (1 run, PASS) and the camera-guided
   claw mission (6 runs, the last three PASS; the last landed 13.7 mm off against a 20 mm limit). The descent swing
   (11-29 mm) is root-caused (the CoM sits 2.7 mm off the plugin's thrust centre), not fixed yet.

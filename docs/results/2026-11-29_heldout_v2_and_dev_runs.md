@@ -173,3 +173,39 @@ camera timing fix, the trace columns, the Locate hold; the camera is not used in
 
 Mean landing over the box 5.8 mm (4.6-6.5; first held-out v2: 7.6 mm, 6.5-9.3), delivered 22.1 mm (10.5-32.5),
 touchdown max 0.222 m/s. No regression. (It ran right after the vision dev run, under the GPU lock, not at night.)
+
+## Re-runs on the balanced robot (4e0482a: battery 17.0 mm aft, CoM over the thrust centre) (`results/rebalance/`, git 843cb5c)
+
+One batch under one take of the GPU lock (`scripts/rebalance_reruns.sh`), 12:10-12:22 UTC; committed scenarios and
+thresholds unchanged.
+
+| test | old robot | balanced robot |
+|---|---|---|
+| first_flight (3 runs) | 3/3; drift 3.6 cm (3.6-3.7), tilt 1.86 deg, alt err 3.3 mm, touchdown 0.151 m/s (2026-11-28) | **3/3**; drift **0.44 cm** (0.23-0.56), tilt **0.29 deg**, alt err 3.1 mm (2.9-3.4), touchdown 0.155 m/s, landing 2.4 mm |
+| mode_switch held-out (3 runs) | 3/3; landing 1.5 cm (1.3-1.6), touchdown 0.221, tilt 14.5 deg; abort touchdown 0.189 (2026-11-28) | **3/3**; landing **0.40 cm** (0.29-0.54), touchdown 0.202, tilt 12.2 deg; abort touchdown 0.188 |
+| claw held-out v2 (3 runs) | 3/3 (11:19-11:23): landing over the box 5.8 mm (4.6-6.5), delivered 22.1 mm | **0/3** (see below) |
+| vision dev (1 run) | PASS, landing 13.7 mm (11:17) | **PASS, landing 2.4 mm**, delivered 29.7 mm, touchdown 0.259 m/s |
+| flight layer (claw traces) | climb drift 91-104 mm, hover vi_x -0.12..-0.15 m/s | climb drift 1-10 mm, hover vi within +-0.012 m/s |
+
+**Claw held-out v2 0/3 on the balanced robot (not tuned on, nothing changed after it):**
+1. `20261129_121506`: completed, but landing over the box **20.8 mm > 20 mm** (all else passed).
+2. `20261129_121723`: landed 17.7 mm off, grasped (secured), then **"object lost from the claw"** 0.5 s into the climb
+   with the box: it slid ~20 mm along the finger faces (body x) right at liftoff.
+3. `20261129_121911`: landed 5.1 mm off, grasped, then **"legs land: leg 0 shift timeout, knee_2 off by 0.067 rad"**:
+   the leg-0 shift moved the body -49 mm in 0.2 s, foot 0 rose 5.8 mm, the box slid 23 mm in the claw, knee_2 stuck.
+
+Root cause of the landing misses (1, and the 17.7 mm in 2), from the flight-layer columns (INC-2026-11-29-06):
+the flight node's velocity integrator winds up during "fly to" (max |vi| 0.43-0.45 m/s on the diagonal flight to
+(2.1, -1.2); 0.33-0.34 before) and still holds ~0.2 m/s when the land-over starts. On the old robot the leftover x part
+(-0.15..-0.17) was close to the hover bias that robot NEEDED, so the body kept moving onto the target (land start 47-52 mm
+out, never farther). Balanced, it is pure windup: the body reverses and moves AWAY (land start 76-78 mm out, farthest
+117-123 mm), the landing loop runs out of descent and touches down 17.7 / 20.8 mm off. Run 3 had little windup left
+(vi -0.026) and landed 5.1 mm off.
+
+Failures 2 and 3 (the box sliding in the claw; the knee_2 stall in a fast shift): **root cause NOT found.** The box
+slides +-15-18 mm in the claw in the old passing runs too, and the body moves 0.32-0.51 m/s in a shift in both
+sets, so these are not shown to come from the balance change. Open.
+
+Fix proposed (not applied: these are held-out results): anti-windup for the flight node's velocity integrator (freeze it
+while the plugin's velocity / acceleration limit clips, as the `wind_hold` path already does) and/or start the
+land-over only when the integrator has settled. Then a new held-out set (v3), since v2 has now been looked at.
