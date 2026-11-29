@@ -70,3 +70,41 @@ def test_heldout_v2_script_honours_dry_before_any_lock_or_results_dir(tmp_path):
     p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v2.sh")], env=env, capture_output=True, text=True,
                        timeout=30)
     assert "LOCK_TAKEN" in p.stdout and "ran HELDOUT" not in p.stdout
+
+
+def test_heldout_v3_is_new_and_keeps_the_thresholds():
+    """Committed 2026-11-29 BEFORE any run of it (held-out v2 was looked at: INC-2026-11-29-06)."""
+    sets = [load_tests(heldout=h) for h in (False, "1", "2")]
+    v3 = load_tests(heldout="3")
+    o = lambda T: (T["claw_mission"]["object"]["x"], T["claw_mission"]["object"]["y"])  # noqa: E731
+    assert o(v3) not in [o(T) for T in sets]
+    assert v3["claw_mission"]["home"] not in [T["claw_mission"]["home"] for T in sets]
+    assert o(v3)[0] < 0                                   # the first scenario with the box behind the start (-x)
+    assert v3["claw_mission"]["pass"] == sets[0]["claw_mission"]["pass"] and "pass" not in v3["heldout_v3"]["claw_mission"]
+    assert v3["_heldout"] == "heldout_v3"
+    x0, y0, x1, y1 = v3["world"]["rooms"]["arena"]
+    for x, y in (o(v3), v3["claw_mission"]["home"]):
+        assert x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4
+    s = (ROOT / "scripts/heldout_claw_v3.sh").read_text()
+    assert "GURDY4_HELDOUT=3" in s and "claw_mission_test.sh" in s and "GURDY4_HELDOUT=2" not in s
+
+
+def test_heldout_v3_script_honours_dry_before_any_lock_or_results_dir(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/heldout_claw_v3.sh", tmp_path / "scripts/heldout_claw_v3.sh")
+    (tmp_path / "scripts/lib_gpu_lock.sh").write_text('gurdy4_gpu_lock() { echo LOCK_TAKEN; exit 99; }\n')
+    (tmp_path / "scripts/claw_mission_test.sh").write_text('#!/usr/bin/env bash\necho "ran HELDOUT=$GURDY4_HELDOUT DRY=$DRY"\n')
+    os.chmod(tmp_path / "scripts/claw_mission_test.sh", 0o755)
+    env = {**os.environ, "DRY": "1"}
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v3.sh")], env=env, capture_output=True, text=True,
+                       timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert "ran HELDOUT=3 DRY=1" in p.stdout and "LOCK_TAKEN" not in p.stdout
+    assert not (tmp_path / "results").exists()
+    env.pop("DRY")
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v3.sh")], env=env, capture_output=True, text=True,
+                       timeout=30)
+    assert "LOCK_TAKEN" in p.stdout and "ran HELDOUT" not in p.stdout
