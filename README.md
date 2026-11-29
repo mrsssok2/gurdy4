@@ -129,7 +129,8 @@ flowchart TD
   * wind hold;
   * the `lab4_air` and `lab4_air_fetch` worlds.
 * **Claw held-out v2 fails 0/3 on the balanced robot** (3/3 before the CoM change): one landing 20.8 mm off (velocity
-  integrator windup, fix not applied), one box lost at liftoff and one knee stall (root causes not found).
+  integrator windup: anti-windup + a settled-hover landing added, NOT RUN in Gazebo yet), one box lost at liftoff and one
+  knee stall (root causes not found). A new held-out set (v3) is committed and not run.
 * **Dev runs only in Gazebo** (no held-out yet): walking on the robot's own legs (1 run, PASS) and the camera-guided
   claw mission (6 runs, the last three PASS; the last landed 13.7 mm off against a 20 mm limit). The descent swing
   (11-29 mm) is root-caused (the CoM sits 2.7 mm off the plugin's thrust centre), not fixed yet.

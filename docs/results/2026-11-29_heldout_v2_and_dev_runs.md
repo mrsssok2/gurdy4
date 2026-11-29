@@ -209,3 +209,34 @@ sets, so these are not shown to come from the balance change. Open.
 Fix proposed (not applied: these are held-out results): anti-windup for the flight node's velocity integrator (freeze it
 while the plugin's velocity / acceleration limit clips, as the `wind_hold` path already does) and/or start the
 land-over only when the integrator has settled. Then a new held-out set (v3), since v2 has now been looked at.
+
+## Follow-up (CPU only, nothing run in Gazebo)
+
+**1. Integrator fix (f581b72, INC-2026-11-29-06).** Anti-windup: the flight node's velocity integrator does not integrate
+while the plugin clips (heading-axis velocity > 0.8 m/s or acceleration at 2 m/s^2); one law for the Gazebo backend and
+the numpy model, whose plugin model now also clamps the twist at `maximumLinearVelocity`. The land-over hovers over the
+landing point until settled (<= 10 mm, <= 0.05 m/s, integrator drive <= 0.03 m/s^2, nothing clipped; 6 s cap), then
+descends. Evidence: the old law reproduces the logged integrator at the land-over start within 0.01 m/s (excerpts in
+`tests/data/heldout_v2_*_flyto_land.csv`); every logged cruise sample (12:17, 11.0-11.8 s) is flagged clipped; offline the
+settle gate takes the claw landing 9.1 -> 2.5 mm (+4 s). **Not shown offline:** the size of the Gazebo windup (the numpy
+model's |vi| at the land-over start is < 0.01 m/s under both laws). **NOT RUN in Gazebo yet.**
+
+**2. The box in the claw (failures 2 and 3): root cause NOT found.**
+* The earlier "slides" were partly a measurement artefact (INC-2026-11-29-07): the 20 Hz box pose was paired with the
+  newest body pose; in a 0.32-0.51 m/s leg shift that reads up to ~22 mm of false offset (y up to 34 mm along the
+  squeezed axis). With only still samples: y within +-2-4 mm in all 6 runs.
+* Real, in every run (old and balanced): the box creeps DOWN through the pads in steps at leg-phase moves (2 / 21 / 2 mm
+  old; 24 / 12 mm balanced), never while still. Not the deciding factor: the 24 mm run delivered.
+* The failures are fast events: (2) at liftoff the box moved -15 mm in body x within 0.1 s while dropping along an arc,
+  then left the fingers; (3) +17 mm in x during a 49 mm / 0.2 s body lurch in the leg-0 shift (foot 0 rose 5.8 mm,
+  knee_2 then stalled). This fits the box pitching about the pad-to-pad axis (20 mm wide pads, mid-face), but the trace
+  has no box attitude, so it is a hypothesis.
+* Force budget: the claw commands -5 N per finger while holding; the controller applies clamp(u +- coupling), so >= ~3.5
+  N per finger even 10 mm off-centre: >= 7 N of friction (mu 1.0) against 0.78 N of weight. A creep under that margin
+  points at transient contact loads or the physics engine's contact model, not at the commanded force: unconfirmed.
+* Added for the next Gazebo run (c6e17bd, logging only): box attitude, the box offset in the body frame with the body pose
+  at the box stamp, the measured finger efforts (effort state interface on the fingers). Proposed: one short claw dev run
+  to measure them, then decide.
+
+**3. Held-out v3** (4c33e3f): box (-1.7, -0.8), home (0.9, -0.6), committed before the integrator fix was tested and
+before any run; `scripts/heldout_claw_v3.sh`. **NOT RUN** (not even its offline dry run).

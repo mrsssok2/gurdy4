@@ -267,7 +267,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   velocity-integrator windup from "fly to" no longer masked by the old hover bias (INC-2026-11-29-06, fix not
   applied). The box slide and the knee stall: root cause NOT found (the box slides +-15-18 mm in the claw in the old
   passes too). Not tuned on; held-out v2 is now spent: a fix needs a new held-out set.
-* Next: decide the integrator anti-windup; root-cause the box slide / knee stall; the RL v5 Colab run (re-upload the
+* 2026-11-29 CPU follow-up: velocity-integrator **anti-windup + land from a settled hover** (f581b72, INC-2026-11-29-06;
+  offline settle gate 9.1 -> 2.5 mm; NOT RUN in Gazebo). Box in the claw: root cause NOT found; the earlier "slides" were
+  partly stale box odometry (INC-2026-11-29-07); real: a 2-24 mm downward creep in every run (not the deciding factor)
+  and fast swings at liftoff / a lurching shift. Logging added (box attitude, stamp-matched offset, finger efforts;
+  c6e17bd). **Held-out v3** committed (4c33e3f), NOT RUN.
+* Next: a claw dev run with the new logging (box slide root cause), the integrator fix in Gazebo, then held-out v3; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
