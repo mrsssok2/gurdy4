@@ -12,7 +12,7 @@ set +u; source ros2_ws/install/setup.bash; set -u
 if [ "$MISSION" = "walk" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19"                  # the robot's own legs (scripted crawl, flag gentle_crawl)
 elif [ "$MISSION" = "claw" ]; then
-  ARGS="joint_ctrl:=true spawn_z:=0.19"
+  ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
 else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi

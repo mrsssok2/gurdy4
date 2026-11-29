@@ -24,6 +24,9 @@
        claw_controllers_yaml: path of gurdy4_bringup/config/claw_controllers.yaml (given by the launch file). -->
   <xacro:arg name="claw_coupled" default="false"/>
   <xacro:arg name="claw_controllers_yaml" default=""/>
+  <!-- pad_contacts: contact sensors on the two finger pads (logging only: points, force, depth on
+       /gurdy4/pad_<side>/contacts; box-in-claw investigation 2026-11-29, INC-2026-11-29-09). Off by default. -->
+  <xacro:arg name="pad_contacts" default="false"/>
 
   <!-- demo colours: VISUAL ONLY (no collision / inertia change). Front rotor rings orange, back rings blue. -->
   <material name="body_white"><color rgba="0.92 0.92 0.95 1"/></material>

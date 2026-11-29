@@ -407,7 +407,7 @@ def test_recorder_trace_has_the_landing_target_and_the_hold_point():
     assert (rows[1]["land_x"], rows[1]["land_y"], rows[1]["hold_x"]) == ("1.49530", "-0.00430", "")
 
 
-def test_box_offset_uses_the_body_pose_at_the_box_stamp_and_finger_efforts_are_logged():
+def test_box_offset_uses_the_body_pose_at_the_box_stamp():
     """/box/odom is 20 Hz: pairing it with the newest body pose read up to 22 mm of false offset during a 0.45 m/s leg
     shift (held-out v2 traces). The trace now uses the body pose at the box odometry stamp."""
     from types import SimpleNamespace
@@ -423,6 +423,107 @@ def test_box_offset_uses_the_body_pose_at_the_box_stamp_and_finger_efforts_are_l
     assert d["box_bz"] == pytest.approx(0.06 - 0.164)
     s = FakeSession()
     r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
-    s.efforts = {"finger_left_joint": -4.2, "finger_right_joint": -4.9}
     d = r.trace_extra()
-    assert (d["eff_finger_l"], d["eff_finger_r"]) == (-4.2, -4.9) and d["box_bx"] == ""
+    assert d["box_bx"] == "" and d["claw_u"] == "" and d["pad_fn_l"] == ""      # no box, no coupled claw, no sensor
+
+
+# ------------------------------------------------------------------ finger pad contacts (INC-2026-11-29-09)
+def _mock_pad_contacts(s, box_w=0.05, squeeze=5.0, mass=0.08):
+    """What the pad contact sensors would publish for a 50 mm box centred under the claw, from the finger joints:
+    4 points per pad at the corners of the 20 mm x 39 mm overlap (pads 50..110 mm below base_link, box centre 96 mm),
+    each carrying a quarter of the squeeze and of the box weight. World frame = body frame + s.p (level body)."""
+    from types import SimpleNamespace as N
+    if s.joints.get("finger_left_joint", 1.0) + s.joints.get("finger_right_joint", 1.0) > box_w + 1e-4:
+        return None                                                  # not touching: gz publishes nothing
+    msgs = {}
+    for side, sgn in (("left", 1), ("right", -1)):
+        pts = [(x, sgn * box_w / 2, z) for x in (-0.01, 0.01) for z in (-0.071, -0.110)]
+        msgs[side] = N(contacts=[N(
+            collision1=N(name=f"gurdy4::finger_{side}::finger_{side}_collision"), collision2=N(name="box::link::collision"),
+            positions=[N(x=x + s.p[0], y=y + s.p[1], z=z + s.p[2]) for x, y, z in pts],
+            depths=[1e-4] * 4,
+            wrenches=[N(body_1_wrench=N(force=N(x=0.0, y=sgn * squeeze / 4, z=-mass * 9.81 / 8)),
+                        body_2_wrench=N(force=N(x=0.0, y=-sgn * squeeze / 4, z=mass * 9.81 / 8))) for _ in pts])])
+    return msgs
+
+
+def test_pad_contact_columns_record_the_squeeze_during_a_mock_grasp():
+    """The finger-effort columns read 0 in every sample of the 2026-11-29 Gazebo claw runs (INC-2026-11-29-09). The
+    pad contact sensors replace them: a mock grasp through the coupled claw logic + the recorder must log no contact
+    while open, then the squeeze, the weight carried, the contact height and the patch size while holding."""
+    import csv, io
+    from types import SimpleNamespace
+    from gurdy4_flight.mission_runs import Recorder
+    from gurdy4_flight.pose_buffer import PoseBuffer
+    from gurdy4_flight.ros_robot import pad_points_from_msg
+    from gurdy4_modes.state import Mode
+    s = FakeSession(rigid=False)
+    r = RosRobot(s, CFG, COUPLED, RCFG, MockWorld(), (0.0, 0.0), obj=dict(name="box", mass_kg=0.08))
+    s.poses, s.pads, s.claw_efforts = PoseBuffer(), {}, []           # pads {} = the sensor exists, nothing yet
+    s.box = (float(s.p[0]), float(s.p[1]), 0.025)                    # the box under the claw ("object seen")
+    rec = Recorder(SimpleNamespace(mode=Mode.STANDING, takeoff_stage=None, _land_xy=None, _pos_hold=None), r)
+    s.joints.update(finger_left_joint=0.045, finger_right_joint=0.045)
+    assert r.claw.close().ok
+    q = 0.045
+    for _ in range(80):                                               # 4 s at 20 Hz: close at 30 mm/s, stall on 50 mm
+        s.t += 0.05
+        s.poses.add(s.t, tuple(s.p), s.rpy)
+        if s.claw_efforts and s.claw_efforts[-1] < 0:
+            q = max(0.025, q - 0.03 * 0.05 / 2)
+        s.joints.update(finger_left_joint=q, finger_right_joint=q)
+        m = _mock_pad_contacts(s)
+        if m:
+            for side in ("left", "right"):
+                s.pads[side] = (s.t, pad_points_from_msg(m[side], side))
+        r.plant.sample()
+        r.claw.update(0.05)
+        rec._trace(r.state())
+    assert r.claw.state == "holding"
+    rows = list(csv.DictReader(io.StringIO(rec.trace_csv())))
+    assert "eff_finger_l" not in rows[0]
+    first = rows[0]
+    assert first["pad_n_l"] == "0" and float(first["pad_fn_l"]) == 0.0 and first["pad_zc_l"] == ""   # open: no contact
+    held = [row for row in rows if row["claw_state"] == "holding"]
+    assert held
+    for row in held[-5:]:
+        for side in ("l", "r"):
+            assert row[f"pad_n_{side}"] == "4"
+            assert float(row[f"pad_fn_{side}"]) == pytest.approx(5.0, abs=1e-6)            # the squeeze on the box
+            assert float(row[f"pad_fz_{side}"]) == pytest.approx(-0.08 * 9.81 / 2, abs=1e-6)
+            assert float(row[f"pad_zc_{side}"]) == pytest.approx(-0.0905, abs=1e-6)
+            assert float(row[f"pad_xs_{side}"]) == pytest.approx(0.02) and float(row[f"pad_zs_{side}"]) == pytest.approx(0.039)
+        assert float(row["claw_u"]) == -RCFG["claw"]["grip_force_n"] and float(row["pad_age"]) == pytest.approx(0.0)
+    # the box leaves the pads: gz stops publishing, and a message older than PAD_STALE_S reads as no contact
+    s.t += 0.2
+    s.poses.add(s.t, tuple(s.p), s.rpy)
+    d = r.trace_extra()
+    assert d["pad_n_l"] == 0 and d["pad_fn_l"] == 0.0 and d["pad_age"] == pytest.approx(0.2)
+
+
+def test_pad_columns_are_empty_without_the_sensor_and_the_wiring_is_logging_only():
+    import xml.etree.ElementTree as ET
+    import yaml
+    from gurdy4_core.urdf_model import expand_xacro
+    from gurdy4_flight.ros_robot import PAD_COLS, pad_contact_summary
+    from types import SimpleNamespace
+    assert all(v == "" for v in pad_contact_summary(SimpleNamespace(pads=None, t=1.0)).values())
+    on = expand_xacro(gazebo="true", joint_ctrl="true", claw_coupled="true", claw_controllers_yaml="/x/c.yaml", pad_contacts="true")
+    off = expand_xacro(gazebo="true", joint_ctrl="true", claw_coupled="true", claw_controllers_yaml="/x/c.yaml")
+    sensors = [e for e in ET.fromstring(on).iter("sensor") if e.get("type") == "contact"]
+    assert [e.findtext("contact/collision") for e in sensors] == ["finger_left_collision", "finger_right_collision"]
+    assert [e.findtext("topic") for e in sensors] == ["/gurdy4/pad_left/contacts", "/gurdy4/pad_right/contacts"]
+    assert "gz-sim-contact-system" in on and "gz-sim-contact-system" not in off and 'type="contact"' not in off
+    assert 'state_interface name="effort"' not in on                          # the dead effort interface is gone
+    # logging only: the same links, joints, collisions and plugins apart from the Contact system
+    def body(x):
+        e = ET.fromstring(x)
+        return ([ET.tostring(c).strip() for c in e.findall("link/collision")], [j.get("name") for j in e.iter("joint")],
+                sorted(str(p.get("name")) for p in e.iter("plugin") if "Contact" not in str(p.get("name"))))
+    assert body(on) == body(off)
+    root = Path(__file__).resolve().parents[4]
+    launch = (root / "ros2_ws/src/gurdy4_bringup/launch/sim.launch.py").read_text()
+    assert 'DeclareLaunchArgument("pad_contacts", default_value="false")' in launch and "bridge_pads.yaml" in launch
+    br = yaml.safe_load((root / "ros2_ws/src/gurdy4_bringup/config/bridge_pads.yaml").read_text())
+    assert [b["ros_type_name"] for b in br] == ["ros_gz_interfaces/msg/Contacts"] * 2
+    assert "pad_contacts:=true" in (root / "scripts/mission_inside.sh").read_text()
+    assert len(PAD_COLS) == 13

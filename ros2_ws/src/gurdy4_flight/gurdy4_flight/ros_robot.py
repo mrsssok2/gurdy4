@@ -107,6 +107,77 @@ class GzClawPlant:
         return math.hypot(o[0] - self.r.p[0], o[1] - self.r.p[1]) < 0.03
 
 
+def _body_R(rpy):
+    r, p, y = rpy
+    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr], [-sp, cp * sr, cp * cr]])
+
+
+# finger pad contacts (pad_contacts:=true, INC-2026-11-29-09), per pad l / r: n = contact points, fn = normal force on the
+# pad (|body y|, N; the squeeze the box really gets), fz = force on the pad along body z (N; < 0: the box hangs on it),
+# zc = contact centroid height in the body frame (m), xs / zs = spread of the points in body x / z (m: a patch or a
+# point contact); pad_age = sim time since the older pad message (s)
+PAD_COLS = [f"pad_{k}_{s}" for s in ("l", "r") for k in ("n", "fn", "fz", "zc", "xs", "zs")] + ["pad_age"]
+PAD_STALE_S = 0.05                    # the sensor runs at 100 Hz and gz publishes only while touching: older = no contact
+
+
+def pad_points_from_msg(msg, side):
+    """ros_gz_interfaces/msg/Contacts -> [(world xyz, force ON THE PAD xyz or None, depth)] for finger_<side>."""
+    key, out = f"finger_{side}", []
+    for c in msg.contacts:
+        if key in c.collision1.name:
+            first = True
+        elif key in c.collision2.name:
+            first = False
+        else:
+            continue
+        for k, p in enumerate(c.positions):
+            f = None
+            if k < len(c.wrenches):
+                w = c.wrenches[k].body_1_wrench if first else c.wrenches[k].body_2_wrench
+                f = (w.force.x, w.force.y, w.force.z)
+            out.append(((p.x, p.y, p.z), f, c.depths[k] if k < len(c.depths) else 0.0))
+    return out
+
+
+def pad_contact_summary(S) -> dict:
+    """Trace columns from S.pads = {"left" | "right": (stamp, [(xyz, force or None, depth)])}, in the body frame of
+    the pose at the message stamp. No subscription (pads None): empty cells. Subscribed but no message for this pad, or
+    one older than PAD_STALE_S: 0 points / 0 N (gz publishes only while touching); pad_age shows how old (or "")."""
+    out = {k: "" for k in PAD_COLS}
+    pads = getattr(S, "pads", None)
+    if pads is None:
+        return out
+    buf, ages = getattr(S, "poses", None), []
+    for side, s in (("left", "l"), ("right", "r")):
+        rec = pads.get(side)
+        if rec is None:                               # subscribed, nothing received yet: gz publishes only on contact
+            t, pts = None, []
+        else:
+            t, pts = rec
+            ages.append(S.t - t)
+        if t is None or S.t - t > PAD_STALE_S:
+            pts = []
+        out[f"pad_n_{s}"] = len(pts)
+        if not pts:
+            out[f"pad_fn_{s}"], out[f"pad_fz_{s}"] = 0.0, 0.0           # the sensor reported: no contact
+            continue
+        pose = buf.at(t) if hasattr(buf, "at") else None
+        if pose is None:
+            continue
+        R = _body_R(pose[1])
+        P = np.array([R.T @ (np.asarray(x, float) - pose[0]) for x, _, _ in pts])
+        out[f"pad_zc_{s}"] = float(P[:, 2].mean())
+        out[f"pad_xs_{s}"], out[f"pad_zs_{s}"] = float(np.ptp(P[:, 0])), float(np.ptp(P[:, 2]))
+        F = [R.T @ np.asarray(f, float) for _, f, _ in pts if f is not None]
+        if F:
+            Fs = np.sum(F, axis=0)
+            out[f"pad_fn_{s}"], out[f"pad_fz_{s}"] = float(abs(Fs[1])), float(Fs[2])
+    out["pad_age"] = max(ages) if ages else ""
+    return out
+
+
 def box_in_body(S) -> dict:
     """Box attitude + its offset from base_link in the body frame, using the body pose at the box odometry stamp."""
     out = {k: "" for k in ("box_roll", "box_pitch", "box_yaw", "box_age", "box_bx", "box_by", "box_bz")}
@@ -119,11 +190,7 @@ def box_in_body(S) -> dict:
     pose = buf.at(tb) if hasattr(buf, "at") else None
     if pose is None:
         return out
-    (px, py, pz), (r, p, y) = pose
-    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
-    R = np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-                  [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr], [-sp, cp * sr, cp * cr]])
-    o = R.T @ (np.asarray(b, float) - [px, py, pz])
+    o = _body_R(pose[1]).T @ (np.asarray(b, float) - pose[0])
     out["box_bx"], out["box_by"], out["box_bz"] = (float(v) for v in o)
     return out
 
@@ -267,11 +334,11 @@ class RosRobot:
         # the box in the claw (box slide investigation, failures of held-out v2 on the balanced robot): its attitude, its
         # odometry stamp, and its offset in the BODY frame with the body pose AT THAT STAMP (/box/odom is 20 Hz: pairing
         # it with the newest body pose read up to 22 mm of false offset in a 0.45 m/s leg shift); the measured finger
-        # efforts from /joint_states (the real squeeze, if the controller publishes effort)
+        # the commanded squeeze per finger (claw_coupled, N, + = open) and the pad contact sensors (the squeeze the box
+        # really gets; the joint-effort columns read 0 in every sample of 2026-11-29: INC-2026-11-29-09)
         d.update(box_in_body(S))
-        eff = getattr(S, "efforts", {}) or {}
-        d["eff_finger_l"] = eff.get("finger_left_joint", "")
-        d["eff_finger_r"] = eff.get("finger_right_joint", "")
+        d["claw_u"] = self.plant.u if isinstance(self.plant, CoupledGzClawPlant) else ""
+        d.update(pad_contact_summary(S))
         d["seq_phase"] = self.seq.label if self.seq is not None else ""
         # the flight layer, per sample (the landing slide of run 20261129_095337 could not be explained without it):
         # the manager's world velocity command, this node's velocity integrator, the twist sent to the plugin (yaw
@@ -523,6 +590,7 @@ class RosSession:
         self.p, self.v, self.rpy, self.t = np.zeros(3), np.zeros(3), (0.0, 0.0, 0.0), 0.0
         self.joints: dict = {}
         self.box = None
+        self.pads = None              # finger pad contacts {"left" | "right": (stamp, points)}; None = no sensor
         self.image = None             # (capture time, RGB uint8 H x W x 3, arrival time) from /gurdy4/down_camera
         self._last = None
         from gurdy4_flight.pose_buffer import PoseBuffer
@@ -545,6 +613,13 @@ class RosSession:
         self.node.create_subscription(Odometry, "/gurdy4/odom", self._odom, 20)
         self.node.create_subscription(JointState, "/gurdy4/joint_states", self._js, 20)
         self.node.create_subscription(Odometry, "/box/odom", self._box, 10)
+        try:                                          # finger pad contacts (pad_contacts:=true; logging only)
+            from ros_gz_interfaces.msg import Contacts
+            for side in ("left", "right"):
+                self.node.create_subscription(Contacts, f"/gurdy4/pad_{side}/contacts",
+                                              lambda m, sd=side: self._pad(sd, m), 20)
+        except ImportError:
+            print("ros_gz_interfaces not found: no pad contact columns", flush=True)
         t0 = time.monotonic()
         while self._last is None:
             rclpy.spin_once(self.node, timeout_sec=0.1)
@@ -590,8 +665,6 @@ class RosSession:
 
     def _js(self, msg):
         self.joints = dict(zip(msg.name, msg.position))
-        if len(msg.effort) == len(msg.name):          # measured joint efforts (the fingers: the real squeeze, N)
-            self.efforts = dict(zip(msg.name, msg.effort))
 
     def enable_down_camera(self):
         from sensor_msgs.msg import Image
@@ -606,6 +679,12 @@ class RosSession:
         # and projected at arrival, ~40-100 ms later while the body still moved (INC-2026-11-29-04)
         st = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
         self.image = (st if st > 0.0 else self.t, a[..., ::-1] if msg.encoding == "bgr8" else a, self.t)
+
+    def _pad(self, side, msg):
+        if self.pads is None:
+            self.pads = {}
+        t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        self.pads[side] = (t if t > 0.0 else self.t, pad_points_from_msg(msg, side))
 
     def _box(self, msg):
         from gurdy4_flight.first_flight import quat_to_rpy

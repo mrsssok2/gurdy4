@@ -1,0 +1,11 @@
+# ros_gz_bridge for pad_contacts:=true (finger pad contact sensors, logging only; INC-2026-11-29-09). NOT RUN yet.
+- ros_topic_name: /gurdy4/pad_left/contacts
+  gz_topic_name: /gurdy4/pad_left/contacts
+  ros_type_name: ros_gz_interfaces/msg/Contacts
+  gz_type_name: gz.msgs.Contacts
+  direction: GZ_TO_ROS
+- ros_topic_name: /gurdy4/pad_right/contacts
+  gz_topic_name: /gurdy4/pad_right/contacts
+  ros_type_name: ros_gz_interfaces/msg/Contacts
+  gz_type_name: gz.msgs.Contacts
+  direction: GZ_TO_ROS

@@ -127,8 +127,6 @@
           <command_interface name="effort"/>
           <state_interface name="position"><param name="initial_value">${C['finger_travel']}</param></state_interface>
           <state_interface name="velocity"/>
-          <!-- the measured finger force in /joint_states (box slide investigation 2026-11-29): logging only -->
-          <state_interface name="effort"/>
         </joint>
       </xacro:macro>
       <xacro:finger_rc side="left"/><xacro:finger_rc side="right"/>
@@ -138,6 +136,26 @@
         <parameters>$(arg claw_controllers_yaml)</parameters>
       </plugin>
     </gazebo>
+  </xacro:if>
+
+  <!-- pad_contacts:=true: contact sensors on the finger pads, LOGGING ONLY (no physics change). The finger effort
+       state interface tried first was never published (no joint_state_broadcaster) and would only have echoed the
+       controller's command, not the squeeze on the box (INC-2026-11-29-09). The Contact system is loaded with the
+       robot (like the Sensors system for the camera: empty.sdf has neither). -->
+  <xacro:if value="$(arg pad_contacts)">
+    <gazebo>
+      <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+    </gazebo>
+    <xacro:macro name="pad_contact" params="side">
+      <gazebo reference="finger_${side}">
+        <sensor name="pad_${side}_contact" type="contact">
+          <always_on>true</always_on><update_rate>100</update_rate>
+          <topic>/${ns}/pad_${side}/contacts</topic>
+          <contact><collision>finger_${side}_collision</collision></contact>
+        </sensor>
+      </gazebo>
+    </xacro:macro>
+    <xacro:pad_contact side="left"/><xacro:pad_contact side="right"/>
   </xacro:if>
 
   <!-- IMU (always on; cheap) -->
