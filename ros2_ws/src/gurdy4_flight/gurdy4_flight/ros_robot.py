@@ -244,6 +244,14 @@ class RosRobot:
         b = S.box
         d["box_x"], d["box_y"], d["box_z"] = (b if b else ("", "", ""))
         d["seq_phase"] = self.seq.label if self.seq is not None else ""
+        # the flight layer, per sample (the landing slide of run 20261129_095337 could not be explained without it):
+        # the manager's world velocity command, this node's velocity integrator, the twist sent to the plugin (yaw
+        # frame) + enable, and the measured world velocity (odometry differences)
+        d["cmd_vx"], d["cmd_vy"], d["cmd_vz"] = (float(v) for v in self.cmd)
+        d["vi_x"], d["vi_y"], d["vi_z"] = (float(v) for v in self.vi)
+        tw = getattr(self, "_tw", (0.0, 0.0, 0.0, 0))
+        d["tw_x"], d["tw_y"], d["tw_z"], d["tw_on"] = tw
+        d["v_x"], d["v_y"] = float(S.v[0]), float(S.v[1])
         if self.vision is not None:                   # camera timing + the estimate, per sample (INC-2026-11-29-04)
             v = self.vision
             d["img_lag"] = v.lags[-1] if v.lags else ""
@@ -450,9 +458,11 @@ class RosRobot:
                 vw = self.cmd + self.vi
             yaw = S.rpy[2]
             c, s_ = math.cos(yaw), math.sin(yaw)
-            S.send_twist(c * vw[0] + s_ * vw[1], -s_ * vw[0] + c * vw[1], vw[2], True)
+            self._tw = (c * vw[0] + s_ * vw[1], -s_ * vw[0] + c * vw[1], float(vw[2]), 1)
+            S.send_twist(*self._tw[:3], True)
             p = hover_power_w(self.rcfg, st.payload_kg)
         else:
+            self._tw = (0.0, 0.0, 0.0, 0)
             S.send_twist(0, 0, 0, False)
             p = walk_power_w(self.rcfg) if any(self.walk_cmd) else stand_power_w(self.rcfg)
         self.battery = max(0.0, self.battery - pct_of_battery(self.rcfg, p * dt))

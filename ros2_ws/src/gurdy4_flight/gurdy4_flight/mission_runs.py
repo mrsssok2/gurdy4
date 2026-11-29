@@ -93,6 +93,10 @@ class Recorder:
         extra = getattr(self.r, "trace_extra", None)
         if extra:
             ex = extra()
+            lx = self.mm._land_xy if self.mm.mode.value in ("landing", "emergency_land") else None
+            hold = getattr(self.mm, "_pos_hold", None)
+            ex["land_x"], ex["land_y"] = lx if lx else ("", "")      # the landing loop's target
+            ex["hold_x"], ex["hold_y"] = hold[:2] if hold else ("", "")
             if not hasattr(self, "_extra_cols"):
                 self._extra_cols = list(ex)
             row += [ex.get(k, "") for k in self._extra_cols]

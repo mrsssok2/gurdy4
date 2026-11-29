@@ -368,3 +368,40 @@ def test_coupled_real_drop_is_still_detected():
     r, out = _replay_close(hook, flags=COUPLED, **CARRY)
     t_lost = next(t for t, st, _ in out if st == "lost")
     assert 27.0 <= t_lost <= 27.151 and not r.claw.secured
+
+
+def test_trace_has_the_flight_layer_command_integrator_and_twist():
+    """The landing slide of Gazebo run 20261129_095337 could not be explained without these columns."""
+    s = FakeSession()
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    d = r.trace_extra()
+    assert d["tw_on"] == 0 and d["cmd_vx"] == 0.0
+    r.arm(); r.enable_flight_controller(True)
+    s.p[2] += 0.5
+    s.rpy = (0.0, 0.0, math.pi / 2)
+    r.set_velocity(0.0, 0.2, -0.1)
+    for _ in range(4):
+        r.step(0.05)
+    d = r.trace_extra()
+    assert (d["cmd_vx"], d["cmd_vy"], d["cmd_vz"]) == (0.0, 0.2, -0.1)
+    assert d["vi_y"] == pytest.approx(r.vi[1]) and d["vi_y"] > 0
+    assert (d["tw_x"], d["tw_y"], d["tw_z"], 1) == pytest.approx(s.twists[-1][:3] + (1,))
+    assert d["tw_on"] == 1 and d["tw_x"] == pytest.approx(0.2 + r.vi[1])     # world +y = heading +x
+    assert "v_x" in d and "v_y" in d
+
+
+def test_recorder_trace_has_the_landing_target_and_the_hold_point():
+    from types import SimpleNamespace
+    from gurdy4_flight.mission_runs import Recorder
+    from gurdy4_modes.state import Mode
+    s = FakeSession()
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    mm = SimpleNamespace(mode=Mode.FLYING, takeoff_stage=None, _land_xy=(1.4953, -0.0043), _pos_hold=(1.5, 0.0, 0.6))
+    rec = Recorder(mm, r)
+    rec._trace(r.state())
+    mm.mode, mm._pos_hold = Mode.LANDING, None
+    rec._trace(r.state())
+    import csv, io
+    rows = list(csv.DictReader(io.StringIO(rec.trace_csv())))
+    assert (rows[0]["land_x"], rows[0]["hold_x"], rows[0]["hold_y"]) == ("", "1.50000", "0.00000")
+    assert (rows[1]["land_x"], rows[1]["land_y"], rows[1]["hold_x"]) == ("1.49530", "-0.00430", "")
