@@ -391,7 +391,8 @@ class VLN4Planner:
         return VLN4Plan(True, blocks=blocks, core=core, source="keyword",
                         summary=f"fetch {label}: fly at {alt:.2f} m, land over it, grab it, fly home "
                                 f"(battery {state.battery_pct:.0f} -> {blocks[-1].battery_after_pct:.0f} %)",
-                        fetch={"name": o["name"], "xy": oxy, "home": home, "alt_m": alt, "mass_kg": o["mass"]})
+                        fetch={"name": o["name"], "xy": oxy, "home": home, "alt_m": alt, "mass_kg": o["mass"],
+                               "height_m": o["top"] - o.get("z0", 0.0)})
 
     # ---------------------------------------------------------------- air grounding + per-block decisions
     def ground(self, core, ext, world, state, home=None) -> VLN4Plan:
@@ -643,7 +644,7 @@ def vln_mission(ctx, plan: VLN4Plan):
     if plan.fetch is not None:
         from .missions import claw_mission
         fe = plan.fetch
-        return claw_mission(ctx, fe["name"], fe["xy"], fe["home"], fe["alt_m"])
+        return claw_mission(ctx, fe["name"], fe["xy"], fe["home"], fe["alt_m"], obj_height_m=fe.get("height_m"))
     return VLNMission()
 
 

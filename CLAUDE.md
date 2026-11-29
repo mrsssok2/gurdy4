@@ -297,8 +297,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   closed 10.9 deg off square and the squaring-up tripped the 4 mm slip rule. Fix (palm stop only): re-centre at a 6 mm
   palm gap, then "lower to the palm" 4 mm; the re-centre holds the body square to the box. Replay < 1 deg (kinematic).
   Claw logic re-seat / graded "secured": proposed only. Held-out v4 still NOT RUN.
-* Next (2026-11-30): ONE palm-stop claw dev run (`CLAW_PALM_STOP=1 scripts/claw_mission_test.sh`), then held-out v4
-  x3 (`scripts/heldout_claw_v4.sh`) only if it passes, both under the GPU lock; the RL v5 Colab run (re-upload the
+* 2026-11-29 night (`docs/results/2026-11-29c_palm_stop_and_heldout_v4.md`): palm-stop dev run **PASS**, then **held-out
+  claw v4 3/3 PASS** (landing 2.7 mm mean, 0.5-5.5; delivered 2.1 mm, 1.6-2.3; touchdown 0.269 m/s, 0.236-0.287). The box
+  stays square and seated: 4 points per pad, pitch within -2..+4 deg, 0 tipping events, <= 2 mm sink (was +-30..86 deg,
+  10-34 mm). User decision: **`claw_palm_stop` ON by default** (the one rule-2 exception, tests/test_repo.py DEFAULT_ON),
+  guarded: any object height other than 40 mm (or unknown) is refused with the reason before anything moves.
+  **Watch item (open): touchdown 0.287 / 0.285 m/s vs the 0.3 limit** (CPU analysis 2026-11-30, no threshold change).
+* Next: the touchdown margin analysis (CPU); the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
@@ -309,7 +314,7 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 1. **Held-out tests are committed before they are run**, and never tuned on. Dev runs: **1 run on a small set**.
    Held-out: **3 runs at the end**, reported with the mean, the range, and failures with root causes.
 2. **Every new feature sits behind a flag that is off by default** (`config/flags.yaml`; `tests/test_repo.py` checks
-   that every flag is off). Turn flags on per run or test, never in the file, until the held-out test has passed and
+   that every flag is off, except the listed DEFAULT_ON exceptions: `claw_palm_stop`, held-out v4 passed + user agreed 2026-11-29). Turn flags on per run or test, never in the file, until the held-out test has passed and
    the user agrees.
 3. **One heavy GPU job at a time across ALL projects** (Gurdy 3.0 and others share the 6 GB RTX 4050 and Ollama).
    Every gurdy4 Gazebo / GPU script takes the shared lock **`~/projects/.gpu_lock`** for its WHOLE run and waits on

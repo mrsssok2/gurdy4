@@ -383,6 +383,34 @@ class Recentre(Step):
         return False
 
 
+PALM_HEIGHT_TOL_M = 0.001          # the palm-stop crouch fits one object height (robot.yaml claw.palm_stop)
+
+
+class PalmStopCheck(Step):
+    """Flag claw_palm_stop: the palm-stop crouch was set for ONE object height (robot.yaml claw.palm_stop.object_height_m,
+    the 40 mm test box). Any other height, or an unknown one, would put the palm too high (no stop) or press the object
+    into the floor: refuse the palm-stop grasp before anything moves, with the reason (never a silent wrong crouch)."""
+    name: str = "palm-stop object height check"
+
+    def __init__(self, obj_name, obj_height_m):
+        self.obj_name, self.h = obj_name, obj_height_m
+
+    def start(self, c):
+        r = c.mm.robot
+        rc = getattr(r, "rcfg", None) or getattr(r, "cfg", None) or {}
+        want = rc["claw"]["palm_stop"]["object_height_m"]
+        if self.h is None:
+            raise StepFailed(f"palm stop is set for a {want * 1000:.0f} mm tall object and the height of "
+                             f"{self.obj_name} is unknown: refusing the palm-stop grasp")
+        if abs(self.h - want) > PALM_HEIGHT_TOL_M:
+            raise StepFailed(f"palm stop is set for a {want * 1000:.0f} mm tall object; {self.obj_name} is "
+                             f"{self.h * 1000:.0f} mm: refusing the palm-stop grasp (that height needs its own crouch)")
+        return Result(True)
+
+    def done(self, c):
+        return True
+
+
 class LowerToPalm(Step):
     """Flag claw_palm_stop: after the re-centre (done at the robot.yaml claw.palm_stop.crouch height, palm
     recentre_gap_m over the box so the body never rests on it while the legs shift it: INC-2026-11-29-12), lower the
@@ -439,7 +467,11 @@ class Mission:
         st = self.steps[self.i]
         self._t0 = self.ctx.t
         self._note(f"start: {st.name}")
-        r = st.start(self.ctx)
+        try:                                 # the first step starts from Mission.start(), outside tick's handler
+            r = st.start(self.ctx)
+        except StepFailed as e:
+            self._fail(f"{st.name}: {e}")
+            return
         if not r:
             self._fail(f"{st.name}: refused: {r.reason}")
 
@@ -535,13 +567,16 @@ class RouteMission(Mission):
 CLAW_MISSION_FLAGS = ("flight_enabled", "claw_controller", "carry_in_flight", "straddle_grasp")
 
 
-def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: float = 0.6) -> Mission:
+def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: float = 0.6,
+                 obj_height_m: float | None = None) -> Mission:
     """fly to the object -> land over it -> crouch -> close (secured) -> legs to the landing pose -> take off ->
     fly back -> land -> release -> stand. The takeoff with the object passes the manager's payload checks
     (<= 100 g, carry_in_flight, grip confirmed = claw.secured) or the mission fails on the ground."""
     ox, oy = obj_xy
     hx, hy = home_xy
     steps = [WaitStable(), ClawCmd("open"), Takeoff(alt), FlyTo(ox, oy, alt)]
+    if ctx.mm.flags.get("claw_palm_stop"):            # refuse before anything moves (the crouch fits one object height)
+        steps.insert(0, PalmStopCheck(obj_name, obj_height_m))
     if ctx.mm.flags.get("belly_camera"):
         steps.append(Locate(obj_name))           # the expected position only brings the camera over the object
     steps += [Land(ox, oy, straddle=obj_name), Legs("crouch")]

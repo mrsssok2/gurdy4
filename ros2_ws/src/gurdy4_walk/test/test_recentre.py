@@ -100,6 +100,7 @@ def test_claw_mission_has_the_step_only_with_the_flag():
         m = claw_mission(Ctx(mm, claw=r.claw), "box", (0.0, 0.0), (1.0, 0.0))
         names = [type(s).__name__ for s in m.steps]
         assert ("Recentre" in names) is on
-        if on:
-            assert names[names.index("Recentre") - 1] == "Legs" and names[names.index("Recentre") + 1] == "ClawCmd"
+        if on:                                          # palm stop (default on): "lower to the palm" sits in between
+            nxt = names[names.index("Recentre") + 1]
+            assert names[names.index("Recentre") - 1] == "Legs" and nxt == ("LowerToPalm" if mm.flags.get("claw_palm_stop") else "ClawCmd")
     assert "claw_recentre" in (ROOT / "scripts/claw_mission_test.sh").read_text()

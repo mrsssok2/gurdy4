@@ -24,9 +24,12 @@ gentle_crawl: false            # walking gait preset "gentle" or "gentle25" (rl/
                                # 0.043 m/s (turning: hip yaw 54 %). docs/gait_torque_study.md. Also: the Gazebo mission stack
                                # walks with the scripted gentle25 crawl (gurdy4_walk/crawl_gait.py) instead of teleports on
                                # joint-controlled legs; on per run in scripts/walk_check_test.sh
-claw_palm_stop: false          # palm stop: fingers 36 mm + a crouch 25 mm lower, the claw housing 2 mm over the 40 mm box top
-                               # so it cannot pitch about the pad line (INC-2026-11-29-11; robot.yaml claw.palm_stop,
-                               # xacro / launch claw_palm_stop:=true). Offline checks only so far
+claw_palm_stop: true           # ON BY DEFAULT (user decision 2026-11-29, after held-out v4 3/3 in Gazebo; the one documented
+                               # exception to "every flag off", tests/test_repo.py). Palm stop: fingers 36 mm, re-centre at a
+                               # 6 mm palm gap then lower 4 mm, the claw housing over the 40 mm box top so it cannot pitch about
+                               # the pad line (INC-2026-11-29-11 / -12; robot.yaml claw.palm_stop, xacro / launch
+                               # claw_palm_stop:=true). Set for ONE object height (40 mm): any other or unknown height is
+                               # refused with the reason (missions.PalmStopCheck)
 belly_camera: false            # belly (down) camera + box detector (gurdy4_walk/box_vision.py) give the box pose for land-over,
                                # recentre and "object seen"; ground truth only for grading. Launch down_camera:=true
 vln: false                     # spoken routes (gurdy4_modes/vln.py on Gurdy 3.0's vendored VLN, third_party/gurdy3_vln):

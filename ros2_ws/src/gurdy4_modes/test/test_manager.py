@@ -30,8 +30,10 @@ def fly_up(mm, alt=0.6):
 
 # ------------------------------------------------------------------ defaults
 def test_flags_file_is_default_off():
+    """Every flag off, except the documented rule-2 exceptions (tests/test_repo.py DEFAULT_ON: held-out passed + the
+    user agreed): claw_palm_stop since 2026-11-29."""
     _, flags, _ = load_all()
-    assert not any(flags.values()), {k: v for k, v in flags.items() if v}
+    assert {k for k, v in flags.items() if v} == {"claw_palm_stop"}
 
 
 def test_flight_disabled_by_default():

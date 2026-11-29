@@ -20,10 +20,12 @@ RCFG = load_robot()
 BOX_H = 0.040
 
 
-def test_flag_off_by_default_and_the_variant_only_with_it():
+def test_flag_on_by_default_and_the_variant_follows_it():
+    """ON by default since held-out v4 passed 3/3 (user decision 2026-11-29); off = the 60 mm fingers and old crouch."""
     flags = yaml.safe_load((ROOT / "config/flags.yaml").read_text())
-    assert flags["claw_palm_stop"] is False
-    assert load_all()[2]["claw"]["finger_length"] == 0.060
+    assert flags["claw_palm_stop"] is True
+    assert load_all()[2]["claw"]["finger_length"] == 0.036
+    assert load_all(claw_palm_stop=False)[2]["claw"]["finger_length"] == 0.060
     _, f, r = load_all(claw_palm_stop=True)
     assert f["claw_palm_stop"] and r["claw"]["finger_length"] == 0.036
     assert r["legs"]["poses"]["crouch"] == RCFG["claw"]["palm_stop"]["crouch"] != RCFG["legs"]["poses"]["crouch"]
@@ -93,7 +95,7 @@ def test_scripts_wire_the_flag_to_the_launch():
     inside = (ROOT / "scripts/mission_inside.sh").read_text()
     launch = (ROOT / "ros2_ws/src/gurdy4_bringup/launch/sim.launch.py").read_text()
     assert "${CLAW_PALM_STOP:+ claw_palm_stop}" in claw
-    assert '*" claw_palm_stop "*) ARGS="$ARGS claw_palm_stop:=true"' in inside
+    assert '*" claw_palm_stop "*) PALM=true' in inside and 'ARGS="$ARGS claw_palm_stop:=true"' in inside
     assert 'DeclareLaunchArgument("claw_palm_stop", default_value="false")' in launch and '" claw_palm_stop:=", claw_palm_stop' in launch
 
 
@@ -262,3 +264,53 @@ def test_mission_lowers_to_the_palm_after_the_recentre_only_with_the_flag():
     on = steps({"claw_recentre": True, "claw_palm_stop": True})
     assert on.index("Recentre") + 1 == on.index("LowerToPalm") and on[on.index("LowerToPalm") + 1] == "ClawCmd"
     assert "LowerToPalm" not in steps({"claw_recentre": True})
+
+
+# ------------------------------------------------------------------ the object-height guard (palm stop on by default)
+def _mission_steps(flags, h):
+    from types import SimpleNamespace
+    from gurdy4_modes.missions import Ctx, claw_mission
+    mm = SimpleNamespace(flags=flags, robot=SimpleNamespace(rcfg=apply_variants(RCFG, flags)))
+    return Ctx(mm=mm), claw_mission(Ctx(mm=mm), "box", (1.5, 0.0), (0.0, 0.0), obj_height_m=h).steps
+
+
+@pytest.mark.parametrize("h, ok", ((0.040, True), (0.0405, True), (0.050, False), (0.030, False), (None, False)))
+def test_palm_stop_refuses_an_object_of_another_or_unknown_height(h, ok):
+    """The palm-stop crouch fits the 40 mm box only: another height (or an unknown one) is refused before anything moves,
+    with the reason; the check is the mission's first step."""
+    from gurdy4_modes.missions import PalmStopCheck, StepFailed
+    c, steps = _mission_steps({"claw_palm_stop": True, "claw_recentre": True}, h)
+    assert isinstance(steps[0], PalmStopCheck)
+    if ok:
+        assert steps[0].start(c).ok
+    else:
+        with pytest.raises(StepFailed, match="refusing the palm-stop grasp") as e:
+            steps[0].start(c)
+        assert "40 mm" in str(e.value) and ("unknown" in str(e.value) if h is None else f"{h * 1000:.0f} mm" in str(e.value))
+
+
+def test_without_the_palm_stop_there_is_no_height_check():
+    from gurdy4_modes.missions import PalmStopCheck
+    _, steps = _mission_steps({"claw_recentre": True}, None)
+    assert not any(isinstance(s, PalmStopCheck) for s in steps)
+
+
+def test_offline_mission_with_a_50_mm_box_is_refused_with_the_reason():
+    """End to end on the numpy model with the default flags: the same mission with a 50 mm tall box fails on the
+    ground before the takeoff, with the honest reason (never the wrong crouch)."""
+    import copy
+    from gurdy4_flight.mission_runs import load_tests, offline_backend, run_claw
+    T = copy.deepcopy(load_tests())
+    T["claw_mission"]["object"]["height_m"] = 0.050
+    res = run_claw(offline_backend, T=T, extra_flags=dict(leg_step_sequence=True, claw_coupled=True, claw_recentre=True))
+    ep = res["episodes"]["claw"]
+    assert not res["pass"] and "refusing the palm-stop grasp" in ep["reason"] and "50 mm" in ep["reason"]
+    assert ep["modes"] == []                                             # nothing moved: no takeoff
+
+
+def test_gazebo_scripts_follow_the_effective_flag():
+    """The Gazebo fingers must match the logic: mission_inside.sh and the GUI viewer read config/flags.yaml."""
+    inside = (ROOT / "scripts/mission_inside.sh").read_text()
+    view = (ROOT / "scripts/view_claw_mission.sh").read_text()
+    assert "config/flags.yaml" in inside and 'ARGS="$ARGS claw_palm_stop:=true"' in inside
+    assert "config/flags.yaml" in view and "claw_palm_stop:=$PALM" in view and "claw_recentre" in view

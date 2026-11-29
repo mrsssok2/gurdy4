@@ -46,7 +46,7 @@ def run(mm, r, mission, seconds=150.0, dt=0.05):
 @pytest.fixture(scope="module")
 def claw_run():
     mm, r, o = setup({k: True for k in CLAW_MISSION_FLAGS}, obj=BOX)
-    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (BOX["x"], BOX["y"]), (0.0, 0.0)))
+    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (BOX["x"], BOX["y"]), (0.0, 0.0), obj_height_m=BOX["height_m"]))
     return mm, r, o, m
 
 
@@ -79,16 +79,26 @@ def test_claw_mission_refused_with_any_flag_off():
 
 def test_heavy_object_is_grabbed_but_never_flown():
     mm, r, o = setup({k: True for k in CLAW_MISSION_FLAGS}, obj={**BOX, "mass_kg": 0.14})
-    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0)))
+    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0), obj_height_m=BOX["height_m"]))
     assert m.status == "failed" and "100 g" in m.reason
     assert r.log.count("arm") == 1 and mm.mode == Mode.STANDING        # only the empty flight out
 
 
 def test_tall_object_cannot_be_landed_over():
-    mm, r, o = setup({k: True for k in CLAW_MISSION_FLAGS}, obj={**BOX, "height_m": 0.066})
-    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0)))
+    """The land-over rule (palm stop off: with it on, the height check refuses first, test below)."""
+    mm, r, o = setup({**{k: True for k in CLAW_MISSION_FLAGS}, "claw_palm_stop": False}, obj={**BOX, "height_m": 0.066})
+    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0), obj_height_m=0.066))
     assert m.status == "failed" and "too tall" in m.reason
     assert mm.mode == Mode.STANDING and not r.armed                  # the mission aborted -> emergency descent
+
+
+def test_palm_stop_refuses_the_66_mm_object_before_the_takeoff():
+    """Default flags (palm stop on): the 66 mm object is refused by the palm-stop height check before anything moves."""
+    mm, r, o = setup({k: True for k in CLAW_MISSION_FLAGS}, obj={**BOX, "height_m": 0.066})
+    assert mm.flags["claw_palm_stop"]
+    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0), obj_height_m=0.066))
+    assert m.status == "failed" and "refusing the palm-stop grasp" in m.reason and "66 mm" in m.reason
+    assert "arm" not in r.log and mm.mode == Mode.STANDING
 
 
 def test_payload_hover_needs_the_velocity_integrator():
@@ -96,7 +106,7 @@ def test_payload_hover_needs_the_velocity_integrator():
     80 g object: the takeoff WITH the object never gets within 5 cm of 0.6 m -> takeoff timeout -> emergency
     landing. The empty flight out works (the model mass is right)."""
     mm, r, o = setup({k: True for k in CLAW_MISSION_FLAGS}, obj=BOX, ki_v=0.0)
-    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0)))
+    m = run(mm, r, claw_mission(Ctx(mm, claw=r.claw), "box", (1.5, 0.0), (0.0, 0.0), obj_height_m=BOX["height_m"]))
     assert m.status == "failed" and "takeoff timeout" in m.reason
     assert [t for t, e in m.log if e == "done: claw close"]                 # it failed only after the grasp
     assert mm.mode == Mode.STANDING and not o.dropped_in_air

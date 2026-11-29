@@ -277,7 +277,8 @@ def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
     mm = ModeManager(r, world, cfg, flags, rcfg)
     mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
     rec = Recorder(mm, r)
-    m = drive(r, mm, claw_mission(Ctx(mm, claw=r.claw), o["name"], (o["x"], o["y"]), tuple(C["home"]), C["alt_m"]),
+    m = drive(r, mm, claw_mission(Ctx(mm, claw=r.claw), o["name"], (o["x"], o["y"]), tuple(C["home"]), C["alt_m"],
+                                   obj_height_m=o.get("height_m")),
               rec, seconds)
     c = {}
     _check(c, "completed", m.status == "done", 1, m.status == "done")
