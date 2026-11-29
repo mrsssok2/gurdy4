@@ -56,11 +56,47 @@ The first walk in Gazebo on the robot's own legs: the scripted gentle25 crawl (f
 * **The camera now works in Gazebo:**
   * 281 frames, 141 detections, 132 reliable;
   * located in 0.4 s;
-  * last estimate 4.8 mm from the true box;
+  * last estimate 4.8 mm from the true box (correction: that is the last detection, on the ground after the crouch;
+    the Locate estimate the landing used was ~10 mm short, see run 4);
   * landing over the box 12.2 mm (<= 20).
 * **Re-centre and close:** the re-centre shifted the body 23 mm (x) and 9 mm (y), and the claw closed with 5 N.
 * **New blocker:** "legs land: infeasible plan, leg 2 shift needs hip_yaw_1 = 0.648 rad, outside [-0.60, 0.60]".
   * After the re-centre the hip yaws sit at +0.34 / -0.40 rad (the body is offset over planted feet).
   * The following land sequence's body shift no longer fits the joint limits, even with the adaptive shift
     (INC-2026-11-28-05 class).
-  * Not root-caused by a replay yet, not fixed.
+  * Root-caused and fixed afterwards (INC-2026-11-29-03, below).
+
+### Vision check run 3: FAIL, same step (`results/claw_vision_test/20261129_065856`, build with 0d01e19)
+
+* 0d01e19 added a leg-order search on the old shift rule. This run landed 32.4 mm from the box (> 20 mm, a FAIL on its
+  own), re-centred 34.5 mm + 4.3 deg, and "legs land" faulted again: hip_yaw_1 = 0.672 rad. Replayed at the planning
+  instant (t = 25.65 s): no order is feasible on the old rule.
+* **Root cause (INC-2026-11-29-03):** the support shift was measured from the current body, not from the planted
+  feet. After a large re-centre the body sits off-centre (here 50 mm in front of the side-feet line), so the shift
+  stacked on the offset. 0d01e19's plan for run 2 would have kept only 4.3 mm of real CoM margin (design 25 mm).
+* **Fix 18fcb49:** the shift is the CoM margin inside the edge between the lifted leg's planted neighbours (40..25 mm),
+  and every IK target must be reached within 2 mm. Replays: run 3 plans (2, 1, 3, 0); run 2 and 05:47 plan in the
+  configured order; 144 synthetic re-centres keep >= 25 mm margin (old rule: 71 below 24 mm). Limits unchanged.
+
+### Vision check run 4 (18fcb49): **PASS** (`results/claw_vision_test/20261129_090537`), dev, 1 run
+
+| check | value | threshold |
+|---|---|---|
+| completed | 1 | 1 |
+| landing over the box | 19.2 mm | <= 20 mm |
+| secured before takeoff | 1 | 1 |
+| delivered | 59.7 mm | <= 150 mm |
+| touchdown | 0.193 m/s | <= 0.3 |
+| tilt | 14.5 deg | <= 20 |
+| mission time | 58.1 s | <= 150 s |
+
+* The first complete camera-guided claw mission in Gazebo: 613 frames, 407 reliable detections; re-centre 21.6 mm +
+  3.3 deg; legs land 24.25 -> 32.0 s in the configured order.
+* **Caveat:** this run's stance replays feasible under BOTH shift rules (its re-centre was smaller), so the hard case
+  (runs 2 and 3) is shown by the offline replays only, not by this Gazebo run.
+* **Landing offset, open (not fixed, analysis only):** the landings in runs 2-4 (12.2 / 32.4 / 19.2 mm) are set by the
+  Locate estimate. Replay of runs 2 and 3: with the frame paired to the pose at capture time the estimate is 0.7-3 mm
+  from the box; the Gazebo backend stamps a frame on arrival and projects it with the pose of the step that processes
+  it, while the body still moves 0.1-0.3 m/s after "fly to" ends: ~1 cm per 30 ms of lag (fitted 40-50 ms in run 2,
+  90-100 ms in run 3; the lag itself is not logged). Run 3's +8 mm y offset is not explained. The proposed fix
+  (capture stamps + a pose buffer, Locate only in a settled hover) awaits approval.

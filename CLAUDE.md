@@ -233,8 +233,17 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
     (in-air only, INC-2026-11-29-01): grader fixed, threshold unchanged, real tilt 5.4 deg;
   * dev vision check: run 1 got 0 camera frames (no Sensors system, INC-2026-11-29-02, fixed); run 2 sees the box
     (132 reliable detections, 4.8 mm), lands 12.2 mm over it, then fails "legs land": after a 23 mm re-centre the land
-    sequence needs hip_yaw_1 0.648 > 0.60 rad. Next blocker, not root-caused by a replay yet.
-* Next: fix the post-re-centre land sequence (vision run); the RL v5 Colab run (re-upload the
+    sequence needs hip_yaw_1 0.648 > 0.60 rad.
+* 2026-11-29 leg sequence after a large re-centre (INC-2026-11-29-03, `docs/results/2026-11-29_heldout_v2_and_dev_runs.md`):
+  the support shift was measured from the current body, not the planted feet; the first fix (0d01e19, leg-order
+  search) failed again in Gazebo (run 06:58, 0.672 rad, no order feasible) and hid a 4 mm CoM margin. Fix 18fcb49:
+  shift = CoM margin inside the planted neighbours' edge (40..25 mm) + an IK reach check; replay tests on 06:28 / 06:58 /
+  05:47. **Vision dev run 4 PASS** (first full camera-guided claw mission in Gazebo: landing 19.2 mm, secured,
+  delivered 59.7 mm); its stance was feasible under both rules, so the hard case is shown offline only.
+  Open: the camera-guided landing offset (12.2 / 32.4 / 19.2 mm) comes from pairing each frame with a newer pose while
+  the body still moves after "fly to" (replay: 0.7-3 mm with capture-time poses); fix proposed, not applied.
+  `scripts/heldout_claw_v2.sh` ignores DRY=1 (its dry run is `GURDY4_HELDOUT=2 DRY=1 scripts/claw_mission_test.sh`).
+* Next: the camera frame / pose timing fix (approval pending); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
