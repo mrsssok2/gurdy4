@@ -114,6 +114,10 @@ class VelocityController:
         # true-CoM geometry the offline model hid the Gazebo landing swing of INC-2026-11-29-05 (CoM 2.68 mm ahead).
         self.mixer = Mixer(getattr(P, "rotor_pos_base", P.rotor_pos), P.rotor_dir, P.km)
         self.frame = frame
+        sp = (getattr(P, "robot_cfg", None) or {}).get("speeds")
+        # the xacro sets <maximumLinearVelocity> = (fly, fly, climb) from robot.yaml: clamp the same here (the offline
+        # model let cmd + vi through unclipped, so it could not show the integrator windup of INC-2026-11-29-06)
+        self.max_lin_vel = (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]) if sp else None
         self.enabled = False
         self.v_cmd = np.zeros(3)
         self.yaw_rate_cmd = 0.0
@@ -139,6 +143,9 @@ class VelocityController:
             self.yaw_sp = yaw
         self.yaw_sp += self.yaw_rate_cmd * dt
         vc = self.v_cmd
+        vmax = getattr(self, "max_lin_vel", None)
+        if vmax is not None:                     # the plugin clamps the commanded twist per axis (<maximumLinearVelocity>)
+            vc = np.clip(vc, -np.asarray(vmax), np.asarray(vmax))
         if self.frame == "heading":
             c, s = math.cos(yaw), math.sin(yaw)
             vc = np.array([c * vc[0] - s * vc[1], s * vc[0] + c * vc[1], vc[2]])
@@ -163,6 +170,32 @@ class VelocityController:
         ew = w - R.T @ Rd @ w_des
         tau = -np.array(self.g.attitude) * eR - np.array(self.g.angular_rate) * ew + np.cross(w, self.J @ w)
         return self.mixer.mix(T, tau, f_max)
+
+
+def vel_integrator_step(vi, cmd, v, dt, yaw, kv, mass, max_lin_acc, max_lin_vel, ki=1.5, lim=0.5):
+    """The flight node's velocity integrator (it sends cmd + vi to the plugin, whose velocity loop has no integrator)
+    with ANTI-WINDUP (INC-2026-11-29-06): it does not integrate on an axis group while the plugin clips what is sent,
+    i.e. the heading-frame velocity is beyond <maximumLinearVelocity> or the resulting acceleration kv (sent - v) / m
+    is at <maximumLinearAcceleration>. Horizontal x / y freeze together (the clip is per heading axis, vi is in the
+    world frame); z on its own. Without it vi reached 0.43-0.45 m/s on a 0.8 m/s "fly to" (Gazebo claw held-out v2 on
+    the balanced robot) and still held ~0.2 m/s when the land-over started, which drove the body away from the target.
+
+    -> (vi, drive, saturated): drive = |ki (cmd - v)| horizontal (m/s^2, how fast vi WOULD change: the settle gate
+    before a landing uses it), saturated = the horizontal clip was active."""
+    vi = np.asarray(vi, float)
+    c, s_ = math.cos(yaw), math.sin(yaw)
+    Rh = np.array([[c, s_, 0.0], [-s_, c, 0.0], [0.0, 0.0, 1.0]])          # world -> heading frame
+    sent_h, v_h = Rh @ (np.asarray(cmd, float) + vi), Rh @ np.asarray(v, float)
+    vmax = np.asarray(max_lin_vel, float)
+    clip_v = np.abs(sent_h) > vmax
+    a = np.asarray(kv, float) * (np.clip(sent_h, -vmax, vmax) - v_h) / mass
+    clip_a = np.abs(a) >= np.asarray(max_lin_acc, float)
+    sat = clip_v | clip_a
+    sat_xy = bool(sat[0] or sat[1])
+    free = np.array([not sat_xy, not sat_xy, not bool(sat[2])], float)
+    e = np.asarray(cmd, float) - np.asarray(v, float)
+    vi = np.clip(vi + ki * e * dt * free, -lim, lim)
+    return vi, float(math.hypot(ki * e[0], ki * e[1])), sat_xy
 
 
 class PositionLoop:

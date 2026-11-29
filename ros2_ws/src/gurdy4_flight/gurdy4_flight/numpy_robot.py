@@ -30,7 +30,7 @@ from gurdy4_modes.state import RobotState, stand_power_w, walk_power_w  # noqa: 
 from gurdy4_walk.claw import Claw, MockClawPlant  # noqa: E402
 from gurdy4_walk.leg_sequence import LegSequence  # noqa: E402
 
-from .control import VelocityController, WindObserver, load_gains  # noqa: E402
+from .control import VelocityController, WindObserver, load_gains, vel_integrator_step  # noqa: E402
 from .quad_model import QuadModel, make_params  # noqa: E402
 
 
@@ -144,6 +144,10 @@ class NumpyRobot:
         self.vc.enable(self.ctrl)
         self.vi[:] = 0.0
         self.log.append(f"controller {'on' if on else 'off'}")
+
+    def flight_settled(self, drive_max: float) -> bool:
+        """The velocity integrator is at rest (same rule as the Gazebo backend)."""
+        return getattr(self, "vi_drive", 0.0) <= drive_max and not getattr(self, "vi_sat", False)
 
     def set_velocity(self, vx, vy, vz):
         self.cmd = np.array([vx, vy, vz], float)
@@ -317,7 +321,13 @@ class NumpyRobot:
                     vw = self._wind_hold(v_meas, dt * self.div)
                 else:
                     if m.contacts.sum() == 0:           # integrate only in the air (on the ground it would wind up)
-                        self.vi = np.clip(self.vi + self.ki_v * (self.cmd - m.v) * dt * self.div, -0.5, 0.5)
+                        # anti-windup, the same law as the Gazebo backend (INC-2026-11-29-06)
+                        sp = self.cfg["speeds"]
+                        self.vi, self.vi_drive, self.vi_sat = vel_integrator_step(
+                            self.vi, self.cmd, m.v, dt * self.div, math.atan2(m.R[1, 0], m.R[0, 0]), self.vg.velocity,
+                            m.P.mass, self.vg.max_lin_acc, (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]), ki=self.ki_v)
+                    else:
+                        self.vi_drive, self.vi_sat = 0.0, False
                     vw = self.cmd + self.vi
                 yaw = math.atan2(m.R[1, 0], m.R[0, 0])
                 c, s = math.cos(yaw), math.sin(yaw)

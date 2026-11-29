@@ -171,10 +171,41 @@ class Land(Step):
         x, y = self.x, self.y
         if self.straddle and c.located is not None:   # flag belly_camera: land on where the camera saw the object
             x, y = c.located
+        self._xy, self._landing = (x, y), False
+        S = c.mm.cfg["landing"].get("settle")
+        if S and c.mm.mode == Mode.FLYING and x is not None:
+            # hover over the landing point until settled, THEN descend (INC-2026-11-29-06): the land-over used to start
+            # 50-80 mm out with the velocity integrator wound up from "fly to"
+            r = c.mm.hold_position(x, y)
+            if r:
+                self._settle, self._t0 = S, c.mm._t
+                return Result(True)
+        return self._land(c)
+
+    def _land(self, c):
+        x, y = self._xy
+        self._landing = True
         return c.mm.land(x, y, straddle=self.straddle) if self.straddle else c.mm.land(x, y)
+
+    def _settled(self, c):
+        S, s = self._settle, c.mm.robot.state()
+        fs = getattr(c.mm.robot, "flight_settled", None)
+        return (math.hypot(s.x - self._xy[0], s.y - self._xy[1]) <= S["dist_m"] and s.ground_speed <= S["speed_mps"]
+                and abs(s.vz) <= S["speed_mps"] and (fs is None or fs(S["drive_mps2"])))
 
     def done(self, c):
         _air_fail(c)
+        if not self._landing:
+            if self._settled(c):
+                c.mm._ev("land", f"settled over ({self._xy[0]:.3f}, {self._xy[1]:.3f}) after {c.mm._t - self._t0:.2f} s")
+            elif c.mm._t - self._t0 > self._settle["timeout_s"]:
+                c.mm._ev("land", f"not settled after {self._settle['timeout_s']:.0f} s: landing anyway")
+            else:
+                return False
+            r = self._land(c)
+            if not r:
+                raise StepFailed(f"land refused: {r.reason}")
+            return False
         return c.mm.mode == Mode.STANDING
 
 

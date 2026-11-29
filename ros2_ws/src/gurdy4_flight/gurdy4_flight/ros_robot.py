@@ -249,6 +249,7 @@ class RosRobot:
         # frame) + enable, and the measured world velocity (odometry differences)
         d["cmd_vx"], d["cmd_vy"], d["cmd_vz"] = (float(v) for v in self.cmd)
         d["vi_x"], d["vi_y"], d["vi_z"] = (float(v) for v in self.vi)
+        d["vi_drive"], d["vi_sat"] = float(getattr(self, "vi_drive", 0.0)), int(getattr(self, "vi_sat", False))
         tw = getattr(self, "_tw", (0.0, 0.0, 0.0, 0))
         d["tw_x"], d["tw_y"], d["tw_z"], d["tw_on"] = tw
         d["v_x"], d["v_y"] = float(S.v[0]), float(S.v[1])
@@ -297,6 +298,20 @@ class RosRobot:
         if st.feet_contact == 0:
             self.vi = np.clip(self.vi + self.ki_v * (self.cmd - S.v) * dt * free, -lim, lim)
         return self.cmd + self.vi + ff3
+
+    def _vi_step(self, st, S, dt):
+        from gurdy4_flight.control import load_gains, vel_integrator_step
+        from gurdy4_modes.state import total_mass
+        if getattr(self, "_vg", None) is None:
+            self._vg = load_gains()[0]
+        sp = self.rcfg["speeds"]
+        return vel_integrator_step(self.vi, self.cmd, S.v, dt, S.rpy[2], self._vg.velocity,
+                                   total_mass(self.rcfg) + st.payload_kg, self._vg.max_lin_acc,
+                                   (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]), ki=self.ki_v)
+
+    def flight_settled(self, drive_max: float) -> bool:
+        """The velocity integrator is at rest: |ki (cmd - v)| <= drive_max horizontally and nothing is clipped."""
+        return getattr(self, "vi_drive", 0.0) <= drive_max and not getattr(self, "vi_sat", False)
 
     def _feet_heights(self):
         n = self.rcfg["legs"]["count"]
@@ -453,8 +468,10 @@ class RosRobot:
             if self.flags.get("wind_hold"):
                 vw = self._wind_hold(st, S, dt)
             else:
-                if st.feet_contact == 0:
-                    self.vi = np.clip(self.vi + self.ki_v * (self.cmd - S.v) * dt, -0.5, 0.5)
+                if st.feet_contact == 0:                  # anti-windup (INC-2026-11-29-06): no integration while clipped
+                    self.vi, self.vi_drive, self.vi_sat = self._vi_step(st, S, dt)
+                else:
+                    self.vi_drive, self.vi_sat = 0.0, False
                 vw = self.cmd + self.vi
             yaw = S.rpy[2]
             c, s_ = math.cos(yaw), math.sin(yaw)

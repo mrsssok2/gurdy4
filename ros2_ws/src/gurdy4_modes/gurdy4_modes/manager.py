@@ -212,7 +212,7 @@ class ModeManager:
         self._pos_hold = None
         return Result(True)
 
-    def hold_position(self) -> Result:
+    def hold_position(self, x: float | None = None, y: float | None = None, z: float | None = None) -> Result:
         """Hold the last goal reached (x, y and altitude) with the goal-tracking P loop until the next fly_to / land or
         mode change. Used by Locate (flag belly_camera): with no hold after "fly to" (wind_hold off) the body drifted
         161 mm while Locate waited for a settled hover (Gazebo vision run 20261129_095337, 12.0 -> 13.45 s), so the
@@ -221,7 +221,13 @@ class ModeManager:
             return self._refuse(Code.WRONG_MODE, f"not flying ({self.mode.value})")
         s = self.robot.state()
         g = self._goal or self._last_goal
-        self._pos_hold = (g[0], g[1], g[2]) if g else (s.x, s.y, s.z)
+        hx, hy, hz = (g[0], g[1], g[2]) if g else (s.x, s.y, s.z)
+        if x is not None:                                   # an explicit point (Land: the landing point)
+            hx, hy = x, y
+            hz = hz if z is None else z
+        if not self.world.allowed(hx, hy) or self._person_too_close(hx, hy) is not None:
+            return self._refuse(Code.NO_FLY_ZONE, "hold point not allowed")
+        self._pos_hold = (hx, hy, hz)
         self._goal = None
         self._ev("hold", "holding ({:.3f}, {:.3f}, {:.2f})".format(*self._pos_hold))
         return Result(True)

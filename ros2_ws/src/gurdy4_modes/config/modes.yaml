@@ -32,6 +32,10 @@ landing:
   max_slope_deg: 8.0
   search_radius_m: 1.0            # emergency: nearest clear spot within this; else land straight down, slowly
   emergency_descent_mps: 0.3
+  # before a landing descends, hover over the landing point until it is settled (INC-2026-11-29-06: the land-over used to
+  # start 50-80 mm out with the velocity integrator still wound up from "fly to", and the body moved AWAY first). After
+  # timeout_s it lands anyway (landing is the safe action) and logs that it was not settled.
+  settle: {dist_m: 0.01, speed_mps: 0.05, drive_mps2: 0.03, timeout_s: 6.0}
 walk:
   max_step_m: 0.05                # highest step / obstacle the crawl gait climbs
   min_width_m: 0.55               # was "0.40 m footprint + margin" (S0); guards are now 0.492 m: only 29 mm a side (review in S4)
