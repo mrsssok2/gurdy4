@@ -272,7 +272,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   partly stale box odometry (INC-2026-11-29-07); real: a 2-24 mm downward creep in every run (not the deciding factor)
   and fast swings at liftoff / a lurching shift. Logging added (box attitude, stamp-matched offset, finger efforts;
   c6e17bd). **Held-out v3** committed (4c33e3f), NOT RUN.
-* Next: a claw dev run with the new logging (box slide root cause), the integrator fix in Gazebo, then held-out v3; the RL v5 Colab run (re-upload the
+* 2026-11-29 afternoon (`docs/results/2026-11-29b_claw_dev_and_heldout_v3.md`, behind Gurdy 3.0's overnight_1129):
+  claw dev run PASS (landing 1.4 mm: the anti-windup + settled landing work in Gazebo), **held-out v3 2/3** (landing
+  3.2 mm mean, 2.8-3.7; delivered 23-27 mm). Try 3 lost the box in the climb: it pivots about the pad axis and creeps
+  down through the pads in every run (pitch 32-86 deg, sink to 106-130 mm), and reached the finger tips. Why it creeps
+  under a 5 N squeeze: root cause NOT found; the finger-effort log was empty (INC-2026-11-29-09, no broadcaster, and
+  joint effort is not contact force). Summary label bug INC-2026-11-29-08 fixed (82f34b9). v3 is spent.
+* Next: measure the pad contact force (contact sensor, logging only) to root-cause the box creep, then a new held-out set; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
