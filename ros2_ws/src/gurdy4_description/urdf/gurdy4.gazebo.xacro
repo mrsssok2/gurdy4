@@ -150,8 +150,9 @@
       <gazebo reference="finger_${side}">
         <sensor name="pad_${side}_contact" type="contact">
           <always_on>true</always_on><update_rate>100</update_rate>
-          <topic>/${ns}/pad_${side}/contacts</topic>
-          <contact><collision>finger_${side}_collision</collision></contact>
+          <!-- the topic goes INSIDE <contact>: gz-sim's Contact system ignores a sensor-level <topic> and published on
+               /world/<w>/model/gurdy4/link/finger_<side>/sensor/... (diagnostic 2026-11-29, INC-2026-11-29-10) -->
+          <contact><collision>finger_${side}_collision</collision><topic>/${ns}/pad_${side}/contacts</topic></contact>
         </sensor>
       </gazebo>
     </xacro:macro>

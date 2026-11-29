@@ -114,16 +114,23 @@ def _body_R(rpy):
                      [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr], [-sp, cp * sr, cp * cr]])
 
 
-# finger pad contacts (pad_contacts:=true, INC-2026-11-29-09), per pad l / r: n = contact points, fn = normal force on the
-# pad (|body y|, N; the squeeze the box really gets), fz = force on the pad along body z (N; < 0: the box hangs on it),
-# zc = contact centroid height in the body frame (m), xs / zs = spread of the points in body x / z (m: a patch or a
-# point contact); pad_age = sim time since the older pad message (s)
-PAD_COLS = [f"pad_{k}_{s}" for s in ("l", "r") for k in ("n", "fn", "fz", "zc", "xs", "zs")] + ["pad_age"]
+# finger pad contacts (pad_contacts:=true, INC-2026-11-29-09 / -10), per pad l / r:
+#   state = no_sensor (not subscribed) | no_messages (subscribed, nothing ever received) | contact | no_contact (messages
+#           came, none newer than PAD_STALE_S: gz publishes only while touching); msgs = messages received so far;
+#   n = contact points, fn = normal force on the pad (|body y|, N: the squeeze the box really gets), fz = force on the
+#   pad along body z (N; < 0: the box hangs on it), zc = contact centroid height in the body frame (m), xs / zs = spread
+#   of the points in body x / z (m: a patch or a point contact); numbers are "" when unknown (no_sensor / no_messages).
+# pad_age = sim time since the older pad message (s)
+PAD_COLS = ([f"pad_{k}_{s}" for s in ("l", "r") for k in ("state", "msgs", "n", "fn", "fz", "zc", "xs", "zs")]
+            + ["pad_age"])
 PAD_STALE_S = 0.05                    # the sensor runs at 100 Hz and gz publishes only while touching: older = no contact
 
 
 def pad_points_from_msg(msg, side):
-    """ros_gz_interfaces/msg/Contacts -> [(world xyz, force ON THE PAD xyz or None, depth)] for finger_<side>."""
+    """ros_gz_interfaces/msg/Contacts -> [(world xyz, force ON THE PAD xyz or None, depth)] for finger_<side>.
+    gz convention (pad diagnostic 2026-11-29, results/pad_contact_diag/20261129_170847): body_1_wrench is the force
+    collision1 exerts ON collision2 (pad = collision1: -4.44 N toward the box, +0.39 N up per pad = the box weight), so
+    the force on the pad is body_2_wrench when the pad is collision1 and body_1_wrench when it is collision2."""
     key, out = f"finger_{side}", []
     for c in msg.contacts:
         if key in c.collision1.name:
@@ -135,33 +142,38 @@ def pad_points_from_msg(msg, side):
         for k, p in enumerate(c.positions):
             f = None
             if k < len(c.wrenches):
-                w = c.wrenches[k].body_1_wrench if first else c.wrenches[k].body_2_wrench
+                w = c.wrenches[k].body_2_wrench if first else c.wrenches[k].body_1_wrench
                 f = (w.force.x, w.force.y, w.force.z)
             out.append(((p.x, p.y, p.z), f, c.depths[k] if k < len(c.depths) else 0.0))
     return out
 
 
 def pad_contact_summary(S) -> dict:
-    """Trace columns from S.pads = {"left" | "right": (stamp, [(xyz, force or None, depth)])}, in the body frame of
-    the pose at the message stamp. No subscription (pads None): empty cells. Subscribed but no message for this pad, or
-    one older than PAD_STALE_S: 0 points / 0 N (gz publishes only while touching); pad_age shows how old (or "")."""
+    """Trace columns from S.pads = {"left" | "right": (stamp, [(xyz, force or None, depth)])} (None = not subscribed)
+    and S.pad_msgs = {"left" | "right": messages received}, in the body frame of the pose at the message stamp.
+    "No sensor" and "no messages" are written as states, never as a blank or a made-up 0 (INC-2026-11-29-10: a pad topic
+    with no publisher left every cell blank, the same as a run without the sensor)."""
     out = {k: "" for k in PAD_COLS}
     pads = getattr(S, "pads", None)
     if pads is None:
+        out["pad_state_l"] = out["pad_state_r"] = "no_sensor"
         return out
+    counts = getattr(S, "pad_msgs", None) or {}
     buf, ages = getattr(S, "poses", None), []
     for side, s in (("left", "l"), ("right", "r")):
         rec = pads.get(side)
-        if rec is None:                               # subscribed, nothing received yet: gz publishes only on contact
-            t, pts = None, []
-        else:
-            t, pts = rec
-            ages.append(S.t - t)
-        if t is None or S.t - t > PAD_STALE_S:
+        out[f"pad_msgs_{s}"] = int(counts.get(side, 0 if rec is None else 1))
+        if rec is None:
+            out[f"pad_state_{s}"] = "no_messages"
+            continue
+        t, pts = rec
+        ages.append(S.t - t)
+        if S.t - t > PAD_STALE_S:
             pts = []
+        out[f"pad_state_{s}"] = "contact" if pts else "no_contact"
         out[f"pad_n_{s}"] = len(pts)
         if not pts:
-            out[f"pad_fn_{s}"], out[f"pad_fz_{s}"] = 0.0, 0.0           # the sensor reported: no contact
+            out[f"pad_fn_{s}"], out[f"pad_fz_{s}"] = 0.0, 0.0           # messages came; none current: no contact
             continue
         pose = buf.at(t) if hasattr(buf, "at") else None
         if pose is None:
@@ -590,7 +602,8 @@ class RosSession:
         self.p, self.v, self.rpy, self.t = np.zeros(3), np.zeros(3), (0.0, 0.0, 0.0), 0.0
         self.joints: dict = {}
         self.box = None
-        self.pads = None              # finger pad contacts {"left" | "right": (stamp, points)}; None = no sensor
+        self.pads = None              # finger pad contacts {"left" | "right": (stamp, points)}; None = not subscribed
+        self.pad_msgs = {"left": 0, "right": 0}
         self.image = None             # (capture time, RGB uint8 H x W x 3, arrival time) from /gurdy4/down_camera
         self._last = None
         from gurdy4_flight.pose_buffer import PoseBuffer
@@ -615,6 +628,7 @@ class RosSession:
         self.node.create_subscription(Odometry, "/box/odom", self._box, 10)
         try:                                          # finger pad contacts (pad_contacts:=true; logging only)
             from ros_gz_interfaces.msg import Contacts
+            self.pads = {}                            # subscribed: "no_messages" until the first one arrives
             for side in ("left", "right"):
                 self.node.create_subscription(Contacts, f"/gurdy4/pad_{side}/contacts",
                                               lambda m, sd=side: self._pad(sd, m), 20)
@@ -681,8 +695,7 @@ class RosSession:
         self.image = (st if st > 0.0 else self.t, a[..., ::-1] if msg.encoding == "bgr8" else a, self.t)
 
     def _pad(self, side, msg):
-        if self.pads is None:
-            self.pads = {}
+        self.pad_msgs[side] += 1
         t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
         self.pads[side] = (t if t > 0.0 else self.t, pad_points_from_msg(msg, side))
 

@@ -1,0 +1,171 @@
+# first /gurdy4/pad_left/contacts message (ros2 topic echo) of results/pad_contact_diag/20261129_170847: robot crouched, claw closed (-5 N) on the 80 g box
+header:
+  stamp:
+    sec: 27
+    nanosec: 953000000
+  frame_id: ''
+contacts:
+- collision1:
+    id: 43
+    name: gurdy4::finger_left::finger_left_collision
+    type: 0
+  collision2:
+    id: 102
+    name: box::link::c
+    type: 0
+  positions:
+  - x: -0.009999801362918937
+    y: 0.024994088513942893
+    z: 0.00634804111122339
+  - x: -0.009999799114498279
+    y: 0.024994053929510467
+    z: 0.040017180432697
+  - x: 0.010000200885501765
+    y: 0.02499405392426872
+    z: 0.04001718039892893
+  - x: 0.01000019863708102
+    y: 0.02499408850870248
+    z: 0.006348039775626039
+  normals:
+  - x: -2.64823398616552e-10
+    y: -0.9999999999994724
+    z: -1.027186587189899e-06
+  - x: -2.64823398616552e-10
+    y: -0.9999999999994724
+    z: -1.027186587189899e-06
+  - x: -2.64823398616552e-10
+    y: -0.9999999999994724
+    z: -1.027186587189899e-06
+  - x: -2.64823398616552e-10
+    y: -0.9999999999994724
+    z: -1.027186587189899e-06
+  depths:
+  - 1.680405975340582e-07
+  - 1.6804054164473725e-07
+  - 1.680404869593144e-07
+  - 1.6804054284863534e-07
+  wrenches:
+  - header:
+      stamp:
+        sec: 0
+        nanosec: 0
+      frame_id: ''
+    body_1_name:
+      data: ''
+    body_1_id:
+      data: 0
+    body_2_name:
+      data: ''
+    body_2_id:
+      data: 0
+    body_1_wrench:
+      force:
+        x: -6.203530636075025e-07
+        y: -1.1392642019361547
+        z: 0.09800006345658088
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+    body_2_wrench:
+      force:
+        x: 6.203530636075025e-07
+        y: 1.1392642019361547
+        z: -0.09800006345658088
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+  - header:
+      stamp:
+        sec: 0
+        nanosec: 0
+      frame_id: ''
+    body_1_name:
+      data: ''
+    body_1_id:
+      data: 0
+    body_2_name:
+      data: ''
+    body_2_id:
+      data: 0
+    body_1_wrench:
+      force:
+        x: 7.581372086450375e-07
+        y: -1.0829580776216512
+        z: 0.09800012536326466
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+    body_2_wrench:
+      force:
+        x: -7.581372086450375e-07
+        y: 1.0829580776216512
+        z: -0.09800012536326466
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+  - header:
+      stamp:
+        sec: 0
+        nanosec: 0
+      frame_id: ''
+    body_1_name:
+      data: ''
+    body_1_id:
+      data: 0
+    body_2_name:
+      data: ''
+    body_2_id:
+      data: 0
+    body_1_wrench:
+      force:
+        x: 7.581376671234924e-07
+        y: -1.0829560707155086
+        z: 0.09799856100048214
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+    body_2_wrench:
+      force:
+        x: -7.581376671234924e-07
+        y: 1.0829560707155086
+        z: -0.09799856100048214
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+  - header:
+      stamp:
+        sec: 0
+        nanosec: 0
+      frame_id: ''
+    body_1_name:
+      data: ''
+    body_1_id:
+      data: 0
+    body_2_name:
+      data: ''
+    body_2_id:
+      data: 0
+    body_1_wrench:
+      force:
+        x: -6.20377123309285e-07
+        y: -1.1392619402666653
+        z: 0.09799850721105687
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0
+    body_2_wrench:
+      force:
+        x: 6.20377123309285e-07
+        y: 1.1392619402666653
+        z: -0.09799850721105687
+      torque:
+        x: 0.0
+        y: 0.0
+        z: 0.0

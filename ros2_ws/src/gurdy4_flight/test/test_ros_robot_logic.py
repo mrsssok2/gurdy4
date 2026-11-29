@@ -425,6 +425,7 @@ def test_box_offset_uses_the_body_pose_at_the_box_stamp():
     r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
     d = r.trace_extra()
     assert d["box_bx"] == "" and d["claw_u"] == "" and d["pad_fn_l"] == ""      # no box, no coupled claw, no sensor
+    assert d["pad_state_l"] == d["pad_state_r"] == "no_sensor"
 
 
 # ------------------------------------------------------------------ finger pad contacts (INC-2026-11-29-09)
@@ -442,8 +443,9 @@ def _mock_pad_contacts(s, box_w=0.05, squeeze=5.0, mass=0.08):
             collision1=N(name=f"gurdy4::finger_{side}::finger_{side}_collision"), collision2=N(name="box::link::collision"),
             positions=[N(x=x + s.p[0], y=y + s.p[1], z=z + s.p[2]) for x, y, z in pts],
             depths=[1e-4] * 4,
-            wrenches=[N(body_1_wrench=N(force=N(x=0.0, y=sgn * squeeze / 4, z=-mass * 9.81 / 8)),
-                        body_2_wrench=N(force=N(x=0.0, y=-sgn * squeeze / 4, z=mass * 9.81 / 8))) for _ in pts])])
+            # gz convention (diagnostic 20261129_170847): body_1_wrench = the force the pad (collision1) puts ON the box
+            wrenches=[N(body_1_wrench=N(force=N(x=0.0, y=-sgn * squeeze / 4, z=mass * 9.81 / 8)),
+                        body_2_wrench=N(force=N(x=0.0, y=sgn * squeeze / 4, z=-mass * 9.81 / 8))) for _ in pts])])
     return msgs
 
 
@@ -459,7 +461,8 @@ def test_pad_contact_columns_record_the_squeeze_during_a_mock_grasp():
     from gurdy4_modes.state import Mode
     s = FakeSession(rigid=False)
     r = RosRobot(s, CFG, COUPLED, RCFG, MockWorld(), (0.0, 0.0), obj=dict(name="box", mass_kg=0.08))
-    s.poses, s.pads, s.claw_efforts = PoseBuffer(), {}, []           # pads {} = the sensor exists, nothing yet
+    s.poses, s.pads, s.claw_efforts = PoseBuffer(), {}, []           # pads {} = subscribed, nothing yet
+    s.pad_msgs = {}
     s.box = (float(s.p[0]), float(s.p[1]), 0.025)                    # the box under the claw ("object seen")
     rec = Recorder(SimpleNamespace(mode=Mode.STANDING, takeoff_stage=None, _land_xy=None, _pos_hold=None), r)
     s.joints.update(finger_left_joint=0.045, finger_right_joint=0.045)
@@ -475,6 +478,7 @@ def test_pad_contact_columns_record_the_squeeze_during_a_mock_grasp():
         if m:
             for side in ("left", "right"):
                 s.pads[side] = (s.t, pad_points_from_msg(m[side], side))
+                s.pad_msgs[side] = s.pad_msgs.get(side, 0) + 1
         r.plant.sample()
         r.claw.update(0.05)
         rec._trace(r.state())
@@ -482,7 +486,8 @@ def test_pad_contact_columns_record_the_squeeze_during_a_mock_grasp():
     rows = list(csv.DictReader(io.StringIO(rec.trace_csv())))
     assert "eff_finger_l" not in rows[0]
     first = rows[0]
-    assert first["pad_n_l"] == "0" and float(first["pad_fn_l"]) == 0.0 and first["pad_zc_l"] == ""   # open: no contact
+    # open, nothing received yet: "no_messages", and no made-up numbers (INC-2026-11-29-10)
+    assert (first["pad_state_l"], first["pad_msgs_l"], first["pad_n_l"], first["pad_fn_l"]) == ("no_messages", "0", "", "")
     held = [row for row in rows if row["claw_state"] == "holding"]
     assert held
     for row in held[-5:]:
@@ -493,11 +498,12 @@ def test_pad_contact_columns_record_the_squeeze_during_a_mock_grasp():
             assert float(row[f"pad_zc_{side}"]) == pytest.approx(-0.0905, abs=1e-6)
             assert float(row[f"pad_xs_{side}"]) == pytest.approx(0.02) and float(row[f"pad_zs_{side}"]) == pytest.approx(0.039)
         assert float(row["claw_u"]) == -RCFG["claw"]["grip_force_n"] and float(row["pad_age"]) == pytest.approx(0.0)
+        assert row["pad_state_l"] == "contact" and int(row["pad_msgs_l"]) > 0
     # the box leaves the pads: gz stops publishing, and a message older than PAD_STALE_S reads as no contact
     s.t += 0.2
     s.poses.add(s.t, tuple(s.p), s.rpy)
     d = r.trace_extra()
-    assert d["pad_n_l"] == 0 and d["pad_fn_l"] == 0.0 and d["pad_age"] == pytest.approx(0.2)
+    assert d["pad_n_l"] == 0 and d["pad_fn_l"] == 0.0 and d["pad_age"] == pytest.approx(0.2) and d["pad_state_l"] == "no_contact"
 
 
 def test_pad_columns_are_empty_without_the_sensor_and_the_wiring_is_logging_only():
@@ -506,12 +512,15 @@ def test_pad_columns_are_empty_without_the_sensor_and_the_wiring_is_logging_only
     from gurdy4_core.urdf_model import expand_xacro
     from gurdy4_flight.ros_robot import PAD_COLS, pad_contact_summary
     from types import SimpleNamespace
-    assert all(v == "" for v in pad_contact_summary(SimpleNamespace(pads=None, t=1.0)).values())
+    d = pad_contact_summary(SimpleNamespace(pads=None, t=1.0))
+    assert d.pop("pad_state_l") == d.pop("pad_state_r") == "no_sensor" and all(v == "" for v in d.values())
     on = expand_xacro(gazebo="true", joint_ctrl="true", claw_coupled="true", claw_controllers_yaml="/x/c.yaml", pad_contacts="true")
     off = expand_xacro(gazebo="true", joint_ctrl="true", claw_coupled="true", claw_controllers_yaml="/x/c.yaml")
     sensors = [e for e in ET.fromstring(on).iter("sensor") if e.get("type") == "contact"]
     assert [e.findtext("contact/collision") for e in sensors] == ["finger_left_collision", "finger_right_collision"]
-    assert [e.findtext("topic") for e in sensors] == ["/gurdy4/pad_left/contacts", "/gurdy4/pad_right/contacts"]
+    # the Contact system reads the topic from <contact><topic> only (INC-2026-11-29-10: a sensor-level <topic> was ignored)
+    assert [e.findtext("contact/topic") for e in sensors] == ["/gurdy4/pad_left/contacts", "/gurdy4/pad_right/contacts"]
+    assert all(e.find("topic") is None for e in sensors)
     assert "gz-sim-contact-system" in on and "gz-sim-contact-system" not in off and 'type="contact"' not in off
     assert 'state_interface name="effort"' not in on                          # the dead effort interface is gone
     # logging only: the same links, joints, collisions and plugins apart from the Contact system
@@ -526,4 +535,33 @@ def test_pad_columns_are_empty_without_the_sensor_and_the_wiring_is_logging_only
     br = yaml.safe_load((root / "ros2_ws/src/gurdy4_bringup/config/bridge_pads.yaml").read_text())
     assert [b["ros_type_name"] for b in br] == ["ros_gz_interfaces/msg/Contacts"] * 2
     assert "pad_contacts:=true" in (root / "scripts/mission_inside.sh").read_text()
-    assert len(PAD_COLS) == 13
+    assert len(PAD_COLS) == 17
+
+
+def test_pad_parser_on_the_real_gazebo_message():
+    """The first /gurdy4/pad_left/contacts message of the diagnostic (robot crouched, claw closed on the 80 g box): 4
+    points at the corners of the 20 mm x 34 mm overlap, and the force ON THE PAD = body_2_wrench (pad = collision1):
+    pushed outward (+y, the left pad) by 4.44 N, and down by 0.39 N (half the box weight)."""
+    import yaml
+    from types import SimpleNamespace
+    from gurdy4_flight.pose_buffer import PoseBuffer
+    from gurdy4_flight.ros_robot import pad_contact_summary, pad_points_from_msg
+
+    def ns(o):
+        if isinstance(o, dict):
+            return SimpleNamespace(**{k: ns(v) for k, v in o.items()})
+        return [ns(v) for v in o] if isinstance(o, list) else o
+    root = Path(__file__).resolve().parents[4]
+    msg = ns(yaml.safe_load((root / "tests/data/pad_contact_diag_20261129_170847_left.yaml").read_text()))
+    pts = pad_points_from_msg(msg, "left")
+    assert len(pts) == 4 and pad_points_from_msg(msg, "right") == []
+    F = np.sum([f for _, f, _ in pts], axis=0)
+    assert F[1] == pytest.approx(4.444, abs=0.01) and F[2] == pytest.approx(-0.392, abs=0.01)
+    t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+    S = SimpleNamespace(t=t, poses=PoseBuffer(), pads={"left": (t, pts)}, pad_msgs={"left": 1})
+    S.poses.add(t - 0.01, (0.0, 0.0, 0.117), (0.0, 0.0, 0.0))
+    S.poses.add(t + 0.01, (0.0, 0.0, 0.117), (0.0, 0.0, 0.0))
+    d = pad_contact_summary(S)
+    assert d["pad_state_l"] == "contact" and d["pad_n_l"] == 4 and d["pad_fn_l"] == pytest.approx(4.444, abs=0.01)
+    assert d["pad_xs_l"] == pytest.approx(0.020, abs=1e-4) and d["pad_zs_l"] == pytest.approx(0.0337, abs=2e-4)
+    assert d["pad_state_r"] == "no_messages" and d["pad_n_r"] == ""
