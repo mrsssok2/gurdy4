@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 
 JOINTS = ("hip_yaw", "hip_pitch", "knee")
-DEFAULTS = dict(mode="body_shift", shift_m=0.04, min_shift_m=0.025, adaptive_shift=True, lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3,
+DEFAULTS = dict(mode="body_shift", shift_m=0.04, min_shift_m=0.025, adaptive_shift=True, shift_ref="support", reach_tol_m=0.002, lift_rad=0.2, support_yaw_rad=0.25, tol_rad=0.05, min_phase_s=0.3,
                 phase_timeout_s=2.0, settle_s=0.5, order=(0, 2, 1, 3), order_lowering=(1, 3, 0, 2))
 
 
@@ -134,7 +134,7 @@ class LegSequence:
         self.phases, self.shifts, self.order = ph2, sh2, o
         self.infeasible = False
         self._init_run()
-        self.log.append(f"leg order {list(o)} (configured {list(base)} exceeds a joint limit from this stance)")
+        self.log.append(f"leg order {list(o)} (configured {list(base)}: {fault})")
 
     def _init_run(self):
         self.k = 0
@@ -162,13 +162,30 @@ class LegSequence:
         z_to = min(f[2] for f in tgt_feet)
         steps = 4
 
+        tol = p.get("reach_tol_m", 0.002)
+        self._reach_fault = ""
+
+        def ik(i, target, seed, err):
+            """IK that records how far the solution misses its target (err: [worst, foot]). The IK is a best effort and
+            never fails by itself; an unreachable target would leave a placed foot hanging or slide a planted one (the
+            06:58 stance: leg 0 placed 19 mm above the floor), so a miss over reach_tol_m makes the plan infeasible."""
+            q = kin.ik(i, target, seed)
+            e = float(np.linalg.norm(np.asarray(kin.foot(i, q)) - np.asarray(target, float)))
+            if e > err[0]:
+                err[0], err[1] = e, i
+            return q
+
         def height(qq, z0, z1, label):
             out = qq
             for k in range(1, steps + 1):
                 dz = (z1 - z0) * k / steps                # floor moves down in the body frame = body rises
                 fz = [kin.foot(i, qq[i]) for i in range(n)]
-                out = [kin.ik(i, [fz[i][0], fz[i][1], fz[i][2] + dz], out[i]) for i in range(n)]
+                err = [0.0, -1]
+                out = [ik(i, [fz[i][0], fz[i][1], fz[i][2] + dz], out[i], err) for i in range(n)]
                 self.phases.append((f"{label} {k}/{steps}", [list(q) for q in out]))
+                if err[0] > tol and not self._reach_fault:
+                    self._reach_fault = (f"infeasible plan: {label} {k}/{steps}: foot {err[1]} misses its target by "
+                                         f"{err[0] * 1000:.1f} mm (out of reach)")
             return out
 
         if z_to < z_from - 1e-4:                            # target body higher (floor lower in body frame): raise first
@@ -187,16 +204,38 @@ class LegSequence:
                             return False
             return True
 
+        def shift_vec(i, cur, shift):
+            """Body displacement for lifting leg i. shift_ref "body" (first version): shift away from leg i measured
+            from the CURRENT body. After a large claw re-centre the body already sits off-centre over its feet (Gazebo
+            vision run 2026-11-29 06:58: 34.5 mm + 4.3 deg), so that shift stacked on the offset and every leg order
+            ran a hip yaw past its limit (INC-2026-11-29-03). shift_ref "support" (default): the body goes shift away
+            from the line through leg i's two PLANTED neighbour feet (the edge it would tip over), i.e. the CoM margin
+            itself, from wherever the feet actually are. In a symmetric stance both are the same vector."""
+            ux, uy = math.cos(a[i]), math.sin(a[i])
+            if p.get("shift_ref", "support") != "support" or n != 4:
+                return [-shift * ux, -shift * uy, 0.0]
+            fl, fr = (kin.foot((i - 1) % n, cur[(i - 1) % n]), kin.foot((i + 1) % n, cur[(i + 1) % n]))
+            mx, my = (fl[0] + fr[0]) / 2, (fl[1] + fr[1]) / 2
+            ex, ey = fr[0] - fl[0], fr[1] - fl[1]
+            L = math.hypot(ex, ey)
+            nx, ny = -ey / L, ex / L                        # unit normal of the neighbour edge
+            fi = kin.foot(i, cur[i])
+            if nx * (fi[0] - mx) + ny * (fi[1] - my) > 0:   # point it away from the lifted foot
+                nx, ny = -nx, -ny
+            # target: shift inside that edge, level with the edge midpoint's lateral position as in the nominal case
+            return [mx + shift * nx, my + shift * ny, 0.0]
+
         def leg_phases(i, cur, shift):
-            sv = [-shift * math.cos(a[i]), -shift * math.sin(a[i]), 0.0]
+            sv = shift_vec(i, cur, shift)
+            err = [0.0, -1]
 
             def moved(qq, sign):
-                return [kin.ik(k, kin.foot(k, qq[k]) - [sign * c for c in sv], qq[k]) for k in range(n)]
+                return [ik(k, kin.foot(k, qq[k]) - [sign * c for c in sv], qq[k], err) for k in range(n)]
             out = []
             shifted = moved(cur, +1)
             out.append((f"leg {i}: shift", shifted))
             goal = [tgt_feet[i][0] - sv[0], tgt_feet[i][1] - sv[1], z_floor]   # target x, y on the current floor
-            tgt_i = kin.ik(i, goal, shifted[i])
+            tgt_i = ik(i, goal, shifted[i], err)
             lift = [list(q) for q in shifted]
             lift[i] = [shifted[i][0], shifted[i][1] - p["lift_rad"], shifted[i][2] + p["lift_rad"]]
             out.append((f"leg {i}: lift", lift))
@@ -208,7 +247,7 @@ class LegSequence:
             out.append((f"leg {i}: place", place))
             nxt = moved(place, -1)
             out.append((f"leg {i}: unshift", nxt))
-            return out, nxt
+            return out, nxt, err
 
         self.shifts = {}
         for i in order:
@@ -224,13 +263,16 @@ class LegSequence:
                     sh -= 0.005
             chosen = None
             for sh in cands:
-                ph, nxt = leg_phases(i, cur, sh)
-                if not joints or inside(ph):
+                ph, nxt, err = leg_phases(i, cur, sh)
+                if (not joints or inside(ph)) and err[0] <= tol:
                     chosen = (sh, ph, nxt)
                     break
             if chosen is None:
-                ph, nxt = leg_phases(i, cur, p["shift_m"])
+                ph, nxt, err = leg_phases(i, cur, p["shift_m"])
                 chosen = (p["shift_m"], ph, nxt)
+                if err[0] > tol and not self._reach_fault:
+                    self._reach_fault = (f"infeasible plan: leg {i}: foot {err[1]} misses its target by "
+                                         f"{err[0] * 1000:.1f} mm (out of reach)")
             self.shifts[i] = chosen[0]
             self.phases += chosen[1]
             cur = chosen[2]
@@ -255,6 +297,10 @@ class LegSequence:
                         self.infeasible = True
                         self.log.append(self.fault)
                         return
+        if getattr(self, "_reach_fault", ""):                  # every joint inside its limits, but a foot misses
+            self.fault = self._reach_fault
+            self.infeasible = True
+            self.log.append(self.fault)
 
     @property
     def label(self):

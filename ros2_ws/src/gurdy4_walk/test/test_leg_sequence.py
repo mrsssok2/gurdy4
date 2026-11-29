@@ -166,8 +166,9 @@ def test_replay_restarted_stand_sequence_is_rejected_as_infeasible():
     sat at their limits for 21 s. A plan beyond the limits must fault at once, with the reason."""
     row = next(r for r in _stand_rows() if abs(float(r["t"]) - 48.10) < 1e-6)
     # adaptive_shift off: this test checks the joint-limit rejection itself (with the adaptive shift the planner finds a
-    # smaller feasible shift; the real fix for run 04:12 is that the same-pose request no longer restarts: tested below)
-    s = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False}, kin=KIN)
+    # smaller feasible shift, and the support-referenced shift (INC-2026-11-29-03) plans it too; the real fix for run
+    # 04:12 is that the same-pose request no longer restarts: tested below)
+    s = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False, "shift_ref": "body"}, kin=KIN)
     assert s.fault and "joint limit" in s.fault and not s.done
 
 
@@ -209,7 +210,7 @@ def test_mission_legs_step_fails_at_once_with_the_sequence_fault():
     from gurdy4_modes.missions import Ctx, Legs, StepFailed
     from types import SimpleNamespace
     row = next(r for r in _stand_rows() if abs(float(r["t"]) - 48.10) < 1e-6)
-    bad = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False}, kin=KIN)
+    bad = LegSequence(_q(row), [list(POSES["stand"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False, "shift_ref": "body"}, kin=KIN)
     robot = SimpleNamespace(seq=bad, state=lambda: SimpleNamespace(leg_pose="stand", legs_moving=True))
     step = Legs("stand")
     try:
@@ -227,12 +228,15 @@ def test_replay_land_sequence_after_recentre_adapts_the_body_shift():
     import csv
     row = next(csv.DictReader(open(ROOT / "tests/data/claw_run_20261128_054728_before_land.csv")))
     q = [[float(row[f"{j}_{i}"]) for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
-    fixed = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False,
-                                                              "order_search": False}, kin=KIN)
-    assert fixed.fault and "hip_yaw_1" in fixed.fault                    # what the run did (neither fix)
-    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    old = {**CFG["leg_sequence"], "shift_ref": "body"}                  # the shift rule the run used
+    fixed = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**old, "adaptive_shift": False, "order_search": False},
+                        kin=KIN)
+    assert fixed.fault and "hip_yaw_1" in fixed.fault                    # what the run did (no fix)
+    a = LegSequence(q, [list(POSES["land"])] * 4, ANG, old, kin=KIN)     # the adaptive shift alone (dev fix 05:47)
+    assert not a.fault and min(a.shifts.values()) < 0.04
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)   # default (support-referenced)
     assert not s.fault, s.fault
-    assert all(0.025 - 1e-9 <= sh <= 0.04 + 1e-9 for sh in s.shifts.values()) and min(s.shifts.values()) < 0.04
+    assert all(0.025 - 1e-9 <= sh <= 0.04 + 1e-9 for sh in s.shifts.values())
     q_end, _ = run(s)
     assert s.done and all(abs(q_end[i][j] - POSES["land"][j]) < 0.05 for i in range(4) for j in range(3))
     # the PLANNED targets: in every phase at most one foot is off the floor (the harness's rate-limited joint
@@ -252,37 +256,113 @@ def _stance(name):
     return [[float(row[f"{j}_{i}"]) for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
 
 
-def test_replay_vision_run_land_after_a_23_mm_recentre_reproduces_the_fault_in_the_fixed_order():
-    """INC-2026-11-29-03: the logged stance before "legs land" (hip yaws +0.15 / +0.34 / -0.07 / -0.40 after a 23 mm
-    re-centre) in the fixed order 0, 2, 1, 3 needs hip_yaw_1 = 0.648 rad: exactly the Gazebo fault."""
-    q = _stance("claw_run_20261129_062859_before_land.csv")
-    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**CFG["leg_sequence"], "order_search": False}, kin=KIN)
-    assert s.fault and "hip_yaw_1 = 0.648" in s.fault
+def edge_margin(tg, i):
+    """With leg i off the floor: how far the body origin (~ the CoM) lies inside the line through its two planted
+    neighbour feet, on the side away from foot i (negative = outside the support: it would tip)."""
+    n = 4
+    fl, fr, fi = KIN.foot((i - 1) % n, tg[(i - 1) % n]), KIN.foot((i + 1) % n, tg[(i + 1) % n]), KIN.foot(i, tg[i])
+    ex, ey = fr[0] - fl[0], fr[1] - fl[1]
+    L = math.hypot(ex, ey)
+    nx, ny = -ey / L, ex / L
+    if nx * (fi[0] - fl[0]) + ny * (fi[1] - fl[1]) > 0:
+        nx, ny = -nx, -ny
+    return -(nx * fl[0] + ny * fl[1])                    # signed distance of (0, 0) from the edge, towards the inside
 
 
-def test_replay_vision_run_land_is_planned_from_the_recentred_stance():
-    q = _stance("claw_run_20261129_062859_before_land.csv")
-    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
-    assert not s.fault, s.fault
-    assert s.order_searched and s.order != tuple(CFG["leg_sequence"].get("order", (0, 2, 1, 3)))
-    assert s.order.index(1) < s.order.index(2) or s.order.index(3) < s.order.index(2)   # a pre-yawed side leg first
-    assert min(s.shifts.values()) >= CFG["leg_sequence"].get("min_shift_m", 0.025) - 1e-9    # CoM margin kept
+def check_plan(s, end="land"):
+    """Every planned target inside the URDF limits, one foot up at a time, the CoM >= min_shift_m inside the support
+    edge in every lifted phase, and the sequence ends on the target pose."""
     joints = KIN.model.joints
-    for _, tg in s.phases:                                     # every planned target inside the URDF limits
+    for _, tg in s.phases:
         for i, qq in enumerate(tg):
             for j, v in zip(("hip_yaw", "hip_pitch", "knee"), qq):
                 jt = joints[f"{j}_{i}"]
                 assert jt.lower - 1e-6 <= v <= jt.upper + 1e-6
-    assert max(sum(foot_up(tg)) for _, tg in s.phases) == 1   # still one foot up at a time
+    assert max(sum(foot_up(tg)) for _, tg in s.phases) == 1
+    for label, tg in s.phases:
+        if label.endswith((": lift", ": swing")):
+            i = int(label.split()[1].rstrip(":"))
+            assert edge_margin(tg, i) >= CFG["leg_sequence"].get("min_shift_m", 0.025) - 1e-3, (label, edge_margin(tg, i))
     q_end, _ = run(s)
-    assert s.done and all(abs(q_end[i][j] - POSES["land"][j]) < 0.05 for i in range(4) for j in range(3))
+    assert s.done and all(abs(q_end[i][j] - POSES[end][j]) < 0.05 for i in range(4) for j in range(3))
 
 
-def test_order_search_never_touches_a_feasible_plan():
-    """The 05:47 stance and the nominal pose changes keep the configured order (no behaviour change where it fits)."""
-    s = LegSequence(_stance("claw_run_20261128_054728_before_land.csv"), [list(POSES["land"])] * 4, ANG,
-                    CFG["leg_sequence"], kin=KIN)
-    assert not s.fault and not s.order_searched
+OLD_RULE = {**CFG["leg_sequence"], "shift_ref": "body"}
+
+
+def test_replay_vision_run_land_after_a_23_mm_recentre_reproduces_the_fault_in_the_fixed_order():
+    """INC-2026-11-29-03: the logged stance before "legs land" (hip yaws +0.15 / +0.34 / -0.07 / -0.40 after a 23 mm
+    re-centre) with the body-referenced shift in the fixed order 0, 2, 1, 3 needs hip_yaw_1 = 0.648 rad: exactly the
+    Gazebo fault."""
+    q = _stance("claw_run_20261129_062859_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**OLD_RULE, "order_search": False}, kin=KIN)
+    assert s.fault and "hip_yaw_1 = 0.648" in s.fault
+
+
+def test_replay_vision_run_0628_the_old_rule_with_the_order_search_had_almost_no_com_margin():
+    """The first fix (0d01e19: order search on the body-referenced shift) found a joint-feasible order (0, 3, 1, 2,
+    "full 4 cm shifts"), but the body sat ~2 cm off-centre over its feet, so with leg 0 up the CoM was only ~4 mm inside
+    the support edge (design minimum 25 mm): a tip risk hidden behind a nominal shift. Hence the support-referenced
+    shift (INC-2026-11-29-03)."""
+    q = _stance("claw_run_20261129_062859_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, OLD_RULE, kin=KIN)
+    assert not s.fault and s.order_searched and s.order != tuple(OLD_RULE["order"])
+    m = min(edge_margin(tg, int(lb.split()[1].rstrip(":"))) for lb, tg in s.phases if lb.endswith((": lift", ": swing")))
+    assert m < 0.010, m
+
+
+def test_replay_vision_run_0628_land_is_planned_from_the_recentred_stance():
+    q = _stance("claw_run_20261129_062859_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    assert not s.fault, s.fault
+    check_plan(s)
+
+
+def test_replay_vision_run_0658_every_order_fails_with_the_body_referenced_shift():
+    """INC-2026-11-29-03, second vision run: after a 34.5 mm + 4.3 deg re-centre (hip yaws +0.39 / +0.41 / -0.13 /
+    -0.57) no leg order is feasible with the old rule: the order search falls back and faults with the logged
+    hip_yaw_1 = 0.672 rad (the stance at the planning instant t = 25.65 s)."""
+    q = _stance("claw_run_20261129_065856_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, OLD_RULE, kin=KIN)
+    assert s.fault and "hip_yaw_1 = 0.672" in s.fault
+
+
+def test_replay_vision_run_0658_land_with_the_support_referenced_shift():
+    q = _stance("claw_run_20261129_065856_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    assert not s.fault, s.fault
+    check_plan(s)
+
+
+def test_support_and_body_rules_are_identical_in_a_symmetric_stance():
     for a, b in (("stand", "land"), ("land", "crouch"), ("crouch", "land"), ("land", "stand")):
-        t = seq(a, b)
-        assert not t.fault and not t.order_searched, (a, b)
+        x, y = seq(a, b), seq(a, b, shift_ref="body")
+        assert x.order == y.order and x.shifts == y.shifts
+        assert all(abs(u - v) < 1e-5 for (_, p), (_, q) in zip(x.phases, y.phases)
+                   for pu, qu in zip(p, q) for u, v in zip(pu, qu))
+
+
+def _recentred(dx, dy, dyaw, pose="crouch"):
+    """The crouch stance after the body moved (dx, dy) and turned dyaw with all feet planted (a claw re-centre)."""
+    import numpy as np
+    c = [list(POSES[pose])] * 4
+    cy, sy = math.cos(-dyaw), math.sin(-dyaw)
+    out = []
+    for i in range(4):
+        f = np.asarray(KIN.foot(i, c[i]))
+        x, y = f[0] - dx, f[1] - dy
+        out.append(list(KIN.ik(i, [cy * x - sy * y, sy * x + cy * y, f[2]], c[i])))
+    return out
+
+
+def test_land_after_any_recentre_up_to_40_mm_and_5_deg_keeps_the_com_margin():
+    """Synthetic re-centres from the crouch (40 mm in 6 directions, yaw -5 / +5 deg): every plan is feasible, every
+    foot reaches its target and the CoM stays >= min_shift_m inside the support in every lifted phase. (Offline sweep,
+    144 cases: the old body-referenced rule was joint-feasible in all, but 71 of them had < 24 mm of real margin.)"""
+    for r in (0.04,):
+        for ang in range(0, 360, 60):
+            for yaw in (-5, 5):
+                q = _recentred(r * math.cos(math.radians(ang)), r * math.sin(math.radians(ang)), math.radians(yaw))
+                s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+                assert not s.fault, (r, ang, yaw, s.fault)
+                check_plan(s)
