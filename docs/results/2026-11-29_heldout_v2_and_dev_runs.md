@@ -98,5 +98,34 @@ The first walk in Gazebo on the robot's own legs: the scripted gentle25 crawl (f
   Locate estimate. Replay of runs 2 and 3: with the frame paired to the pose at capture time the estimate is 0.7-3 mm
   from the box; the Gazebo backend stamps a frame on arrival and projects it with the pose of the step that processes
   it, while the body still moves 0.1-0.3 m/s after "fly to" ends: ~1 cm per 30 ms of lag (fitted 40-50 ms in run 2,
-  90-100 ms in run 3; the lag itself is not logged). Run 3's +8 mm y offset is not explained. The proposed fix
-  (capture stamps + a pose buffer, Locate only in a settled hover) awaits approval.
+  90-100 ms in run 3; the lag itself is not logged). Run 3's +8 mm y offset is not explained. Fixed in 04f247b
+  (INC-2026-11-29-04), measured in run 5 below.
+
+### Vision check run 5 (04f247b, capture-time poses + settled Locate): **PASS** (`results/claw_vision_test/20261129_095337`), dev, 1 run
+
+| check | value | threshold |
+|---|---|---|
+| completed | 1 | 1 |
+| landing over the box | 18.7 mm | <= 20 mm |
+| secured before takeoff | 1 | 1 |
+| delivered | 32.6 mm | <= 150 mm |
+| touchdown | 0.225 m/s | <= 0.3 |
+| tilt | 14.4 deg | <= 20 |
+| grip force max | 5.0 N | <= 5.0 |
+| mission time | 59.1 s | <= 150 s |
+
+* **Camera timing, measured for the first time:** image lag (odometry time at processing minus capture stamp) n 615,
+  mean 50.7 ms, p50 60 ms, max 70 ms; 6 frames skipped (no pose at the capture time); 465 reliable detections.
+* **Locate:** 12.0 -> 13.45 s (the settled-hover gate waited 1.45 s; before, it ended after 0.4-0.45 s while moving).
+  Estimate (1.4953, -0.0043) = **6.4 mm** from the box (the replays predicted <= 5 mm). The timing error is gone.
+* **The landing is still 18.7 mm off, for a different reason (open, analysis only, nothing changed):**
+  * with no position hold after "fly to" (flag `wind_hold` off), the body drifted from 1.515 back to 1.354 m while
+    Locate waited, so the land-over started 141 mm from its target;
+  * the landing loop (v = min(0.4, 1.0 d), descent once d < 0.1 m) reached the target (x 1.4937 at 14.70 s, z 0.49),
+    then the body slid back in -x during the descent to 1.4762 (15.85 s) while the P-only loop commanded only
+    +0.019 m/s; touchdown at x 1.4816, 13.7 mm short of the target;
+  * all four vision runs slide 11-20 mm in -x from the descent peak to touchdown (06:28 -10.9, 06:58 -15.9, 09:05
+    -14.9, 09:53 -20.3 mm). The earlier lag fits assumed touchdown = target, so they probably absorbed part of this
+    slide (the measured 50-60 ms matches the 50 ms fits, not run 3's 100 ms);
+  * the cause of the -x push during the descent is NOT identified (the trace has no commanded velocity or flight-node
+    integrator state). Not fixed, and no threshold changed.

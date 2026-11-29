@@ -24,7 +24,7 @@ vendored here unchanged, pinned to one commit and hash-checked (`third_party/gur
   * every root cause found goes into an incident log (`docs/incidents/incidents.jsonl`);
   * about 500 offline tests run in about 5 minutes without Docker.
 * **Honest status:** simulation only. The VLN node and wind hold are tested offline only and are **NOT RUN in
-  Gazebo**. The leg gait has one dev run in Gazebo and the camera-guided claw mission four (the last one passed). See the limits section.
+  Gazebo**. The leg gait has one dev run in Gazebo and the camera-guided claw mission five (the last two passed, 18.7 mm against a 20 mm limit). See the limits section.
 
 <p align="center">
   <img src="docs/media/claw_mission.gif" width="480" alt="Gurdy 4.0 claw mission in Gazebo"><br>
@@ -50,7 +50,7 @@ Every number below was measured. "Held-out" means the scenario was committed bef
 | claw mission with re-centre after the crouch | dev, Gazebo, 1 run | PASS: re-centre 11.5 → 2.9 mm, delivered 1.8 cm. **Caveat:** it ran next to another project's simulation, so the evidence is contended | `CLAUDE.md` status, 2026-11-28 |
 | **claw_mission held-out v2 3/3** (with the re-centre fix) | held-out, Gazebo | new box / home positions: landing over the box 7.6 mm mean (6.5-9.3), delivered 19.6 mm, touchdown 0.203 m/s, 61 s | [`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
 | walking on its own legs (scripted gentle25 crawl) | dev, Gazebo, 1 run | PASS: goal error 46 mm, 0.068 m/s, walking tilt 5.4° max | same |
-| camera-guided claw mission (belly camera) | dev, Gazebo, 4 runs | last run **PASS**: landing over the box 19.2 mm (limit 20), secured, delivered 6.0 cm, 58 s. Earlier runs: no camera frames (fixed), then twice a leg joint limit after the re-centre (fixed, INC-2026-11-29-03). The landing offset (12-32 mm) comes from camera/pose timing: open | same |
+| camera-guided claw mission (belly camera) | dev, Gazebo, 5 runs | last 2 runs **PASS**; the last one: landing over the box 18.7 mm (limit 20), secured, delivered 3.3 cm, 59 s. Earlier runs: no camera frames (fixed), then twice a leg joint limit after the re-centre (fixed, INC-2026-11-29-03). Camera/pose timing fixed (INC-2026-11-29-04: measured lag 51 ms mean, estimate 6.4 mm from the box); the landing still slides 14-20 mm during the descent: open | same |
 | hover in steady wind (numpy model, flag `wind_hold`) | dev, offline model | 6 m/s: 637 mm (drifting) → 3 mm; 4 m/s 47 → 3 mm; 2 m/s 28 → 3 mm. 6 m/s gusts NOT fixed (411 mm, force limit). The claw landing in wind gets worse with the flag (2 m/s: 19.8 mm, fail vs 4.5 mm, pass), so the flag stays off | [`docs/flight_control.md`](docs/flight_control.md) "Wind" |
 | gait torque study (MuJoCo) | dev, MuJoCo | % of servo rating (hip yaw / hip pitch / knee), forward crawl: v1 64 / 34 / 60, gentle 52 / 22 / 46, gentle25 **46 / 19 / 41**, 0.043 m/s, 0 falls; peaks still reach 100 % | [`docs/gait_torque_study.md`](docs/gait_torque_study.md) |
 | learned (RL) walking gait | dev, MuJoCo | **not usable yet:** residual PPO policies did not beat the scripted crawl (best 0.856 vs 0.797 eval error, lower is better) | [`docs/rl_walking.md`](docs/rl_walking.md), [`docs/results/2026-11-28g_rl_v6_dev1.md`](docs/results/2026-11-28g_rl_v6_dev1.md) |
@@ -128,7 +128,8 @@ flowchart TD
   * wind hold;
   * the `lab4_air` and `lab4_air_fetch` worlds.
 * **Dev runs only in Gazebo** (no held-out yet): walking on the robot's own legs (1 run, PASS) and the camera-guided
-  claw mission (4 runs, the last PASS with the landing 19.2 mm against a 20 mm limit: the camera/pose timing is open).
+  claw mission (5 runs, the last two PASS; the last landed 18.7 mm off against a 20 mm limit: the camera timing is
+  fixed, a 14-20 mm slide during the landing descent is open).
 * **Learned walking is not usable yet;** the scripted crawl is better. Gait torque stays at 41-46 % of rating, and
   peaks reach 100 %.
 * **Wind:** the claw landing over an object fails above 2 m/s; 6 m/s gusts exceed the flight plugin's force limit.
