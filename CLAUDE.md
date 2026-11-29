@@ -292,8 +292,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   is now geometric, renderer follows. **Held-out v4** committed before any run (box (-1.2, 1.6), home (1.3, 0.6),
   `scripts/heldout_claw_v4.sh`, palm stop on). NOT RUN in Gazebo.
   **Watch item:** touchdown 0.294 m/s in the pad run (limit 0.3, unchanged; 0.24-0.26 in the other claw runs today).
+* 2026-11-29 night: first palm-stop dev run FAIL (false "lost", INC-2026-11-29-12): the palm rested on the box during the
+  re-centre (model 2 mm gap = 0 in Gazebo), the planted feet slid and the body turned +8.6 deg about the box; the claw
+  closed 10.9 deg off square and the squaring-up tripped the 4 mm slip rule. Fix (palm stop only): re-centre at a 6 mm
+  palm gap, then "lower to the palm" 4 mm; the re-centre holds the body square to the box. Replay < 1 deg (kinematic).
+  Claw logic re-seat / graded "secured": proposed only. Held-out v4 still NOT RUN.
 * Next (2026-11-30): ONE palm-stop claw dev run (`CLAW_PALM_STOP=1 scripts/claw_mission_test.sh`), then held-out v4
-  x3 (`scripts/heldout_claw_v4.sh`), both under the GPU lock; the RL v5 Colab run (re-upload the
+  x3 (`scripts/heldout_claw_v4.sh`) only if it passes, both under the GPU lock; the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user

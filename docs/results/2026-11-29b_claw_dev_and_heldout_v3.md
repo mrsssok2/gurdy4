@@ -117,3 +117,19 @@ turned it square and the opening fell to 50.6 mm, > slip_m 4 mm under the secure
 offset in the body frame -70.0 -> -70.2 mm over a 76 mm lift (no sink), pitch +-0.6 deg (no tipping), both pads in
 contact (2 / 2 points, 4.3-4.5 N). Short evidence (1 s of holding, before any leg move or flight): not a palm-stop
 result. Per the instruction (dev run must pass first) held-out v4 was not run; nothing changed.
+
+### Re-centre twist: root cause and fix (CPU, INC-2026-11-29-12)
+* Replay of the 3 shifts on the trace: the commands were pure translations and were tracked; every planted foot slid
+  11-25 mm in a rotation pattern (normal crouch: <= 3 mm). The body sat at 0.0900 m = the palm ON the box (model gap 2 mm,
+  Gazebo 1.4 mm lower at rest + 0.6 mm while shifting); the box did not move: the body turned about it.
+* Fix (flag claw_palm_stop only): the crouch / re-centre at a 6 mm palm gap (body 96.0 mm), then a new step "lower to
+  the palm" (4 mm, all feet planted, IK) to the 2 mm gap before the close; the re-centre also holds the body square to
+  the box (its yaw mod 90 deg, else the start yaw; <= 4 deg per step, done within 1 deg). Replay from the trace's state
+  at the re-centre start: < 1 deg and < 3 mm in <= 3 steps (planted feet, kinematic: not a Gazebo result). From the
+  slipped state at 26.8 s the legs are wound up (hip yaw 0.244 rad) and the step refuses (joint limit) instead of closing
+  off square. Leg rotation range from a fresh crouch: +-21.5 deg (0.028 rad hip yaw per degree).
+* Claw logic (proposal only, the 4 mm rule unchanged): "secured" at an opening > ~3 mm over the known object width means
+  a corner grasp: re-open and re-align, or mark it not seated; when the opening drops but ends in a new stall with the
+  squeeze maintained (box squaring up), re-baseline the hold opening instead of declaring a slip. A real slip still ends
+  in a squeeze drop, a closed-empty claw, or an opening under the object width - slip_m. On hardware the servo current
+  gives the squeeze continuously.
