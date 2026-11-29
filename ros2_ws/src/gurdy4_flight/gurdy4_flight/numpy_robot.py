@@ -111,7 +111,7 @@ class NumpyRobot:
         if getattr(self, "_crouch_h", None) is None:
             from gurdy4_flight.ros_robot import standing_heights
             self._crouch_h = standing_heights(self.cfg)["crouch"]
-        return self.claw_heights_ok(self._crouch_h, o.height)
+        return self.claw_heights_ok(self._crouch_h - getattr(self, "_lowered", 0.0), o.height)
 
     MIN_PAD_OVERLAP_M = 0.005
 
@@ -185,10 +185,15 @@ class NumpyRobot:
             self.legs_moving, self._leg_t = True, self.leg_move_s
             self.q_cmd = tgt
         self.leg_pose = name
+        self._lowered = 0.0
         self.log.append(f"legs {name}")
 
     def yaw(self):
         return float(math.atan2(self.m.R[1, 0], self.m.R[0, 0]))
+
+    def object_yaw(self):
+        """Offline: the box is spawned square (yaw 0)."""
+        return 0.0 if self.obj is not None else None
 
     def object_xy(self):
         """What the robot believes: the belly camera's estimate (flag belly_camera) or, without it, the known position."""
@@ -205,17 +210,22 @@ class NumpyRobot:
             return None
         return (float(self.m.p[0]), float(self.m.p[1])) if o.held else (o.x, o.y)
 
-    def shift_body(self, dx, dy):
+    def shift_body(self, dx, dy, dyaw=0.0, dz=0.0):
         """Offline stand-in: the leg kinematics are not physics here, so the body is moved kinematically (the IK
-        feasibility is checked with the same shift_targets as in Gazebo)."""
+        feasibility is checked with the same shift_targets as in Gazebo; dz is a feasibility check only: this rigid
+        model keeps its height)."""
         from gurdy4_modes.state import Code, Result
         from gurdy4_walk.recentre import shift_targets
-        _, fault = shift_targets(self._kin(), self.q, (dx, dy))
+        _, fault = shift_targets(self._kin(), self.q, (dx, dy), dyaw=dyaw, dz=dz)
         if fault:
             return Result(False, Code.WRONG_MODE, fault)
         c, s = math.cos(self.yaw()), math.sin(self.yaw())
         self.m.p[0] += c * dx - s * dy
         self.m.p[1] += s * dx + c * dy
+        self._lowered = getattr(self, "_lowered", 0.0) + float(dz)     # LowerToPalm (flag claw_palm_stop)
+        if dyaw:
+            cz, sz = math.cos(dyaw), math.sin(dyaw)
+            self.m.R = np.array([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]]) @ self.m.R
         self.legs_moving, self._leg_t = True, 0.4
         return Result(True)
 

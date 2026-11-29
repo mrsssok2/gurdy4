@@ -337,26 +337,71 @@ class Recentre(Step):
     def start(self, c):
         self.n = 0
         self.history = []
+        self.yaw_history = []
+        # palm stop (INC-2026-11-29-12): the re-centre also holds the body square to the box (its yaw mod 90 deg if the
+        # robot knows it, else the yaw at the start). In the first palm-stop run the body turned +8.6 deg about the box
+        # under the palm while the legs shifted it; the claw then closed on a box 10.9 deg off square.
+        self.hold_yaw = bool(c.mm.flags.get("claw_palm_stop"))
+        if self.hold_yaw:
+            r = c.mm.robot
+            y0 = r.yaw() if hasattr(r, "yaw") else 0.0
+            oy = r.object_yaw() if hasattr(r, "object_yaw") else None
+            from gurdy4_walk.recentre import wrap_mod90
+            self.yaw_target = y0 if oy is None else y0 + wrap_mod90(oy - y0)
         return Result(True)
 
+    def _dyaw(self, c):
+        if not self.hold_yaw:
+            return 0.0
+        from gurdy4_walk.recentre import wrap_mod90
+        r = c.mm.robot
+        return wrap_mod90(self.yaw_target - (r.yaw() if hasattr(r, "yaw") else 0.0))
+
     def done(self, c):
-        from gurdy4_walk.recentre import TOL_M
+        from gurdy4_walk.recentre import MAX_YAW_STEP, TOL_M, YAW_TOL
         r = c.mm.robot
         if r.state().legs_moving:
             return False
         e = self._err(c)
+        dy = self._dyaw(c)
         self.history.append(float(np.hypot(*e)))
-        if np.hypot(*e) <= TOL_M or self.n >= self.max_iters:
+        self.yaw_history.append(dy)
+        if (np.hypot(*e) <= TOL_M and abs(dy) <= YAW_TOL) or self.n >= self.max_iters:
             return True
         from gurdy4_walk.recentre import MAX_SHIFT_M
         n = float(np.hypot(*e))
         if n > 0.95 * MAX_SHIFT_M:                     # clamp each step; the loop closes the rest (joint limits checked)
             e = e * (0.95 * MAX_SHIFT_M / n)
-        res = r.shift_body(float(e[0]), float(e[1]))
+        if self.hold_yaw:
+            dy = max(-MAX_YAW_STEP, min(MAX_YAW_STEP, dy))
+            res = r.shift_body(float(e[0]), float(e[1]), dyaw=float(dy))
+        else:
+            res = r.shift_body(float(e[0]), float(e[1]))
         if not res:
             raise StepFailed(f"cannot re-centre: {res.reason}")
         self.n += 1
         return False
+
+
+class LowerToPalm(Step):
+    """Flag claw_palm_stop: after the re-centre (done at the robot.yaml claw.palm_stop.crouch height, palm
+    recentre_gap_m over the box so the body never rests on it while the legs shift it: INC-2026-11-29-12), lower the
+    body by palm_stop.final_lower_m with every foot planted (IK, no shift, no rotation), so the palm ends palm_gap_m
+    over the box top before the close."""
+    name: str = "lower to the palm"
+    timeout_s: float = 4.0
+
+    def start(self, c):
+        r = c.mm.robot
+        dz = r.rcfg["claw"]["palm_stop"]["final_lower_m"] if hasattr(r, "rcfg") else \
+            r.cfg["claw"]["palm_stop"]["final_lower_m"]
+        res = r.shift_body(0.0, 0.0, dz=float(dz))
+        if not res:
+            raise StepFailed(f"cannot lower to the palm: {res.reason}")
+        return Result(True)
+
+    def done(self, c):
+        return not c.mm.robot.state().legs_moving
 
 
 # ------------------------------------------------------------------ executor
@@ -502,6 +547,8 @@ def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: fl
     steps += [Land(ox, oy, straddle=obj_name), Legs("crouch")]
     if ctx.mm.flags.get("claw_recentre"):
         steps.append(Recentre())
+    if ctx.mm.flags.get("claw_palm_stop"):
+        steps.append(LowerToPalm())
     steps += [ClawCmd("close"), Legs("land"), WaitStable(), Takeoff(alt), FlyTo(hx, hy, alt),
               Land(hx, hy), ClawCmd("release"), Legs("stand")]
     return Mission(ctx, steps, CLAW_MISSION_FLAGS)

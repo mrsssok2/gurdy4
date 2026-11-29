@@ -293,15 +293,15 @@ class RosRobot:
     def tcp_body_xy(self):
         return tuple(self._kin().model.point("claw_tcp")[:2])
 
-    def shift_body(self, dx, dy):
-        """Flag claw_recentre: move the body (dx, dy) in the body frame with every foot planted (IK on the MEASURED
-        joints); the leg check then waits for these targets."""
+    def shift_body(self, dx, dy, dyaw=0.0, dz=0.0):
+        """Flag claw_recentre: move the body (dx, dy) in the body frame, rotate it by dyaw and lower it by dz (flag
+        claw_palm_stop) with every foot planted (IK on the MEASURED joints); the leg check then waits for these targets."""
         from gurdy4_modes.state import Code, Result
         from gurdy4_walk.recentre import shift_targets
         q = self._q_meas()
         if q is None or self.s.rigid:
             return Result(False, Code.WRONG_MODE, "no joint states (rigid legs)")
-        tg, fault = shift_targets(self._kin(), q, (dx, dy))
+        tg, fault = shift_targets(self._kin(), q, (dx, dy), dyaw=dyaw, dz=dz)
         if fault:
             return Result(False, Code.WRONG_MODE, fault)
         self._custom_targets = tg
@@ -310,6 +310,15 @@ class RosRobot:
                 self._pub_joint(f"{j}_{i}", v)
         self.legs_moving, self.leg_target_t = True, self.s.t + 0.4
         return Result(True)
+
+    def object_yaw(self):
+        """The box yaw the robot believes (rad; square box: mod 90 deg): the camera's estimate (flag belly_camera), else
+        the Gazebo box pose (the same stand-in as object_xy). None if unknown."""
+        if self.vision is not None:
+            e = getattr(self.vision, "last_reliable", None)
+            return None if e is None or e.yaw_mod90 is None else float(e.yaw_mod90)
+        rpy = getattr(self.s, "box_rpy", None)
+        return None if rpy is None else float(rpy[2])
 
     def object_xy(self):
         """What the robot believes: the belly camera's estimate (flag belly_camera), else the Gazebo box pose."""

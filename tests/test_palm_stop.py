@@ -57,8 +57,10 @@ def test_palm_stop_description_checks_all_pass():
     bad = [c.name for c in checks if not c.ok]
     assert not bad, bad
     v = {c.name: c.value for c in checks}
-    assert v["[palm stop] palm over the object top"] == pytest.approx(0.002, abs=2e-4)
-    assert v["[palm stop] claw reach to floor (crouch)"] == pytest.approx(0.006, abs=2e-4)
+    assert v["[palm stop] palm clear of the object during the re-centre"] == pytest.approx(0.006, abs=2e-4)
+    assert v["[palm stop] palm over the object top (at the close)"] == pytest.approx(0.002, abs=2e-4)
+    assert v["[palm stop] finger tips above the floor (at the close)"] == pytest.approx(0.006, abs=2e-4)
+    assert v["[palm stop] claw reach to floor (crouch)"] == pytest.approx(0.010, abs=2e-4)   # at the re-centre height
 
 
 def test_offline_reach_is_geometric():
@@ -93,3 +95,170 @@ def test_scripts_wire_the_flag_to_the_launch():
     assert "${CLAW_PALM_STOP:+ claw_palm_stop}" in claw
     assert '*" claw_palm_stop "*) ARGS="$ARGS claw_palm_stop:=true"' in inside
     assert 'DeclareLaunchArgument("claw_palm_stop", default_value="false")' in launch and '" claw_palm_stop:=", claw_palm_stop' in launch
+
+
+# ------------------------------------------------------------------ INC-2026-11-29-12: the re-centre twist
+TRACE = ROOT / "tests/data/claw_palm_run_20261129_183245_recentre.csv"   # first palm-stop Gazebo run, 25.4-26.9 s
+
+
+def _trace():
+    import csv
+    return [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(TRACE))]
+
+
+def _row(rows, t):
+    return min(rows, key=lambda r: abs(r["t"] - t))
+
+
+def _q(r):
+    return [[r[f"{j}_{i}"] for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
+
+
+def _kin():
+    from gurdy4_core.leg_load import LegKin
+    return LegKin(URDFModel.from_xacro(), 4)
+
+
+def _feet_world(kin, r):
+    import math
+    import numpy as np
+    ro, p, y = r["roll"], r["pitch"], r["yaw"]
+    cr, sr, cp, sp, cy, sy = math.cos(ro), math.sin(ro), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    Rm = np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr], [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                   [-sp, cp * sr, cp * cr]])
+    o = np.array([r["x"], r["y"], r["base_z"]])
+    return [o + Rm @ kin.foot(i, _q(r)[i]) for i in range(4)]
+
+
+def test_replay_the_twist_was_planted_feet_slipping_about_the_box_under_the_palm():
+    """The shift commands were pure translations and the servos tracked them, but the feet slipped 11-25 mm in a
+    rotation pattern while the palm rested on the box (body flat at the box top): the body turned about the box."""
+    import math
+    import numpy as np
+    from gurdy4_walk.recentre import offset_body, shift_targets
+    rows, kin = _trace(), _kin()
+    a, b = _row(rows, 26.02), _row(rows, 26.42)                         # the second shift step
+    tcp = URDFModel.from_xacro().point("claw_tcp")[:2]
+    e = offset_body((a["x"], a["y"]), a["yaw"], (a["box_x"], a["box_y"]), tcp)
+    tg, fault = shift_targets(kin, _q(a), tuple(e))
+    assert not fault
+    fa, ft = [kin.foot(i, _q(a)[i]) for i in range(4)], [kin.foot(i, tg[i]) for i in range(4)]
+    implied = np.mean([(fa[i][0] * (ft[i][1] - fa[i][1]) - fa[i][1] * (ft[i][0] - fa[i][0])) / (fa[i][0] ** 2 + fa[i][1] ** 2)
+                       for i in range(4)])
+    assert abs(math.degrees(implied)) < 0.01                             # the command: a pure translation
+    assert max(abs(x[0] - y[0]) for x, y in zip(tg, _q(b))) < 0.005      # tracked (hip yaw within 5 mrad)
+    wa, wb = _feet_world(kin, a), _feet_world(kin, b)
+    slip = [float(np.hypot(*(wb[i] - wa[i])[:2])) for i in range(4)]
+    assert max(slip) > 0.020 and min(slip) > 0.010                       # every planted foot slid
+    assert math.degrees(b["yaw"] - a["yaw"]) > 6.0                       # and the body turned
+    win = [r for r in rows if 25.6 <= r["t"] <= 26.8]
+    palm_gap = min(r["base_z"] for r in win) - 0.050 - 0.040              # palm 50 mm under base_link, box 40 mm tall
+    assert abs(palm_gap) < 0.0005                                         # the palm sat on the box
+    assert max(np.hypot(r["box_x"] - win[0]["box_x"], r["box_y"] - win[0]["box_y"]) for r in win) < 0.001   # box still
+
+
+def test_the_recentre_height_clears_the_box_with_the_measured_gazebo_offset():
+    """Model 2 mm gap -> Gazebo 0 mm (body 1.4 mm lower at rest, 0.6 mm more while shifting). The re-centre now runs
+    at recentre_gap_m (6 mm) and lowers the last final_lower_m (4 mm) only afterwards, all feet planted."""
+    from gurdy4_flight.ros_robot import standing_heights
+    rows = _trace()
+    old_model_body = 0.092
+    measured_drop = old_model_body - min(r["base_z"] for r in rows if 25.6 <= r["t"] <= 26.8)
+    assert 0.0015 < measured_drop < 0.0025
+    pv = apply_variants(RCFG, {"claw_palm_stop": True})
+    ps = pv["claw"]["palm_stop"]
+    h = standing_heights(pv)["crouch"]
+    assert h == pytest.approx(0.096, abs=2e-4) and ps["recentre_gap_m"] - ps["final_lower_m"] == pytest.approx(ps["palm_gap_m"])
+    assert (h - measured_drop) - 0.050 - BOX_H >= 0.0035                  # >= 3.5 mm of palm clearance with that offset
+
+
+def _kinematic_robot(r0, flags):
+    """Planted-feet kinematic stand-in started from a measured trace state: shift_body executes shift_targets
+    exactly (feet fixed in the world, no slip), so the replay checks the re-centre's commands, not Gazebo's friction."""
+    import math
+    from types import SimpleNamespace
+    from gurdy4_modes.state import Code, Result
+    from gurdy4_walk.recentre import shift_targets
+    kin, tcp = _kin(), URDFModel.from_xacro().point("claw_tcp")[:2]
+    st = SimpleNamespace(x=r0["x"], y=r0["y"], yaw=r0["yaw"], q=_q(r0), moving=False)
+
+    def shift_body(dx, dy, dyaw=0.0, dz=0.0):
+        tg, fault = shift_targets(kin, st.q, (dx, dy), dyaw=dyaw, dz=dz)
+        if fault:
+            return Result(False, Code.WRONG_MODE, fault)
+        c, s = math.cos(st.yaw), math.sin(st.yaw)
+        st.x, st.y, st.yaw, st.q = st.x + c * dx - s * dy, st.y + s * dx + c * dy, st.yaw + dyaw, tg
+        return Result(True)
+    robot = SimpleNamespace(state=lambda: SimpleNamespace(x=st.x, y=st.y, legs_moving=False), yaw=lambda: st.yaw,
+                            object_xy=lambda: (r0["box_x"], r0["box_y"]), object_yaw=lambda: r0["box_yaw"],
+                            tcp_body_xy=tuple(tcp), shift_body=shift_body)
+    return st, SimpleNamespace(robot=robot, flags=flags)
+
+
+@pytest.mark.parametrize("t0", (25.6,))
+def test_replay_recentre_with_yaw_hold_ends_square_within_a_degree(t0):
+    """From this trace's measured state at the start of the re-centre (25.6 s: body 2.8 deg off the box after the crouch),
+    the palm-stop re-centre ends < 1 deg off the box yaw and < 3 mm off its centre within its 3 steps, every target inside
+    the joint limits (planted feet: a kinematic replay of the commands, not Gazebo's friction)."""
+    import math
+    from gurdy4_modes.missions import Ctx, Recentre
+    from gurdy4_walk.recentre import offset_body, wrap_mod90
+    rows = _trace()
+    r0 = _row(rows, t0)
+    st, mm = _kinematic_robot(r0, {"claw_palm_stop": True, "claw_recentre": True})
+    c = Ctx(mm=mm)
+    step = Recentre()
+    step.start(c)
+    for _ in range(10):
+        if step.done(c):
+            break
+    off = abs(math.degrees(wrap_mod90(r0["box_yaw"] - st.yaw)))
+    e = offset_body((st.x, st.y), st.yaw, (r0["box_x"], r0["box_y"]), URDFModel.from_xacro().point("claw_tcp")[:2])
+    assert off < 1.0, off
+    assert math.hypot(*e) < 0.003 and step.n <= 3
+    assert abs(math.degrees(wrap_mod90(r0["box_yaw"] - r0["yaw"]))) > 2.5          # it started 2.8 deg off
+
+
+def test_from_the_slipped_state_the_recentre_refuses_instead_of_closing_off_square():
+    """At 26.8 s the slipped feet had wound the legs up (hip yaw up to 0.244 rad, box 10.9 deg off square): the shift +
+    rotation back needs hip_yaw_1 > 0.6 rad, so the re-centre fails the step (no close on an off-square box). From a
+    fresh crouch the legs can turn the body +-21.5 deg (0.028 rad of hip yaw per degree)."""
+    import math
+    from gurdy4_modes.missions import Ctx, Recentre, StepFailed
+    from gurdy4_walk.recentre import wrap_mod90
+    r0 = _row(_trace(), 26.8)
+    assert abs(math.degrees(wrap_mod90(r0["box_yaw"] - r0["yaw"]))) > 10.0
+    st, mm = _kinematic_robot(r0, {"claw_palm_stop": True, "claw_recentre": True})
+    c = Ctx(mm=mm)
+    step = Recentre()
+    step.start(c)
+    with pytest.raises(StepFailed, match="outside"):
+        for _ in range(10):
+            if step.done(c):
+                break
+
+
+def test_without_the_palm_stop_the_recentre_is_unchanged():
+    """claw_recentre alone keeps its old behaviour (translation only, no yaw hold)."""
+    rows = _trace()
+    st, mm = _kinematic_robot(_row(rows, 25.6), {"claw_recentre": True})
+    from gurdy4_modes.missions import Ctx, Recentre
+    c = Ctx(mm=mm)
+    step = Recentre()
+    step.start(c)
+    y0 = st.yaw
+    for _ in range(10):
+        if step.done(c):
+            break
+    assert st.yaw == y0 and not step.hold_yaw
+
+
+def test_mission_lowers_to_the_palm_after_the_recentre_only_with_the_flag():
+    from types import SimpleNamespace
+    from gurdy4_modes.missions import LowerToPalm, Recentre, claw_mission, Ctx
+    def steps(flags):
+        mm = SimpleNamespace(flags=flags)
+        return [type(s).__name__ for s in claw_mission(Ctx(mm=mm), "box", (1.5, 0.0), (0.0, 0.0)).steps]
+    on = steps({"claw_recentre": True, "claw_palm_stop": True})
+    assert on.index("Recentre") + 1 == on.index("LowerToPalm") and on[on.index("LowerToPalm") + 1] == "ClawCmd"
+    assert "LowerToPalm" not in steps({"claw_recentre": True})

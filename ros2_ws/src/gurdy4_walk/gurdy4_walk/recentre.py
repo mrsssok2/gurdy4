@@ -16,6 +16,8 @@ import numpy as np
 
 JOINTS = ("hip_yaw", "hip_pitch", "knee")
 MAX_SHIFT_M = 0.04          # the leg sequence's body shift, known feasible from the crouch / land poses
+MAX_YAW_STEP = math.radians(4.0)   # palm stop: largest body rotation per re-centre step (joint limits checked anyway)
+YAW_TOL = math.radians(1.0)        # palm stop: the re-centre also ends square to the target yaw within this
 TOL_M = 0.003               # done when the claw is within this of the object (xy)
 FINGER_HALF_W = 0.010       # fingers are 20 mm wide along body x (they close along body y)
 
@@ -35,16 +37,28 @@ def finger_overlap(ex, box_half_w=0.025):
     return max(0.0, min(FINGER_HALF_W, ex + box_half_w) - max(-FINGER_HALF_W, ex - box_half_w))
 
 
-def shift_targets(kin, q, shift_xy, max_shift=MAX_SHIFT_M):
-    """Joint targets (4 x 3) that move the body by shift_xy (body frame) with every foot fixed in the world.
-    Returns (targets, fault). fault != "" if the shift is too large or any target leaves a joint's limits."""
-    shift = np.array([shift_xy[0], shift_xy[1], 0.0])
+def wrap_mod90(a):
+    """Angle difference folded to [-45, 45) deg (a square box looks the same every 90 deg)."""
+    h = math.pi / 4
+    return (a + h) % (2 * h) - h
+
+
+def shift_targets(kin, q, shift_xy, max_shift=MAX_SHIFT_M, dyaw=0.0, dz=0.0):
+    """Joint targets (4 x 3) that move the body by shift_xy (body frame), rotate it by dyaw (rad, about base_link z)
+    and lower it by dz (m) with every foot fixed in the world (each foot's body-frame position: Rz(-dyaw) (p - shift)
+    + dz up). Returns (targets, fault). fault != "" if the shift is too large or any target leaves a joint's limits."""
+    shift = np.array([shift_xy[0], shift_xy[1], -dz])
     n = len(q)
     if np.linalg.norm(shift[:2]) > max_shift + 1e-9:
         return [list(x) for x in q], f"shift {np.linalg.norm(shift[:2]) * 1000:.0f} mm > {max_shift * 1000:.0f} mm"
-    out = []
+    if abs(dyaw) > MAX_YAW_STEP + 1e-9:
+        return [list(x) for x in q], f"rotation {math.degrees(dyaw):.1f} deg > {math.degrees(MAX_YAW_STEP):.0f} deg"
+    c, s = math.cos(-dyaw), math.sin(-dyaw)
+    Rm = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    out, want = [], []
     for i in range(n):
-        out.append(kin.ik(i, kin.foot(i, q[i]) - shift, q[i]))
+        want.append(Rm @ (kin.foot(i, q[i]) - shift))
+        out.append(kin.ik(i, want[-1], q[i]))
     joints = getattr(getattr(kin, "model", None), "joints", {}) or {}
     for i in range(n):
         for j, v in zip(JOINTS, out[i]):
@@ -52,6 +66,6 @@ def shift_targets(kin, q, shift_xy, max_shift=MAX_SHIFT_M):
             if jt is not None and not (jt.lower - 1e-6 <= v <= jt.upper + 1e-6):
                 return [list(x) for x in q], f"{j}_{i} = {v:.3f} rad outside [{jt.lower:.2f}, {jt.upper:.2f}]"
         reached = kin.foot(i, out[i])
-        if np.linalg.norm(reached - (kin.foot(i, q[i]) - shift)) > 1e-4:
+        if np.linalg.norm(reached - want[i]) > 1e-4:
             return [list(x) for x in q], f"leg {i} cannot keep its foot planted (IK residual)"
     return out, ""

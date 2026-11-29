@@ -173,6 +173,7 @@ def budget_report(cfg=None) -> str:
 
 # ---------------------------------------------------------------- claw palm-stop variant (flag claw_palm_stop)
 PALM_GAP_MAX = 0.003        # m: palm (claw housing bottom) at most this far above the object top at the close
+RECENTRE_GAP_MIN = 0.004    # m: palm clear of the object during the re-centre (Gazebo sat 1.4-2.0 mm under the model)
 PALM_LOAD_MARGIN_MIN = 2.0  # x rating: planted leg loads in the lower crouch (same margin as the knee trade study)
 
 
@@ -189,12 +190,27 @@ def palm_stop_checks(cfg=None) -> list[Check]:
     model = URDFModel.from_xacro(claw_palm_stop="true")
     out = [Check(f"[palm stop] {c.name}", c.value, c.limit, c.ok, c.unit) for c in run_checks(vcfg, model)]
     L, C, ps = vcfg["legs"], vcfg["claw"], vcfg["claw"]["palm_stop"]
-    q = leg_q(L["poses"]["crouch"], L["count"])
-    floor = min(model.point(f"foot_{i}", q)[2] - L["foot_radius"] for i in range(L["count"]))
-    palm = float(model.point("claw_base", q)[2] - C["housing_height"])
-    gap = palm - floor - ps["object_height_m"]
-    out.append(Check("[palm stop] palm over the object top", gap, f"0..{PALM_GAP_MAX}", 0.0 <= gap <= PALM_GAP_MAX, "m"))
-    overlap = float(ps["object_height_m"] - (model.point("claw_tcp", q)[2] - floor))
+    from .leg_load import LegKin as _LK
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2_ws/src/gurdy4_walk"))
+    from gurdy4_walk.recentre import shift_targets
+
+    def gaps(qd):
+        fl = min(model.point(f"foot_{i}", qd)[2] - L["foot_radius"] for i in range(L["count"]))
+        palm_z = float(model.point("claw_base", qd)[2] - C["housing_height"])
+        return fl, palm_z - fl - ps["object_height_m"]
+    q0 = leg_q(L["poses"]["crouch"], L["count"])                     # the crouch = the re-centre height
+    _, g0 = gaps(q0)
+    out.append(Check("[palm stop] palm clear of the object during the re-centre", g0, f">= {RECENTRE_GAP_MIN}",
+                     g0 >= RECENTRE_GAP_MIN, "m"))
+    tg, fault = shift_targets(_LK(model, L["count"]), [list(L["poses"]["crouch"])] * L["count"], (0.0, 0.0),
+                              dz=ps["final_lower_m"])
+    out.append(Check("[palm stop] final lowering feasible (IK, limits)", float(not fault), "== 1", not fault))
+    q = {f"{j}_{i}": tg[i][k] for i in range(L["count"]) for k, j in enumerate(("hip_yaw", "hip_pitch", "knee"))}
+    floor, gap = gaps(q)
+    out.append(Check("[palm stop] palm over the object top (at the close)", gap, f"0..{PALM_GAP_MAX}", 0.0 <= gap <= PALM_GAP_MAX, "m"))
+    tip = float(model.point("claw_tcp", q)[2] - floor)
+    out.append(Check("[palm stop] finger tips above the floor (at the close)", tip, ">= 0.002", tip >= 0.002, "m"))
+    overlap = float(ps["object_height_m"] - tip)
     out.append(Check("[palm stop] pad overlap on the object face", overlap, ">= 0.03", overlap >= 0.03, "m"))
     W = G * (model.total_mass() + vcfg.get("payload", {}).get("design_kg", 0.1))
     worst = {}
@@ -203,7 +219,6 @@ def palm_stop_checks(cfg=None) -> list[Check]:
             worst[j] = max(worst.get(j, 0.0), t)
     m = min(L["effort"][j] / worst[j] for j in worst)
     out.append(Check("[palm stop] planted leg load margin (crouch, x rating)", m, f">= {PALM_LOAD_MARGIN_MIN}", m >= PALM_LOAD_MARGIN_MIN))
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2_ws/src/gurdy4_walk"))
     from gurdy4_walk.leg_sequence import LegSequence
     kin, ok = LegKin(model, L["count"]), True
     try:

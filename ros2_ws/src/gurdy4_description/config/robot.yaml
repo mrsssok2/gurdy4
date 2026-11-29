@@ -107,13 +107,18 @@ claw:
   # flag claw_palm_stop (default off; user decision 2026-11-29, INC-2026-11-29-11): the box tips about the pad line on
   # 1-2 point contacts. Palm stop = the claw housing bottom (the palm, 50 mm below base_link) rests 2 mm over the box
   # top at the close, so the box cannot pitch without lifting a corner into it. The 50 x 50 x 40 mm test box needs
-  # fingers shorter than the box height (36 mm: tips 6 mm above the floor) and a crouch 25.2 mm lower (body 92.0 mm
-  # above the floor; IK with the feet at the crouch footprint; offline checks in check_description.py). For one object
+  # fingers shorter than the box height (36 mm: tips 6 mm above the floor at the close) and the body 92.0 mm above the
+  # floor at the close (25.2 mm lower than the crouch; IK with the feet at the crouch footprint; check_description.py). For one object
   # height only: another height needs another crouch. The finger mass estimate is kept at 8 g (conservative).
+  # Two stages (INC-2026-11-29-12: with the palm 2 mm over the box in the model, Gazebo sat 1.4 mm lower and the palm
+  # rested on the box while the re-centre shifted the body: it turned +8.6 deg about the box): the crouch and the
+  # re-centre at recentre_gap_m (6 mm; body 96.0 mm), then final_lower_m (4 mm) with all feet planted to palm_gap_m.
   palm_stop:
     finger_length: 0.036
-    crouch: [0.0, -0.8237, 0.6759]
+    crouch: [0.0, -0.7609, 0.6432]       # the re-centre height: palm recentre_gap_m over the 40 mm box
     object_height_m: 0.040
+    recentre_gap_m: 0.006
+    final_lower_m: 0.004
     palm_gap_m: 0.002
 
 sensors:
