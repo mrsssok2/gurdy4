@@ -227,8 +227,9 @@ def test_replay_land_sequence_after_recentre_adapts_the_body_shift():
     import csv
     row = next(csv.DictReader(open(ROOT / "tests/data/claw_run_20261128_054728_before_land.csv")))
     q = [[float(row[f"{j}_{i}"]) for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
-    fixed = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False}, kin=KIN)
-    assert fixed.fault and "hip_yaw_1" in fixed.fault                    # what the run did
+    fixed = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**CFG["leg_sequence"], "adaptive_shift": False,
+                                                              "order_search": False}, kin=KIN)
+    assert fixed.fault and "hip_yaw_1" in fixed.fault                    # what the run did (neither fix)
     s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
     assert not s.fault, s.fault
     assert all(0.025 - 1e-9 <= sh <= 0.04 + 1e-9 for sh in s.shifts.values()) and min(s.shifts.values()) < 0.04
@@ -242,3 +243,46 @@ def test_replay_land_sequence_after_recentre_adapts_the_body_shift():
 def test_nominal_sequences_keep_the_full_shift():
     s = seq("stand", "land")
     assert set(s.shifts.values()) == {0.04}
+
+
+# ------------------------------------------------------------------ Gazebo vision dev run 2026-11-29 06:28 (replay)
+def _stance(name):
+    import csv
+    row = next(csv.DictReader(open(ROOT / "tests/data" / name)))
+    return [[float(row[f"{j}_{i}"]) for j in ("hip_yaw", "hip_pitch", "knee")] for i in range(4)]
+
+
+def test_replay_vision_run_land_after_a_23_mm_recentre_reproduces_the_fault_in_the_fixed_order():
+    """INC-2026-11-29-03: the logged stance before "legs land" (hip yaws +0.15 / +0.34 / -0.07 / -0.40 after a 23 mm
+    re-centre) in the fixed order 0, 2, 1, 3 needs hip_yaw_1 = 0.648 rad: exactly the Gazebo fault."""
+    q = _stance("claw_run_20261129_062859_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, {**CFG["leg_sequence"], "order_search": False}, kin=KIN)
+    assert s.fault and "hip_yaw_1 = 0.648" in s.fault
+
+
+def test_replay_vision_run_land_is_planned_from_the_recentred_stance():
+    q = _stance("claw_run_20261129_062859_before_land.csv")
+    s = LegSequence(q, [list(POSES["land"])] * 4, ANG, CFG["leg_sequence"], kin=KIN)
+    assert not s.fault, s.fault
+    assert s.order_searched and s.order != tuple(CFG["leg_sequence"].get("order", (0, 2, 1, 3)))
+    assert s.order.index(1) < s.order.index(2) or s.order.index(3) < s.order.index(2)   # a pre-yawed side leg first
+    assert min(s.shifts.values()) >= CFG["leg_sequence"].get("min_shift_m", 0.025) - 1e-9    # CoM margin kept
+    joints = KIN.model.joints
+    for _, tg in s.phases:                                     # every planned target inside the URDF limits
+        for i, qq in enumerate(tg):
+            for j, v in zip(("hip_yaw", "hip_pitch", "knee"), qq):
+                jt = joints[f"{j}_{i}"]
+                assert jt.lower - 1e-6 <= v <= jt.upper + 1e-6
+    assert max(sum(foot_up(tg)) for _, tg in s.phases) == 1   # still one foot up at a time
+    q_end, _ = run(s)
+    assert s.done and all(abs(q_end[i][j] - POSES["land"][j]) < 0.05 for i in range(4) for j in range(3))
+
+
+def test_order_search_never_touches_a_feasible_plan():
+    """The 05:47 stance and the nominal pose changes keep the configured order (no behaviour change where it fits)."""
+    s = LegSequence(_stance("claw_run_20261128_054728_before_land.csv"), [list(POSES["land"])] * 4, ANG,
+                    CFG["leg_sequence"], kin=KIN)
+    assert not s.fault and not s.order_searched
+    for a, b in (("stand", "land"), ("land", "crouch"), ("crouch", "land"), ("land", "stand")):
+        t = seq(a, b)
+        assert not t.fault and not t.order_searched, (a, b)

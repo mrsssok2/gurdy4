@@ -54,9 +54,7 @@ class LegSequence:
         order = tuple(p["order"])
         self.order = order
         if p["mode"] == "body_shift":
-            self._build_body_shift(kin, order, n, a, p)
-            self._init_run()
-            self._check_limits(kin)
+            self._plan_body_shift(kin, order, n, a, p)
             return
         for i in order:
             if p["mode"] == "body_shift":
@@ -92,6 +90,51 @@ class LegSequence:
             self.phases.append((f"leg {i}: unshift", un))
             cur = un
         self._init_run()
+
+    def _plan_body_shift(self, kin, order, n, a, p):
+        """Plan from the ACTUAL stance. The configured leg order is kept when it fits the joint limits. Otherwise every
+        order is tried and the feasible one with the largest minimum body shift (the most CoM margin), then the fewest
+        swaps from the configured order, is used. Vision dev run 2026-11-29 06:28 (INC-2026-11-29-03): a 23 mm re-centre
+        left hip yaws at +0.34 / -0.40; in the order 0, 2, 1, 3 the leg-2 shift pushed hip_yaw_1 to 0.648 (limit 0.60)
+        even at the 25 mm minimum shift, while 12 of the 24 orders were feasible (e.g. 0, 3, 1, 2 with full 4 cm shifts:
+        a pre-yawed side leg is re-placed before leg 2). Joint limits, min_shift_m and one-foot-up are unchanged."""
+        import itertools
+
+        def attempt(o):
+            self.phases = []
+            self.infeasible = False
+            self._build_body_shift(kin, o, n, a, p)
+            self._init_run()
+            self._check_limits(kin)
+            return (not self.fault, list(self.phases), dict(self.shifts), self.fault)
+
+        base = tuple(order)
+        ok, ph, sh, fault = attempt(base)
+        self.order_searched = False
+        if ok or not p.get("order_search", True):
+            self.order = base
+            return
+        best = None
+        for o in itertools.permutations(range(n)):
+            if o == base:
+                continue
+            ok2, ph2, sh2, _ = attempt(o)
+            if not ok2:
+                continue
+            swaps = sum(1 for x in range(n) for y in range(x + 1, n) if (o.index(base[x]) > o.index(base[y])))
+            score = (min(sh2.values()), -swaps)
+            if best is None or score > best[0]:
+                best = (score, o, ph2, sh2)
+        self.order_searched = True
+        if best is None:                             # nothing fits: keep the configured order's plan and its fault
+            attempt(base)
+            self.order = base
+            return
+        _, o, ph2, sh2 = best
+        self.phases, self.shifts, self.order = ph2, sh2, o
+        self.infeasible = False
+        self._init_run()
+        self.log.append(f"leg order {list(o)} (configured {list(base)} exceeds a joint limit from this stance)")
 
     def _init_run(self):
         self.k = 0
