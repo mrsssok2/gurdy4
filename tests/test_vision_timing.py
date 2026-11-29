@@ -139,11 +139,12 @@ def test_locate_samples_only_frames_captured_in_a_settled_hover():
     from types import SimpleNamespace
     from gurdy4_modes.missions import Ctx, Locate
     from gurdy4_walk.box_vision import BoxEstimate
+    from gurdy4_modes.state import Result
     st = SimpleNamespace(ground_speed=0.2, vz=0.0, roll=0.0, pitch=0.0, z=0.6, armed=True, feet_contact=0)
     tr = VisionTracker(BoxDetector(RCFG, VCFG, (0.05, 0.05, 0.04)))
     robot = SimpleNamespace(vision=tr, state=lambda: st)
     mm = SimpleNamespace(robot=robot, cfg={"vision": VCFG}, world=SimpleNamespace(obstacle=lambda n: None),
-                         mode="flying", events=[])
+                         mode="flying", events=[], hold_position=lambda: Result(True))
     c = Ctx(mm=mm)
     step = Locate()
     step.start(c)

@@ -29,6 +29,8 @@ class ModeManager:
         self._target_alt = 0.0
         self._goal: tuple | None = None                     # fly_to goal (x, y, z)
         self._land_xy: tuple | None = None
+        self._pos_hold: tuple | None = None                 # hold_position() target (x, y, z) while FLYING
+        self._last_goal: tuple | None = None                # the last fly_to goal reached
         self._phase_t0 = 0.0
         self._t = 0.0
         self.takeoff_stage: str | None = None              # "legs" | "climb" while in TAKEOFF
@@ -50,6 +52,8 @@ class ModeManager:
         self._ev("mode", f"{self.mode.value} -> {mode.value}" + (f" ({why})" if why else ""))
         self.mode = mode
         self._phase_t0 = self._t
+        if mode != Mode.FLYING:
+            self._pos_hold = None
         if mode != Mode.TAKEOFF:
             self.takeoff_stage = None
         return True
@@ -205,6 +209,21 @@ class ModeManager:
         if self._person_too_close(x, y) is not None:
             return self._refuse(Code.PERSON_NEAR, "the goal is too close to a person")
         self._goal = (x, y, z)
+        self._pos_hold = None
+        return Result(True)
+
+    def hold_position(self) -> Result:
+        """Hold the last goal reached (x, y and altitude) with the goal-tracking P loop until the next fly_to / land or
+        mode change. Used by Locate (flag belly_camera): with no hold after "fly to" (wind_hold off) the body drifted
+        161 mm while Locate waited for a settled hover (Gazebo vision run 20261129_095337, 12.0 -> 13.45 s), so the
+        land-over started 141 mm from its target."""
+        if self.mode != Mode.FLYING:
+            return self._refuse(Code.WRONG_MODE, f"not flying ({self.mode.value})")
+        s = self.robot.state()
+        g = self._goal or self._last_goal
+        self._pos_hold = (g[0], g[1], g[2]) if g else (s.x, s.y, s.z)
+        self._goal = None
+        self._ev("hold", "holding ({:.3f}, {:.3f}, {:.2f})".format(*self._pos_hold))
         return Result(True)
 
     def set_leg_pose(self, pose: str) -> Result:
@@ -398,8 +417,16 @@ class ModeManager:
                 self.robot.set_velocity(vx, vy, max(-climb, min(climb, 2.0 * dz)))
                 if d < 0.05 and abs(dz) < 0.05:
                     self._goal = None
+                    self._last_goal = (gx, gy, gz)
                     self._hold_xy = (gx, gy)           # flag wind_hold: keep holding the goal after arrival
                     self._ev("arrived", f"({gx:.2f}, {gy:.2f}, {gz:.2f})")
+            elif self._pos_hold is not None:
+                gx, gy, gz = self._pos_hold
+                dx, dy, dz = gx - s.x, gy - s.y, gz - s.z
+                d = math.hypot(dx, dy)
+                v = min(self.rcfg["speeds"]["fly_mps"], 1.0 * d)
+                vx, vy = (v * dx / d, v * dy / d) if d > 1e-6 else (0.0, 0.0)
+                self.robot.set_velocity(vx, vy, max(-climb, min(climb, 2.0 * dz)))
             else:
                 hx, hy = self._hold_v(s)
                 self.robot.set_velocity(hx, hy, 0.0)

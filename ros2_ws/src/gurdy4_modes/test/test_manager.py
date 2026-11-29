@@ -238,3 +238,31 @@ def test_mock_flight_drains_battery_at_budget_rate():
     from gurdy4_core.robot import budget
     expect = 100 * mm.rcfg["power"]["usable_fraction"] / budget(mm.rcfg).flight_min_empty
     assert abs(per_min - expect) / expect < 0.05, (per_min, expect)
+
+
+# ------------------------------------------------------------------ hold_position (Locate, flag belly_camera)
+def test_hold_position_brings_a_drifted_body_back_to_the_goal_reached():
+    """Gazebo vision run 20261129_095337: with no hold after "fly to" the body drifted 161 mm while Locate waited."""
+    mm, robot = make()
+    fly_up(mm)
+    assert mm.fly_to(1.5, 0.0, 0.6)
+    assert mm.run(30, until=lambda m: m._goal is None)
+    robot.s.x -= 0.15                                   # the drift seen in Gazebo
+    mm.run(0.2)
+    assert robot.cmd[0] == 0.0                          # no hold (wind_hold off): nothing pulls it back
+    assert mm.hold_position()
+    assert mm._pos_hold == (1.5, 0.0, 0.6)              # the goal reached, not where the body drifted to
+    mm.run(8.0)
+    assert abs(robot.s.x - 1.5) < 0.005 and abs(robot.s.z - 0.6) < 0.01
+
+
+def test_hold_position_ends_on_fly_to_land_and_is_refused_on_the_ground():
+    mm, robot = make()
+    assert not mm.hold_position()                       # standing
+    fly_up(mm)
+    assert mm.hold_position()
+    assert mm._pos_hold is not None
+    assert mm.fly_to(0.5, 0.0, 0.6) and mm._pos_hold is None
+    assert mm.hold_position() and mm._goal is None      # the pending goal becomes the hold point
+    assert mm._pos_hold == (0.5, 0.0, 0.6)
+    assert mm.land(robot.s.x, robot.s.y) and mm._pos_hold is None

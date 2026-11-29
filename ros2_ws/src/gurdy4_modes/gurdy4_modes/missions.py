@@ -244,7 +244,9 @@ class Locate(Step):
 
     def start(self, c):
         self.samples, self._last_t, self._min_t = [], None, None
-        return Result(True)
+        # hold the "fly to" goal while waiting for a settled hover: without it the body drifted 161 mm during Locate
+        # (Gazebo vision run 20261129_095337) and the land-over started 141 mm from its target
+        return c.mm.hold_position()
 
     def _settled(self, c, L):
         s = c.mm.robot.state()
