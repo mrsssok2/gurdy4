@@ -70,3 +70,33 @@ now spent (2/3 reported); a fix needs a new held-out set.
 * The trace now writes pad states (`no_sensor` / `no_messages` / `contact` / `no_contact`) and message counts instead
   of blank cells; the pad z force sign is fixed (gz `body_1_wrench` = force of the pad ON the box).
 * NOT RUN: a claw dev run with the fixed sensor (queued for 2026-11-30, `scripts/queue_claw_pads_dev.sh`).
+
+## Night: claw dev run with working pad sensors (`results/claw_mission_test/20261129_180555`)
+Dev scenario, code 61fe3e9, under the lock (blocking wait). **PASS**: landing 2.5 mm, delivered 21.8 mm, touchdown
+0.294 m/s (limit 0.3), 62.5 s. Pad messages: 27 885 / 27 889 (100 Hz while touching); states no_messages before the
+grasp, contact from the grasp to the release.
+
+| phase (holding) | points per pad l / r (median) | squeeze l / r (median, min) | spread (left pad) | box pitch | box centre |
+|---|---|---|---|---|---|
+| grasp + raise | 2 / 2, one vertical line (x spread 0, z 34 mm) | 4.43 / 4.42 N | z 34 mm | 0..3 deg | 96 mm |
+| legs land (one leg at a time) | 2 / 2 .. 1 / 2 | 4.44 / 4.42 N (3.92 / 3.83) | z 19 mm (often 0) | -12..+22 deg | 96 -> 112 mm |
+| takeoff legs | **1 / 1** | 4.44 / 4.43 N (3.75 / 3.95) | 0 | -35..+11 deg | 114 -> 119 mm |
+| climb, flight, landing | 2 / 1 (right pad: one point AT the finger tip, z -110 mm) | 4.44 / 4.44 N | x 20 mm, z 11 mm | -30..-27 deg | 119 -> 120 mm |
+
+* **Squeeze = 4.42-4.45 N per pad in every phase** (claw_u -5.0 N; 89 %; brief minimum 3.75 N). Not low, not dropping
+  before any tipping event: the "low squeeze" candidate is ruled out.
+* **The pads touch the box at 1-2 points, not over a patch.** At the grasp: one vertical line at one pad edge (the
+  box sits 0.09 deg off square in yaw: in a rigid contact model any misalignment leaves an edge). From the takeoff leg
+  phase on: one point per pad, while the box rolls 0.8 (max 3.3) and then 4.6 deg relative to the body and the opening
+  grows to 50.8-51.3 mm (wedged on its edges).
+* **All 12 tipping events (> 100 deg/s) happen on the ground** (legs land, takeoff legs) **with 1-2 points per pad and
+  the full squeeze**, and each one in legs land is a step in the sink (96 -> 99 -> 100 -> 103 -> 109 -> 112 mm): the box
+  pivots about the line through the two contact points and slips down as it does. **None in the climb** (pitch held at
+  -27..-30 deg in the air): the climb-out is not the driver in this run.
+* **z forces: NOT usable.** In a steady hover (vz ~ 0) the per-pad z forces sum to -5.5..-5.7 N (the box weighs 0.785
+  N) and flip sign between 50 ms samples. The static diagnostic summed to the weight exactly; with 1-2 point contacts
+  Gazebo's reported tangential forces are not physically consistent. The normal force (squeeze) is consistent.
+* Supports: a fix against the **pivot on point contacts**, not the squeeze or the climb. Option 2 (palm stop; needs
+  fingers <= 48 mm + a lower crouch) blocks the pitch whatever the pad contact is; option 3 (two bumps per pad) adds a
+  lever only while both bumps touch, which a 0.1-3 deg misaligned box in this rigid contact model does not guarantee.
+  One dev run: an indication, not a result. No fix applied.
