@@ -27,6 +27,9 @@
   <!-- pad_contacts: contact sensors on the two finger pads (logging only: points, force, depth on
        /gurdy4/pad_<side>/contacts; box-in-claw investigation 2026-11-29, INC-2026-11-29-09). Off by default. -->
   <xacro:arg name="pad_contacts" default="false"/>
+  <!-- claw_palm_stop: robot.yaml claw.palm_stop finger length (flag claw_palm_stop; the lower crouch is a leg pose,
+       applied by gurdy4_core.robot.apply_variants). Off by default. -->
+  <xacro:arg name="claw_palm_stop" default="false"/>
 
   <!-- demo colours: VISUAL ONLY (no collision / inertia change). Front rotor rings orange, back rings blue. -->
   <material name="body_white"><color rgba="0.92 0.92 0.95 1"/></material>
@@ -175,11 +178,14 @@
     <parent link="base_link"/><child link="claw_base"/><origin xyz="0 0 ${C['mount_z']}"/>
   </joint>
   <!-- two independent prismatic fingers (same command; no mimic: not relied on in Gazebo). opening = q_left + q_right -->
+  <xacro:property name="finger_len" value="${C['palm_stop']['finger_length'] if '$(arg claw_palm_stop)' == 'true' else C['finger_length']}"/>
+  <xacro:property name="pad_w" value="${C['pad']['width']}"/>
+  <xacro:property name="pad_t" value="${C['pad']['thickness']}"/>
   <xacro:macro name="finger" params="side sgn">
     <link name="finger_${side}">
-      <visual><origin xyz="0 ${sgn * 0.004} ${-C['finger_length']/2}"/><geometry><box size="0.02 0.008 ${C['finger_length']}"/></geometry><material name="finger_black"/></visual>
-      <collision><origin xyz="0 ${sgn * 0.004} ${-C['finger_length']/2}"/><geometry><box size="0.02 0.008 ${C['finger_length']}"/></geometry></collision>
-      <xacro:box_inertial m="${m_finger}" x="0.02" y="0.008" z="${C['finger_length']}" oy="${sgn * 0.004}" oz="${-C['finger_length']/2}"/>
+      <visual><origin xyz="0 ${sgn * pad_t / 2} ${-finger_len/2}"/><geometry><box size="${pad_w} ${pad_t} ${finger_len}"/></geometry><material name="finger_black"/></visual>
+      <collision><origin xyz="0 ${sgn * pad_t / 2} ${-finger_len/2}"/><geometry><box size="${pad_w} ${pad_t} ${finger_len}"/></geometry></collision>
+      <xacro:box_inertial m="${m_finger}" x="${pad_w}" y="${pad_t}" z="${finger_len}" oy="${sgn * pad_t / 2}" oz="${-finger_len/2}"/>
     </link>
     <joint name="finger_${side}_joint" type="prismatic">
       <parent link="claw_base"/><child link="finger_${side}"/>
@@ -192,7 +198,7 @@
   <xacro:finger side="right" sgn="-1"/>
   <link name="claw_tcp"/>
   <joint name="claw_tcp_joint" type="fixed">
-    <parent link="claw_base"/><child link="claw_tcp"/><origin xyz="0 0 ${-C['housing_height'] - C['finger_length']}"/>
+    <parent link="claw_base"/><child link="claw_tcp"/><origin xyz="0 0 ${-C['housing_height'] - finger_len}"/>
   </joint>
 
   <!-- ================================================================ sensors -->

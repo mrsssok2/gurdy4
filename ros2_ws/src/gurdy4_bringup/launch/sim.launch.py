@@ -25,10 +25,11 @@ def generate_launch_description():
     gui = LaunchConfiguration("gui")
     claw_coupled = LaunchConfiguration("claw_coupled")
     pad_contacts = LaunchConfiguration("pad_contacts")
+    claw_palm_stop = LaunchConfiguration("claw_palm_stop")
     claw_yaml = PathJoinSubstitution([FindPackageShare("gurdy4_bringup"), "config", "claw_controllers.yaml"])
     xacro_file = PathJoinSubstitution([FindPackageShare("gurdy4_description"), "urdf", "gurdy4.urdf.xacro"])
     desc = ParameterValue(Command(["xacro ", xacro_file, " gazebo:=true lidar:=", lidar, " cameras:=", cameras, " down_camera:=", down_camera, " rigid_legs:=", rigid_legs, " joint_ctrl:=", joint_ctrl,
-                                          " claw_coupled:=", claw_coupled, " claw_controllers_yaml:=", claw_yaml, " pad_contacts:=", pad_contacts]), value_type=str)
+                                          " claw_coupled:=", claw_coupled, " claw_controllers_yaml:=", claw_yaml, " pad_contacts:=", pad_contacts, " claw_palm_stop:=", claw_palm_stop]), value_type=str)
     gz = IncludeLaunchDescription(
         PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]),
         launch_arguments={"gz_args": ["-r ", PythonExpression(["'' if '", gui, "' == 'true' else '-s '"]), world]}.items())  # headless unless gui:=true
@@ -42,7 +43,8 @@ def generate_launch_description():
         DeclareLaunchArgument("spawn_z", default_value="0.16"),
         DeclareLaunchArgument("joint_ctrl", default_value="false"),
         DeclareLaunchArgument("claw_coupled", default_value="false"),  # fingers coupled (one servo + rack), gz_ros2_control
-        DeclareLaunchArgument("pad_contacts", default_value="false"),  # finger pad contact sensors (logging only)
+        DeclareLaunchArgument("pad_contacts", default_value="false"),
+        DeclareLaunchArgument("claw_palm_stop", default_value="false"),  # 36 mm fingers (flag claw_palm_stop)  # finger pad contact sensors (logging only)
         DeclareLaunchArgument("gui", default_value="false"),           # viewing only (scripts/view_first_flight.sh)    # gz joint position controllers (claw test)
         gz,
         Node(package="robot_state_publisher", executable="robot_state_publisher",

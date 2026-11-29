@@ -26,13 +26,14 @@ run.log show the v3 scenario ran.
 ## Try 3 failure: what the new logging shows
 Box offset in the body frame (`box_bx/by/bz`, matched to the box odometry stamp) and box attitude relative to the body:
 
-* grasp at 27.4 s: box centre 96 mm below base_link (finger tips at 110 mm: 39 mm of the 50 mm faces between the
-  pads), opening 50.0 mm, box level;
+* grasp at 27.4 s: box centre 96 mm below base_link (finger tips at 110 mm: 34 mm of the 40 mm tall faces between
+  the pads; corrected 2026-11-29 night, the first version of this doc used a 50 mm box height: the box is
+  50 x 50 x 40 mm), opening 50.0 mm, box level;
 * legs land (27.4-35.2 s, single-leg phases): the box sinks to 111 mm and pitches up to +19 deg about the
   pad-to-pad axis (body y);
 * takeoff leg phase (36.2-44.0 s): at 37.7 s, during a leg move, the pitch flips +11 -> -22 -> -31 deg in 0.3 s;
   sunk to 117 mm at liftoff (44.25 s);
-* climb: pitch -31 -> -43 -> -56 deg and sink 118 -> 130 mm in 0.6 s (5 mm of face left between the tips), then
+* climb: pitch -31 -> -43 -> -56 deg and sink 118 -> 130 mm in 0.6 s (at 130 mm the box top is AT the finger tips: no face left), then
   "lost" at 44.9 s (opening 50 -> 43 -> 31 mm).
 
 The same two motions are in every run, including the passes (pitch range / deepest sink while holding):
@@ -53,6 +54,12 @@ now spent (2/3 reported); a fix needs a new held-out set.
 * the pad contact force (needs a contact sensor on the pads, logging only; proposal);
 * the landing settle events ("settled over ... after t s") go to the manager's event list but are not saved in
   summary.json; the landing numbers above are the evidence for f581b72.
+
+**Correction (2026-11-29 night): the box is 50 x 50 x 40 mm** (`box_80g.sdf`), not a 50 mm cube. With 40 mm the model
+and Gazebo agree within 1.3 mm (floor 116 mm below base_link in the crouch, finger tips 6 mm above it); the box top is
+26 mm under the palm (not 21), and the palm stop needs fingers <= 38 mm (not 48) and a crouch ~25 mm lower. The pad
+overlap areas, contact-centroid heights and holding torques computed with 50 mm (scratch analysis, quoted in the
+reports of 2026-11-29 afternoon) are off by that 10 mm; the measured offsets, attitudes and timings are unchanged.
 
 ## Evening: pad contact logging (INC-2026-11-29-09 / -10)
 * Finger efforts replaced by contact sensors on the finger pads (573eca7, logging only, `pad_contacts:=true` for claw

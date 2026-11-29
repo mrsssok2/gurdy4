@@ -169,3 +169,47 @@ def budget_report(cfg=None) -> str:
              f"| energy per metre: fly / walk | {b.fly_j_per_m:.0f} / {b.walk_j_per_m:.0f} J/m |",
              f"| one takeoff + landing (0.8 m) | {b.takeoff_land_s:.1f} s, {b.takeoff_land_j / 1000:.1f} kJ (= {b.takeoff_land_j / b.walk_j_per_m:.0f} m of walking) |"]
     return "\n".join(rows)
+
+
+# ---------------------------------------------------------------- claw palm-stop variant (flag claw_palm_stop)
+PALM_GAP_MAX = 0.003        # m: palm (claw housing bottom) at most this far above the object top at the close
+PALM_LOAD_MARGIN_MIN = 2.0  # x rating: planted leg loads in the lower crouch (same margin as the knee trade study)
+
+
+def palm_stop_checks(cfg=None) -> list[Check]:
+    """The geometry checks of run_checks on the palm-stop variant (36 mm fingers + the lower crouch), plus the palm
+    gap over the object, the finger tips vs the floor and the object, the planted leg loads in that crouch, and the
+    leg sequence land <-> crouch (IK, joint limits)."""
+    import sys
+    from pathlib import Path
+    from .leg_load import K_T_HOLD, K_UNEVEN, LegKin, joint_levers, torques
+    from .robot import apply_variants
+    base = cfg or load_robot()
+    vcfg = apply_variants(base, {"claw_palm_stop": True})
+    model = URDFModel.from_xacro(claw_palm_stop="true")
+    out = [Check(f"[palm stop] {c.name}", c.value, c.limit, c.ok, c.unit) for c in run_checks(vcfg, model)]
+    L, C, ps = vcfg["legs"], vcfg["claw"], vcfg["claw"]["palm_stop"]
+    q = leg_q(L["poses"]["crouch"], L["count"])
+    floor = min(model.point(f"foot_{i}", q)[2] - L["foot_radius"] for i in range(L["count"]))
+    palm = float(model.point("claw_base", q)[2] - C["housing_height"])
+    gap = palm - floor - ps["object_height_m"]
+    out.append(Check("[palm stop] palm over the object top", gap, f"0..{PALM_GAP_MAX}", 0.0 <= gap <= PALM_GAP_MAX, "m"))
+    overlap = float(ps["object_height_m"] - (model.point("claw_tcp", q)[2] - floor))
+    out.append(Check("[palm stop] pad overlap on the object face", overlap, ">= 0.03", overlap >= 0.03, "m"))
+    W = G * (model.total_mass() + vcfg.get("payload", {}).get("design_kg", 0.1))
+    worst = {}
+    for i in range(L["count"]):
+        for j, t in torques(K_UNEVEN * W / 4, joint_levers(model, q, i), K_T_HOLD).items():
+            worst[j] = max(worst.get(j, 0.0), t)
+    m = min(L["effort"][j] / worst[j] for j in worst)
+    out.append(Check("[palm stop] planted leg load margin (crouch, x rating)", m, f">= {PALM_LOAD_MARGIN_MIN}", m >= PALM_LOAD_MARGIN_MIN))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2_ws/src/gurdy4_walk"))
+    from gurdy4_walk.leg_sequence import LegSequence
+    kin, ok = LegKin(model, L["count"]), True
+    try:
+        for a, b in (("land", "crouch"), ("crouch", "land")):
+            LegSequence([list(L["poses"][a])] * L["count"], [list(L["poses"][b])] * L["count"], L["angles_deg"], kin=kin)
+    except Exception:
+        ok = False
+    out.append(Check("[palm stop] leg sequence land <-> crouch plans (IK, limits)", float(ok), "== 1", ok))
+    return out

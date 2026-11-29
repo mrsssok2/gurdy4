@@ -24,7 +24,8 @@ def load_all(modes=MODES_YAML, flags=FLAGS_YAML, robot=ROBOT_YAML, **flag_overri
     if unknown:
         raise KeyError(f"unknown flags: {sorted(unknown)}")
     f.update(flag_overrides)
-    return load_yaml(modes), f, load_yaml(robot)
+    from gurdy4_core.robot import apply_variants             # per-run geometry variants (claw_palm_stop)
+    return load_yaml(modes), f, apply_variants(load_yaml(robot), f)
 
 
 def with_changes(cfg: dict, **dotted) -> dict:

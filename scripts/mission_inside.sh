@@ -15,6 +15,7 @@ elif [ "$MISSION" = "claw" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
+  case " ${GURDY4_RUN_FLAGS:-} " in *" claw_palm_stop "*) ARGS="$ARGS claw_palm_stop:=true";; esac
 else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
 WORLD=empty
 [ "$MISSION" = "vln" ] && WORLD=lab4_air                 # VLN dev run: the lab4_air rooms / doors / landmarks

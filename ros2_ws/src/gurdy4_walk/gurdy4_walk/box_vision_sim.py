@@ -70,9 +70,11 @@ def render(rcfg, base_xyz, rpy, box=None, opening=0.09, rng=None, noise=3.0, flo
     hh = C["housing_height"]
     objs.append((np.asarray(base_xyz) + R @ np.array([0.0, 0.0, C["mount_z"] - hh / 2]),
                  np.array([0.02, (C["max_opening"] + 0.02) / 2, hh / 2]), R, HOUSING_RGB))
-    for sgn in (1, -1):
-        fc = np.array([0.0, sgn * (opening / 2 + 0.004), C["mount_z"] - hh - C["finger_length"] / 2])
-        objs.append((np.asarray(base_xyz) + R @ fc, np.array([0.01, 0.004, C["finger_length"] / 2]), R, FINGER_RGB))
+    pad = C.get("pad", {"width": 0.02, "thickness": 0.008})     # robot.yaml claw.pad (the URDF finger box)
+    for sgn in (1, -1):                                          # finger_length: the variant's (claw_palm_stop: 36 mm)
+        fc = np.array([0.0, sgn * (opening / 2 + pad["thickness"] / 2), C["mount_z"] - hh - C["finger_length"] / 2])
+        objs.append((np.asarray(base_xyz) + R @ fc, np.array([pad["width"], pad["thickness"], C["finger_length"]]) / 2,
+                     R, FINGER_RGB))
     for c, half, Rb, rgb in objs:
         t, nrm = _ray_obb(o, d, c, half, Rb)
         sel = t < t_best

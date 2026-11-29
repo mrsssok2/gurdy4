@@ -150,5 +150,21 @@ def test_description_launch_bridge_and_scripts():
     sh = (ROOT / "scripts/claw_vision_test.sh").read_text()
     assert 'GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre belly_camera"' in sh and "NOT_BEFORE" in sh
     claw = (ROOT / "scripts/claw_mission_test.sh").read_text()        # held-out v2 runs this one: unchanged flags
-    assert re.search(r'GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre"\n', claw)
+    # unchanged apart from the optional palm stop (CLAW_PALM_STOP=1): never the camera
+    assert re.search(r'GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre(\$\{CLAW_PALM_STOP:\+ claw_palm_stop\})?"\n', claw)
     assert yaml.safe_load((ROOT / "config/flags.yaml").read_text())["belly_camera"] is False
+
+
+def test_renderer_follows_the_palm_stop_variant():
+    """The renderer draws the fingers from robot.yaml (claw.pad, claw.finger_length) of the run's variant: with the palm
+    stop (36 mm fingers) the finger pixels end higher; the default render is unchanged in size."""
+    from gurdy4_core.robot import apply_variants
+    from gurdy4_walk.box_vision_sim import FINGER_RGB
+    pv = apply_variants(RCFG, {"claw_palm_stop": True})
+    assert pv["claw"]["finger_length"] == 0.036 and RCFG["claw"]["finger_length"] == 0.060
+    box = dict(x=0.0, y=0.0, yaw=0.0)
+    def finger_px(cfg, h):                                       # the near-black finger pixels (box red, floor grey)
+        img = render(cfg, (0.0, 0.0, h), (0, 0, 0), box, opening=0.09, rng=np.random.default_rng(0), noise=0.0)
+        return int(np.sum(np.all(img.astype(int) < 255 * FINGER_RGB.max() + 25, axis=-1)))
+    assert finger_px(pv, 0.30) < finger_px(RCFG, 0.30)          # shorter fingers: fewer finger pixels from the hover
+    assert apply_variants(RCFG, {}) is RCFG                      # off: the same dict, nothing copied or changed

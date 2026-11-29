@@ -24,6 +24,21 @@ def load_robot(path: Path | str = ROBOT_YAML) -> dict:
     return yaml.safe_load(Path(path).read_text())
 
 
+def apply_variants(cfg: dict, flags: dict | None) -> dict:
+    """robot.yaml with the per-run geometry variants of the flags that are on (a copy; the file never changes).
+    claw_palm_stop: claw.finger_length and legs.poses.crouch from claw.palm_stop (the xacro takes claw_palm_stop:=true
+    for the same finger length)."""
+    import copy
+    if not (flags or {}).get("claw_palm_stop"):
+        return cfg
+    c = copy.deepcopy(cfg)
+    ps = c["claw"]["palm_stop"]
+    c["claw"]["finger_length"] = ps["finger_length"]
+    c["legs"]["poses"]["crouch"] = list(ps["crouch"])
+    c["claw"]["variant"] = "palm_stop"
+    return c
+
+
 def link_masses(cfg: dict) -> dict:
     """kind of link -> mass of ONE instance (e.g. 'femur' -> 0.035)."""
     out: dict = {}

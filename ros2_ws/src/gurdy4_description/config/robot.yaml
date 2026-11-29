@@ -96,6 +96,7 @@ claw:
   mount_z: -0.025                        # under the belly, at the body centre (payload under the CoM)
   housing_height: 0.025
   finger_length: 0.060
+  pad: {width: 0.020, thickness: 0.008}  # finger / pad collision box: x width, y thickness (m; was hard-coded in the xacro)
   max_opening: 0.090                     # m between pads (can 66 mm, mini toolbox 50 mm side)
   grip_force_n: 5.0
   finger_travel: 0.045                   # per finger (prismatic, mimic)
@@ -103,6 +104,17 @@ claw:
   # difference in gurdy4_control/CoupledGripperController at 500 Hz. Stability bounds for the 8 g finger:
   # kp <= 250 N/m, kd <= 1.0 N.s/m (test_claw_coupling.py). Estimate (a stand-in for a rigid rack).
   coupling: {kp: 150.0, kd: 0.5, rate_hz: 500}
+  # flag claw_palm_stop (default off; user decision 2026-11-29, INC-2026-11-29-11): the box tips about the pad line on
+  # 1-2 point contacts. Palm stop = the claw housing bottom (the palm, 50 mm below base_link) rests 2 mm over the box
+  # top at the close, so the box cannot pitch without lifting a corner into it. The 50 x 50 x 40 mm test box needs
+  # fingers shorter than the box height (36 mm: tips 6 mm above the floor) and a crouch 25.2 mm lower (body 92.0 mm
+  # above the floor; IK with the feet at the crouch footprint; offline checks in check_description.py). For one object
+  # height only: another height needs another crouch. The finger mass estimate is kept at 8 g (conservative).
+  palm_stop:
+    finger_length: 0.036
+    crouch: [0.0, -0.8237, 0.6759]
+    object_height_m: 0.040
+    palm_gap_m: 0.002
 
 sensors:
   lidar:  {xyz: [0.0, 0.0, 0.085], range: [0.05, 12.0], samples: 360, rate_hz: 10}

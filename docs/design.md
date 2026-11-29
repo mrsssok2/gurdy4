@@ -95,8 +95,8 @@ the thrust / 0.9 to cover guard losses. Forward flight is costed at hover power,
 | femur / tibia | 0.080 / 0.120 m, foot sphere r = 0.012 |
 | joint limits | hip yaw +-0.6, hip pitch +-1.2 (+ = femur tip down), knee -1.2 .. 1.6 rad |
 | poses [yaw, pitch, knee] | stand [0, 0, 0]; crouch [0, -0.45, 0.45]; land [0, 0.15, -0.15]; tall [0, 0.8, -0.8]; tuck [0, -1.1, 1.5] |
-| body height: stand / land / crouch | 0.152 / 0.164 / 0.117 m |
-| claw tip above the floor: stand / land / crouch | 0.042 / 0.054 / 0.007 m |
+| body height: stand / land / crouch | 0.152 / 0.164 / 0.117 m (palm stop crouch: 0.092 m) |
+| claw tip above the floor: stand / land / crouch | 0.042 / 0.054 / 0.007 m (palm stop, 36 mm fingers: 0.066 / 0.078 / 0.006 m) |
 | claw housing above the floor: tall | 0.159 m (clears a 15 cm object; check >= 0.155) |
 | 4-foot stance margin (CoM to the edge of the foot diamond) | 0.113 m |
 | CoM xy offset from the thrust centre (base_link) | 0.0000 m (was 2.7 mm before the battery moved aft) |
@@ -151,12 +151,17 @@ same pattern as Gurdy 3.0's `gurdy_control`.
 ## 4. Claw
 
 * **Mechanism:** a parallel jaw. One micro servo drives a rack-and-pinion. Opening 0-90 mm, about 5 N grip, 60 mm
-  fingers with rubber pads. Total 46 g (KST X12-508 servo). In the URDF it is two prismatic fingers on the same command; Gazebo mimic
+  fingers with rubber pads (pad 20 mm wide x 8 mm, robot.yaml `claw.pad`). Total 46 g (KST X12-508 servo). In the URDF it is two prismatic fingers on the same command; Gazebo mimic
   joints are not relied on.
 * **Placement:** on the body centre, so the payload hangs under the CoM (offset 0.0 mm since the battery moved aft; was 2.7-3.2 mm, checked). Carrying does not
   shift the CoM sideways, only down, which is stabilising.
-* **Reach:** crouched, the fingertips are 7 mm above the floor. That grips the lower 5 cm of a 5 cm box, a 66 mm can,
-  or a mini toolbox by its 50 mm side. Standing, a held object clears the floor by about 4 cm while walking.
+* **Reach:** crouched, the fingertips are 7 mm above the floor. That grips the lower 33 mm of the 40 mm test box, a 66 mm
+  can, or a mini toolbox by its 50 mm side.
+* **Palm stop (flag `claw_palm_stop`, off; offline checks only):** the box tips about the pad line on 1-2 point
+  contacts (INC-2026-11-29-11). Variant: 36 mm fingers and a crouch 25.2 mm lower ([0, -0.824, 0.676], body 92 mm), so
+  the claw housing bottom (the palm) is 2 mm over the 40 mm box top at the close and blocks the pitch. Tips 6 mm above
+  the floor, 34 mm of the face between the pads, planted leg loads 2.7x the ratings, leg sequence land <-> crouch
+  feasible; mass / T/W unchanged (finger mass estimate kept at 8 g). For one object height (40 mm) only. Standing, a held object clears the floor by about 4 cm while walking.
 * **Tall objects (S1 finding).** Standing, the claw housing is only about 10 cm above the floor, so the robot cannot get
   over a 12 cm can or a 15 cm extinguisher. The new `tall` pose (hip pitch +0.8) lifts the housing to 15.9 cm (check
   >= 15.5 cm). The robot steps or lands over the object in `tall`, then lowers to grip it.

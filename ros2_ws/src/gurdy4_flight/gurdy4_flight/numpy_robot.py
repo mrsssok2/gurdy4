@@ -103,8 +103,26 @@ class NumpyRobot:
             return o is not None and o.held
         p = self.m.p
         tol = (self.cfg["claw"]["max_opening"] - o.width) / 2.0
-        return (self.leg_pose == "crouch" and not self.legs_moving and self.m.contacts.sum() == 4
-                and math.hypot(o.x - p[0], o.y - p[1]) < tol)
+        if not (self.leg_pose == "crouch" and not self.legs_moving and self.m.contacts.sum() == 4
+                and math.hypot(o.x - p[0], o.y - p[1]) < tol):
+            return False
+        # body height of the commanded crouch from the URDF (this rigid-body model keeps its feet at one pose, so its
+        # own height does not follow the legs); the same function the Gazebo backend uses
+        if getattr(self, "_crouch_h", None) is None:
+            from gurdy4_flight.ros_robot import standing_heights
+            self._crouch_h = standing_heights(self.cfg)["crouch"]
+        return self.claw_heights_ok(self._crouch_h, o.height)
+
+    MIN_PAD_OVERLAP_M = 0.005
+
+    def claw_heights_ok(self, body_z, obj_h):
+        """Geometry of the close (body level): the finger tips above the floor and >= 5 mm below the object top, the
+        palm (claw housing bottom) not below the object top (it would press the box into the floor). Catches a finger
+        length / crouch mismatch offline (flag claw_palm_stop: 36 mm fingers, palm 2 mm over the 40 mm box)."""
+        C = self.cfg["claw"]
+        palm = body_z + C["mount_z"] - C["housing_height"]
+        tip = palm - C["finger_length"]
+        return 0.0 <= tip <= obj_h - self.MIN_PAD_OVERLAP_M and palm >= obj_h - 1e-4
 
     # ------------------------------------------------------------------ MockRobot interface
     def state(self) -> RobotState:
