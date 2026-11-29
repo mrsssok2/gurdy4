@@ -9,7 +9,12 @@ components:            # kg EACH x count; every item belongs to exactly one URDF
   # src: datasheet = maker / retailer spec sheet; testbench = independent thrust-stand page; estimate = no source (to weigh)
   # S1 parts pick 2026-11-27, sources in docs/parts.md
   frame_plates:      {mass: 0.100, link: base_link, src: estimate,  note: "custom carbon top + bottom plates, standoffs (5-inch frames ~100-120 g)"}
-  battery:           {mass: 0.232, link: base_link, src: datasheet, note: "CNHL Black Series V2.0 6S 1500 mAh 130C XT60, 232 g +-5 (33.3 Wh)"}
+  battery:           {mass: 0.232, link: base_link, src: datasheet, xyz: [-0.0170, 0.0, 0.0], note: "CNHL Black Series V2.0 6S 1500 mAh 130C XT60, 232 g +-5 (33.3 Wh)"}
+  # battery xyz (2026-11-29, INC-2026-11-29-05): mounted 17.0 mm AFT of the body centre so the CoM sits over the thrust
+  # centre (the rotor centre = base_link). The front sensors (OAK-D 61 g at +65 mm, down camera, flow) put the CoM 2.68 mm
+  # ahead of it; the Gazebo multicopter plugin allocates thrust about base_link, so equal thrusts pitched the body and
+  # the landings swung 11-29 mm. -0.0170 = -(2.676 mm x 1.4759 kg) / 0.232 kg. Placement only (mass unchanged); real
+  # quads are balanced the same way. Other components without xyz sit at their link origin.
   fc_imu_baro:       {mass: 0.007, link: base_link, src: datasheet, note: "Matek H743-SLIM (IMU, baro), 7 g"}
   esc_4in1:          {mass: 0.008, link: base_link, src: estimate,  note: "SpeedyBee BLS 50A 4-in-1, 3-6S (stack 13.8 g - FC 9.6 g = ~4 g inferred; +4 g wires)"}
   companion_sbc:     {mass: 0.016, link: base_link, src: estimate,  note: "Raspberry Pi Zero 2 W + heatsink (no weight found); bridges LiDAR / flow / OAK to ROS"}

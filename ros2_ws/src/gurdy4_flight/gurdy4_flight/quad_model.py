@@ -50,6 +50,7 @@ class QuadParams:
     tau_down: float
     guard_factor: float
     robot_cfg: dict = field(repr=False, default_factory=dict)
+    com_base: np.ndarray = field(default_factory=lambda: np.zeros(3))   # the CoM in base_link (body frame)
     lin_drag: float = 0.25             # N/(m/s), rotor induced drag (est.)
     cda: float = 0.04                  # m^2, body drag area (est.)
     ang_drag: float = 0.002            # N.m/(rad/s) (est.)
@@ -68,6 +69,13 @@ class QuadParams:
     def hover_thrust(self):
         return self.mass * G
 
+    @property
+    def rotor_pos_base(self):
+        """Rotor positions about base_link: the geometry the Gazebo multicopter plugin (comLinkName base_link) allocates
+        thrust with. The physics uses rotor_pos (about the true CoM); the difference is what pitched the body when the
+        CoM sat 2.68 mm ahead of base_link (INC-2026-11-29-05)."""
+        return self.rotor_pos + self.com_base
+
 
 def make_params(leg_pose="land", payload_kg=0.0, robot_cfg=None, model=None) -> QuadParams:
     cfg = robot_cfg or load_robot()
@@ -84,7 +92,8 @@ def make_params(leg_pose="land", payload_kg=0.0, robot_cfg=None, model=None) -> 
         foot_radius=cfg["legs"]["foot_radius"], claw_tcp=tcp - com,
         kf=r["max_thrust_n"] / r["max_rot_velocity"] ** 2, km=r["moment_constant"], w_max=r["max_rot_velocity"],
         tau_up=r["time_constant_up"], tau_down=r["time_constant_down"], guard_factor=r["guard_thrust_factor"],
-        robot_cfg=cfg, battery_wh=cfg["power"]["battery_wh"], avionics_w=cfg["power"]["avionics_w"])
+        robot_cfg=cfg, battery_wh=cfg["power"]["battery_wh"], avionics_w=cfg["power"]["avionics_w"],
+        com_base=np.asarray(com, float))
 
 
 def _skew(v):

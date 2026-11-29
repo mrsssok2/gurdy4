@@ -37,7 +37,7 @@ between walking and flying.
 |---|---|---|
 | frame + arms | 164 | carbon plates 100 (est.), 4 arms x 16 (est.) |
 | motors + props + guards | 286 | 4 x (T-Motor F90 1300KV 46.6 datasheet + Gemfan 7042 7 est. + guard 18 est.) |
-| battery | 232 | CNHL Black V2.0 6S 1500 mAh, 33.3 Wh (datasheet) |
+| battery | 232 | CNHL Black V2.0 6S 1500 mAh, 33.3 Wh (datasheet); mounted 17.0 mm aft of the body centre (balance, 3.1) |
 | avionics | 76 | Matek H743-SLIM 7 (ds), BLS 50A ESC 8 (est.), Pi Zero 2 W 16 (est.), wiring + BECs 45 (est.) |
 | legs (4 x 3 servos + links) | 560 | per leg: KST X12-508 yaw 20 + X15-1809 pitch 45 + **X15-1809 knee 45** (datasheets; was X12-508 20, see `knee_trade_study.md`), links 30 (est.) |
 | claw | 46 | KST X12-508 20 (ds) + housing 10 + 2 fingers x 8 (est.) |
@@ -98,12 +98,20 @@ the thrust / 0.9 to cover guard losses. Forward flight is costed at hover power,
 | body height: stand / land / crouch | 0.152 / 0.164 / 0.117 m |
 | claw tip above the floor: stand / land / crouch | 0.042 / 0.054 / 0.007 m |
 | claw housing above the floor: tall | 0.159 m (clears a 15 cm object; check >= 0.155) |
-| 4-foot stance margin (CoM to the edge of the foot diamond) | 0.112 m |
+| 4-foot stance margin (CoM to the edge of the foot diamond) | 0.113 m |
+| CoM xy offset from the thrust centre (base_link) | 0.0000 m (was 2.7 mm before the battery moved aft) |
 | footprint diameter (any yaw) | 0.492 m (7-inch rotor guards; feet 0.34 m); flight width 0.992 m fits 1.0 m doors |
 
 Legs sit **between the arms**. The offline check samples points along every leg in the land, tuck and stand poses
 and confirms that all of them are outside every prop disc (closest: 1.7 cm with the 7-inch props). With the legs under the arms the check
 fails (unit test).
+
+**Balance (2026-11-29, INC-2026-11-29-05):** the front sensors (OAK-D Lite 61 g at +65 mm, down camera, flow sensor)
+put the CoM 2.68 mm ahead of the rotor centre. The Gazebo multicopter plugin splits thrust about base_link, so equal
+thrusts pitched the body: a +x push that grows with thrust, which made the takeoff drift about 10 cm and the camera-guided
+landings swing 11-29 mm during the descent. The battery now sits 17.0 mm aft (robot.yaml `battery.xyz`; -2.676 mm x
+1476 g / 232 g), which puts the CoM over the rotor centre in every leg pose (< 0.01 mm; `tests/test_com_allocation.py`).
+Mass unchanged. The offline flight model now uses the plugin's thrust split too.
 
 ### 3.2 Loads and servos
 
@@ -145,7 +153,7 @@ same pattern as Gurdy 3.0's `gurdy_control`.
 * **Mechanism:** a parallel jaw. One micro servo drives a rack-and-pinion. Opening 0-90 mm, about 5 N grip, 60 mm
   fingers with rubber pads. Total 46 g (KST X12-508 servo). In the URDF it is two prismatic fingers on the same command; Gazebo mimic
   joints are not relied on.
-* **Placement:** on the body centre, so the payload hangs under the CoM (offset 3.2 mm, checked). Carrying does not
+* **Placement:** on the body centre, so the payload hangs under the CoM (offset 0.0 mm since the battery moved aft; was 2.7-3.2 mm, checked). Carrying does not
   shift the CoM sideways, only down, which is stabilising.
 * **Reach:** crouched, the fingertips are 7 mm above the floor. That grips the lower 5 cm of a 5 cm box, a 66 mm can,
   or a mini toolbox by its 50 mm side. Standing, a held object clears the floor by about 4 cm while walking.

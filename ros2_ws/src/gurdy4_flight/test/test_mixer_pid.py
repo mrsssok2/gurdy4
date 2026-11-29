@@ -216,15 +216,16 @@ def test_collective_bounded_by_acceleration_limit():
 
 def test_output_saturates_at_max_thrust_when_motors_are_too_weak():
     """Motors that can only lift 90 % of the weight (e.g. a dead battery): every motor command is clipped at f_max,
-    the busiest motor sits AT f_max, nothing goes NaN, and the robot stays on the floor. The sum is a bit under
-    N x f_max: the CoM is not exactly at the rotor centre, so the mixer keeps the torque balance (stays level) and
-    gives up collective (the saturation priority), instead of tipping over at full throttle."""
+    the busiest motor sits AT f_max, nothing goes NaN, and the robot stays on the floor. The mixer keeps the torque
+    balance (stays level) and gives up collective (the saturation priority) instead of tipping over at full throttle.
+    Reference = the controller's own split (the plugin's, about base_link, INC-2026-11-29-05); with the CoM over the
+    rotor centre the sum is N x f_max to within 0.01 %."""
     fmax = 0.9 * P.mass * G / N
     m = Vert1D(f_max=fmax).run(1.0, 5.0)
     T, fs = m.arr("T"), m.arr("fmax_seen")
     assert np.all(fs <= fmax + 1e-9) and np.all(np.isfinite(T))
     assert fs[-1] == pytest.approx(fmax, rel=1e-9)
-    f0 = Mixer(P.rotor_pos, P.rotor_dir, P.km).mix(P.mass * G, (0.0, 0.0, 0.0), 1e9)
+    f0 = Mixer(P.rotor_pos_base, P.rotor_dir, P.km).mix(P.mass * G, (0.0, 0.0, 0.0), 1e9)
     assert T[-1] == pytest.approx(fmax * f0.sum() / f0.max(), rel=1e-9)      # most collective with zero torque
     assert T[-1] > 0.96 * N * fmax
     assert np.max(m.arr("z")) == 0.0

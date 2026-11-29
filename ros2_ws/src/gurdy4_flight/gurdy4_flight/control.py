@@ -110,7 +110,9 @@ class VelocityController:
         self.P, self.g = P, gains or VelGains()
         self.mass = P.mass if mass_ctrl is None else mass_ctrl      # the plugin uses the model mass at load time
         self.J = P.J
-        self.mixer = Mixer(P.rotor_pos, P.rotor_dir, P.km)
+        # the plugin's thrust split: rotor positions about base_link (its comLinkName), NOT about the true CoM. With the
+        # true-CoM geometry the offline model hid the Gazebo landing swing of INC-2026-11-29-05 (CoM 2.68 mm ahead).
+        self.mixer = Mixer(getattr(P, "rotor_pos_base", P.rotor_pos), P.rotor_dir, P.km)
         self.frame = frame
         self.enabled = False
         self.v_cmd = np.zeros(3)
