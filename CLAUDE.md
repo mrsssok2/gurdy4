@@ -315,6 +315,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   desaturating integration (~0.17 m/s est.) and/or a decelerating final approach (~0.22 est.). Flag `sim_dt` (off): the
   loop passes the measured sim interval (replay tests on the viewing run's clock incl. the 430 ms tick); summaries list
   the effective flags. Full suite postponed (Gurdy 3.0 reruns need a quiet machine).
+* 2026-11-30 flag `vi_desaturate` (fix A, default off; vertical only: the horizontal version reopened INC-06 in replay) +
+  `sim_dt`, in Gazebo (`docs/results/2026-11-30b_vi_desaturate_simdt_heldout_v5.md`; suite 606 pass): dev first_flight /
+  mode_switch / claw all PASS; **held-out v5** (committed first, 8626b05): first_flight **3/3**, mode_switch **3/3**,
+  claw **2/3**. Touchdown now <= 0.195 m/s everywhere (claw land-over was 0.236-0.298). Claw try 1 lost the box:
+  the re-centre accepts any residual after 3 shifts (INC-2026-11-30-03; 11.2 mm left after the yaw hold used the budget,
+  closed 12.9 mm off along the pads, box pitched and slipped); fix proposed, not applied; v5 is spent. first_flight
+  uses neither flag (own controller). Both flags still default off: the user decides.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
