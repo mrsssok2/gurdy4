@@ -53,6 +53,14 @@ def load_tests(path=None, heldout=None):
     return T
 
 
+def effective_run_flags(extra, flags_file=None):
+    """The summary's run_flags: flags ON in config/flags.yaml (e.g. claw_palm_stop, on by default) + this run's extras.
+    It used to list only the extras, so the default-on palm stop did not appear in the viewing re-run's summary."""
+    from gurdy4_modes.config import FLAGS_YAML, load_yaml
+    on = {k for k, v in load_yaml(flags_file or FLAGS_YAML).items() if v}
+    return sorted(on | {k for k, v in (extra.items() if isinstance(extra, dict) else ((e, True) for e in extra)) if v})
+
+
 def heldout_label(env=None):
     """The summary's "heldout" field: the section load_tests() used, or False. One mapping (load_tests): the old
     copy in mission_test.py had no "3", so the held-out v3 summaries of 2026-11-29 said false (INC-2026-11-29-08)."""
@@ -170,11 +178,15 @@ class Recorder:
 def drive(robot, mm, mission, rec, seconds, dt=0.05, abort_when=None):
     """Run until the mission finished AND the robot is back on the ground (a failure in the air lands first)."""
     mission.start()
-    for _ in range(int(seconds / dt)):
+    elapsed, n, n_max = 0.0, 0, int(seconds / dt)
+    while n < n_max and elapsed < seconds - 1e-9:   # same budget as before: n_max ticks, or `seconds` of measured sim
+        n += 1
         robot.step(dt)
-        mm.tick(dt)
-        mission.tick(dt)
-        rec.sample(dt)
+        dts = getattr(robot, "last_dt", dt)       # nominal dt, or the measured sim interval (flag sim_dt, Gazebo)
+        mm.tick(dts)
+        mission.tick(dts)
+        rec.sample(dts)
+        elapsed += dts
         if abort_when and mission.status == "running" and abort_when(mm, robot):
             mission.abort("test abort in the air")
         if mission.finished and mm.mode in (Mode.STANDING, Mode.STOPPED):

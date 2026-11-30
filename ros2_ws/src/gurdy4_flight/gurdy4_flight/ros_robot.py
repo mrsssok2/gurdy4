@@ -530,7 +530,11 @@ class RosRobot:
     # ---------------------------------------------------------------- loop
     def step(self, dt):
         S = self.s
+        t_before = S.t
         S.wait(dt)
+        if self.flags.get("sim_dt") and S.t > t_before:
+            dt = S.t - t_before                       # flag sim_dt: the measured sim interval (wait() can overshoot)
+        self.last_dt = dt                             # what the mission loop passes on to the manager / mission / recorder
         if self.seq is not None:
             tg = self.seq.update(dt, self._q_meas())
             for i, q in enumerate(tg):
