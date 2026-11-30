@@ -309,7 +309,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   wall-clock time in the claw / re-centre / palm / grasp decisions, but every logic step ticks a fixed 0.05 s while
   `wait()` can overshoot in a slowed sim. Viewing re-run (trace kept) **PASS** (delivered 5.6 mm, touchdown **0.298 m/s**);
   sim vs loop clock +2.6 %, 3 long ticks up to 430 ms (one in the crouch leg sequence). The first failure did not repeat.
-* Next: the touchdown margin analysis (CPU); the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
+* 2026-11-30 touchdown margin ROOT-CAUSED (`docs/results/2026-11-30_touchdown_margin.md`, INC-2026-11-30-02): always the
+  empty land-over; the anti-windup freezes vi_z in both directions, so the descent runs at the plugin's 0.4 m/s clamp
+  (0.36-0.39 measured, not 0.30) and the 15 cm switch to 0.12 m/s is too late for its 0.36 s loop. Proposed (not applied):
+  desaturating integration (~0.17 m/s est.) and/or a decelerating final approach (~0.22 est.). Flag `sim_dt` (off): the
+  loop passes the measured sim interval (replay tests on the viewing run's clock incl. the 430 ms tick); summaries list
+  the effective flags. Full suite postponed (Gurdy 3.0 reruns need a quiet machine).
+* Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
 ## The user
