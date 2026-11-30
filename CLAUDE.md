@@ -307,7 +307,8 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   discarded in the container: root cause NOT found (INC-2026-11-30-01, partial). 2026-11-30: the viewer keeps its summary
   + trace in `results/viewing_only/claw_<stamp>/` (DRY=1 tested); the trace logs `sim_t` next to the loop clock. Audit: no
   wall-clock time in the claw / re-centre / palm / grasp decisions, but every logic step ticks a fixed 0.05 s while
-  `wait()` can overshoot in a slowed sim (drift not measured yet). One viewing re-run queued under the GPU lock.
+  `wait()` can overshoot in a slowed sim. Viewing re-run (trace kept) **PASS** (delivered 5.6 mm, touchdown **0.298 m/s**);
+  sim vs loop clock +2.6 %, 3 long ticks up to 430 ms (one in the crouch leg sequence). The first failure did not repeat.
 * Next: the touchdown margin analysis (CPU); the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
