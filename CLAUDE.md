@@ -303,6 +303,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   10-34 mm). User decision: **`claw_palm_stop` ON by default** (the one rule-2 exception, tests/test_repo.py DEFAULT_ON),
   guarded: any object height other than 40 mm (or unknown) is refused with the reason before anything moves.
   **Watch item (open): touchdown 0.287 / 0.285 m/s vs the 0.3 limit** (CPU analysis 2026-11-30, no threshold change).
+* 2026-11-29 19:33 GUI viewing run (palm stop on, not scored) FAILED in the grasp stage (never secured); its trace was
+  discarded in the container: root cause NOT found (INC-2026-11-30-01, partial). 2026-11-30: the viewer keeps its summary
+  + trace in `results/viewing_only/claw_<stamp>/` (DRY=1 tested); the trace logs `sim_t` next to the loop clock. Audit: no
+  wall-clock time in the claw / re-centre / palm / grasp decisions, but every logic step ticks a fixed 0.05 s while
+  `wait()` can overshoot in a slowed sim (drift not measured yet). One viewing re-run queued under the GPU lock.
 * Next: the touchdown margin analysis (CPU); the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
