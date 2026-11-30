@@ -172,13 +172,29 @@ class VelocityController:
         return self.mixer.mix(T, tau, f_max)
 
 
-def vel_integrator_step(vi, cmd, v, dt, yaw, kv, mass, max_lin_acc, max_lin_vel, ki=1.5, lim=0.5):
+def _excess(sent_h, v_h, kv, mass, vmax, amax):
+    """Per heading axis: how far the plugin clips what is sent (velocity beyond vmax, m/s; acceleration beyond amax
+    expressed as m/s of velocity error)."""
+    ev = np.maximum(0.0, np.abs(sent_h) - vmax)
+    ea = np.maximum(0.0, np.abs(np.asarray(kv, float) * (np.clip(sent_h, -vmax, vmax) - v_h) / mass) - amax) * mass / np.asarray(kv, float)
+    return ev + ea
+
+
+def vel_integrator_step(vi, cmd, v, dt, yaw, kv, mass, max_lin_acc, max_lin_vel, ki=1.5, lim=0.5, desaturate=False):
     """The flight node's velocity integrator (it sends cmd + vi to the plugin, whose velocity loop has no integrator)
     with ANTI-WINDUP (INC-2026-11-29-06): it does not integrate on an axis group while the plugin clips what is sent,
     i.e. the heading-frame velocity is beyond <maximumLinearVelocity> or the resulting acceleration kv (sent - v) / m
     is at <maximumLinearAcceleration>. Horizontal x / y freeze together (the clip is per heading axis, vi is in the
     world frame); z on its own. Without it vi reached 0.43-0.45 m/s on a 0.8 m/s "fly to" (Gazebo claw held-out v2 on
     the balanced robot) and still held ~0.2 m/s when the land-over started, which drove the body away from the target.
+
+    desaturate (flag vi_desaturate, INC-2026-11-30-02): the clipped VERTICAL axis still integrates when that step REDUCES
+    the clip (conditional integration), so a vi_z that pushed cmd + vi to the clamp can unwind. Vertical only: a
+    horizontal version (x / y freeze together, vi is in the world frame) let the unclipped axis keep growing while the
+    clipped one unwound and reopened the fly-to windup in the held-out v2 replays (0.53 vs 0.16 m/s); horizontal stays
+    exactly as before. Without it vi_z froze at -0.10
+    on every land-over descent (cmd -0.30 + vi = -0.40 = the 0.4 m/s vertical clamp) and the body came down at
+    0.36-0.39 m/s: touchdown 0.285-0.298 against the 0.3 limit.
 
     -> (vi, drive, saturated): drive = |ki (cmd - v)| horizontal (m/s^2, how fast vi WOULD change: the settle gate
     before a landing uses it), saturated = the horizontal clip was active."""
@@ -194,6 +210,13 @@ def vel_integrator_step(vi, cmd, v, dt, yaw, kv, mass, max_lin_acc, max_lin_vel,
     sat_xy = bool(sat[0] or sat[1])
     free = np.array([not sat_xy, not sat_xy, not bool(sat[2])], float)
     e = np.asarray(cmd, float) - np.asarray(v, float)
+    if desaturate and sat[2]:
+        amax = np.asarray(max_lin_acc, float)
+        cand = np.clip(vi + ki * e * dt, -lim, lim)
+        x0 = _excess(sent_h, v_h, kv, mass, vmax, amax)
+        x1 = _excess(Rh @ (np.asarray(cmd, float) + cand), v_h, kv, mass, vmax, amax)
+        if sat[2] and x1[2] < x0[2] - 1e-12:                    # vertical only (see above)
+            free[2] = 1.0
     vi = np.clip(vi + ki * e * dt * free, -lim, lim)
     return vi, float(math.hypot(ki * e[0], ki * e[1])), sat_xy
 

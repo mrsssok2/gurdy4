@@ -427,7 +427,8 @@ class RosRobot:
         sp = self.rcfg["speeds"]
         return vel_integrator_step(self.vi, self.cmd, S.v, dt, S.rpy[2], self._vg.velocity,
                                    total_mass(self.rcfg) + st.payload_kg, self._vg.max_lin_acc,
-                                   (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]), ki=self.ki_v)
+                                   (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]), ki=self.ki_v,
+                                   desaturate=bool(self.flags.get("vi_desaturate")))
 
     def flight_settled(self, drive_max: float) -> bool:
         """The velocity integrator is at rest: |ki (cmd - v)| <= drive_max horizontally and nothing is clipped."""

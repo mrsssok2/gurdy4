@@ -7,6 +7,9 @@
 set -euo pipefail
 gz_test_main() {
   local NAME="$1"; shift
+  # GURDY4_EXTRA_FLAGS="vi_desaturate sim_dt": extra flags for THIS run (offline dry run + Gazebo), appended to the
+  # script's own GURDY4_RUN_FLAGS; config/flags.yaml is never changed by a run
+  export GURDY4_RUN_FLAGS="${GURDY4_RUN_FLAGS:-}${GURDY4_EXTRA_FLAGS:+ $GURDY4_EXTRA_FLAGS}"
   local MISSION="$1"
   cd "$(dirname "${BASH_SOURCE[0]}")/.."
   local REPO="$PWD" IMAGE="${IMAGE:-gurdy2/ros:jazzy}"

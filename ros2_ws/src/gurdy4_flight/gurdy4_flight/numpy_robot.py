@@ -353,7 +353,8 @@ class NumpyRobot:
                         sp = self.cfg["speeds"]
                         self.vi, self.vi_drive, self.vi_sat = vel_integrator_step(
                             self.vi, self.cmd, m.v, dt * self.div, math.atan2(m.R[1, 0], m.R[0, 0]), self.vg.velocity,
-                            m.P.mass, self.vg.max_lin_acc, (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]), ki=self.ki_v)
+                            m.P.mass, self.vg.max_lin_acc, (sp["fly_mps"], sp["fly_mps"], sp["climb_mps"]), ki=self.ki_v,
+                            desaturate=bool(self.flags.get("vi_desaturate")))
                     else:
                         self.vi_drive, self.vi_sat = 0.0, False
                     vw = self.cmd + self.vi
