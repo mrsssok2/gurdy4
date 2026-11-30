@@ -327,7 +327,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   separate 4-shift squaring budget (4 of 7 passing Gazebo runs had ended 4-6 mm off on the old 3-shift budget); a
   pre-close check refuses an object centre beyond the pad half-width (10 mm) along the pads. Replay tests on the v5 try-1
   trace (`tests/test_recentre_budget.py`). **Held-out v6** (claw only: box (2.0, 1.8), home (-0.8, -1.2)) committed
-  before any run (`scripts/heldout_claw_v6.sh`, default flags, sim_dt off). NOT RUN in Gazebo yet.
+  before any run (`scripts/heldout_claw_v6.sh`, default flags, sim_dt off). Gazebo (`docs/results/2026-11-30c_recentre_fix_heldout_v6.md`):
+  claw dev PASS, **held-out v6 3/3 PASS** (landing 2.3 mm mean, 0.4-4.1; delivered 5.3 mm, 3.3-7.1; touchdown 0.171 m/s,
+  0.169-0.175); re-centre within 3 mm every time (incl. a -6.7 deg crouch); refusals shown only offline. Watch: 5.6 mm
+  box sink on the ground in v6 try 3 (pitch 2.6 deg), unexplained.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
