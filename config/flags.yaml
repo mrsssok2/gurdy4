@@ -24,15 +24,16 @@ gentle_crawl: false            # walking gait preset "gentle" or "gentle25" (rl/
                                # 0.043 m/s (turning: hip yaw 54 %). docs/gait_torque_study.md. Also: the Gazebo mission stack
                                # walks with the scripted gentle25 crawl (gurdy4_walk/crawl_gait.py) instead of teleports on
                                # joint-controlled legs; on per run in scripts/walk_check_test.sh
-claw_palm_stop: true           # ON BY DEFAULT (user decision 2026-11-29, after held-out v4 3/3 in Gazebo; the one documented
+claw_palm_stop: true           # ON BY DEFAULT (user decision 2026-11-29, after held-out v4 3/3 in Gazebo; a documented
                                # exception to "every flag off", tests/test_repo.py). Palm stop: fingers 36 mm, re-centre at a
                                # 6 mm palm gap then lower 4 mm, the claw housing over the 40 mm box top so it cannot pitch about
                                # the pad line (INC-2026-11-29-11 / -12; robot.yaml claw.palm_stop, xacro / launch
                                # claw_palm_stop:=true). Set for ONE object height (40 mm): any other or unknown height is
                                # refused with the reason (missions.PalmStopCheck)
-vi_desaturate: false           # velocity-integrator anti-windup integrates while clipped when that REDUCES the clip
-                               # (INC-2026-11-30-02: vi_z froze at -0.10, the land-over descent ran at the 0.4 m/s clamp,
-                               # touchdown 0.285-0.298 vs 0.3). Affects every flight. Offline tests only so far
+vi_desaturate: true            # ON BY DEFAULT (user decision 2026-11-30, after held-out v5 in Gazebo: first_flight 3/3,
+                               # mode_switch 3/3, claw 2/3 (the failure was the re-centre, INC-2026-11-30-03); touchdown
+                               # <= 0.195 m/s, was 0.285-0.298). Velocity-integrator anti-windup: the VERTICAL axis
+                               # integrates while clipped when that REDUCES the clip (INC-2026-11-30-02); horizontal unchanged
 sim_dt: false                  # the mission loop passes the MEASURED sim interval of each step (S.t after wait() minus
                                # before) to the robot, manager, mission, claw and recorder instead of the nominal 0.05 s
                                # (wait() overshoots in a slowed sim: GUI viewing run 2026-11-30, ticks up to 430 ms,

@@ -32,8 +32,11 @@ def step(vi, cmd, v, desat, yaw=0.0, dt=0.05):
                                desaturate=desat)
 
 
-def test_flag_default_off():
-    assert yaml.safe_load((ROOT / "config/flags.yaml").read_text())["vi_desaturate"] is False
+def test_flag_default_on_and_sim_dt_off():
+    """User decision 2026-11-30 after held-out v5: vi_desaturate ON by default (a documented DEFAULT_ON exception),
+    sim_dt stays off."""
+    f = yaml.safe_load((ROOT / "config/flags.yaml").read_text())
+    assert f["vi_desaturate"] is True and f["sim_dt"] is False
 
 
 def test_unit_unwinds_toward_the_clamp_but_never_winds_further():

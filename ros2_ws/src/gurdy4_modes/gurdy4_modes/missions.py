@@ -314,28 +314,63 @@ class Locate(Step):
         return True
 
 
+def claw_offset(c):
+    """The object's offset from the claw TCP in the body frame (x along the pads, y the closing direction)."""
+    from gurdy4_walk.recentre import offset_body
+    r = c.mm.robot
+    oxy = r.object_xy() if hasattr(r, "object_xy") else None
+    if oxy is None:
+        raise StepFailed("object position unknown (not seen)")
+    s = r.state()
+    yaw = r.yaw() if hasattr(r, "yaw") else 0.0
+    return offset_body((s.x, s.y), yaw, oxy, getattr(r, "tcp_body_xy", (0.0, 0.0)))
+
+
+class PreCloseCheck(Step):
+    """Last check before the claw closes (INC-2026-11-30-03): the object's centre must lie within the pads' width along
+    the pads (body x; robot.yaml claw.pad.width). Otherwise the whole grip patch sits on one side of the object's centre
+    of mass, gravity pitches it about the pad line (held-out v5 try 1: 12.9 mm off, box tipped 13 deg and fell out in
+    the climb). Refuses with the reason; never closes on it."""
+    name: str = "pre-close check: object within the pad width"
+
+    def start(self, c):
+        from gurdy4_walk.recentre import FINGER_HALF_W
+        r = c.mm.robot
+        rc = getattr(r, "rcfg", None) or getattr(r, "cfg", None) or {}
+        half = rc.get("claw", {}).get("pad", {}).get("width", 2 * FINGER_HALF_W) / 2 if isinstance(rc, dict) \
+            else FINGER_HALF_W
+        e = claw_offset(c)
+        if abs(e[0]) > half:
+            raise StepFailed(f"object centre {e[0] * 1000:+.1f} mm off the claw along the pads (the pads are "
+                             f"{2 * half * 1000:.0f} mm wide): refusing to close, the grip would sit on one side of it")
+        return Result(True)
+
+    def done(self, c):
+        return True
+
+
 @dataclass
 class Recentre(Step):
     """Flag claw_recentre: after the crouch, move the body (all feet planted, IK) until the claw is over the object.
     Closed loop: measure the object offset (robot.object_xy(): Gazebo box pose = the 'object seen' stand-in; the down
     camera on the robot), shift, re-measure; at most `iters` shifts. Held-out run 20261128_051223: the crouch drifted
     the body 27 mm, the box ended 34.5 mm from the claw and was never secured."""
-    max_iters: int = 3
+    # INC-2026-11-30-03: the step used to return "done" after max_iters shifts WHATEVER the residual (held-out v5 try 1
+    # closed 12.9 mm off along the pads and lost the box). It now ends only within TOL_M (and YAW_TOL with the palm
+    # stop) or fails with the reason. Each Gazebo shift removes only about half the offset (planted feet creep back: 4 of
+    # 7 passing palm-stop runs ended 4-6 mm off on the old 3-shift budget), so the position budget is 6 shifts, and
+    # squaring up (a yaw step clamped at MAX_YAW_STEP) has its own budget instead of eating the position shifts.
+    max_iters: int = 6              # position shifts
+    max_yaw_iters: int = 4          # palm stop: squaring-up shifts (|yaw error| > MAX_YAW_STEP), 4 x 4 deg
     timeout_s: float = 8.0
     name: str = "re-centre over the object"
 
     def _err(self, c):
-        from gurdy4_walk.recentre import offset_body
-        r = c.mm.robot
-        oxy = r.object_xy() if hasattr(r, "object_xy") else None
-        if oxy is None:
-            raise StepFailed("object position unknown (not seen)")
-        s = r.state()
-        yaw = r.yaw() if hasattr(r, "yaw") else 0.0
-        return offset_body((s.x, s.y), yaw, oxy, getattr(r, "tcp_body_xy", (0.0, 0.0)))
+        return claw_offset(c)
 
     def start(self, c):
         self.n = 0
+        self.n_yaw = 0
         self.history = []
         self.yaw_history = []
         # palm stop (INC-2026-11-29-12): the re-centre also holds the body square to the box (its yaw mod 90 deg if the
@@ -366,8 +401,19 @@ class Recentre(Step):
         dy = self._dyaw(c)
         self.history.append(float(np.hypot(*e)))
         self.yaw_history.append(dy)
-        if (np.hypot(*e) <= TOL_M and abs(dy) <= YAW_TOL) or self.n >= self.max_iters:
+        if np.hypot(*e) <= TOL_M and abs(dy) <= YAW_TOL:
             return True
+        squaring = self.hold_yaw and abs(dy) > MAX_YAW_STEP
+        if squaring and self.n_yaw < self.max_yaw_iters:
+            self.n_yaw += 1
+        elif self.n < self.max_iters:
+            self.n += 1
+        else:                                          # never close on a residual: say what is left (INC-2026-11-30-03)
+            raise StepFailed(
+                f"cannot re-centre: the claw is still {np.hypot(*e) * 1000:.1f} mm from the object (tolerance "
+                f"{TOL_M * 1000:.0f} mm)" + (f", body {np.degrees(dy):+.1f} deg off square (tolerance "
+                                             f"{np.degrees(YAW_TOL):.0f} deg)" if self.hold_yaw else "")
+                + f" after {self.n} position + {self.n_yaw} squaring shifts: not closing the claw")
         from gurdy4_walk.recentre import MAX_SHIFT_M
         n = float(np.hypot(*e))
         if n > 0.95 * MAX_SHIFT_M:                     # clamp each step; the loop closes the rest (joint limits checked)
@@ -379,7 +425,6 @@ class Recentre(Step):
             res = r.shift_body(float(e[0]), float(e[1]))
         if not res:
             raise StepFailed(f"cannot re-centre: {res.reason}")
-        self.n += 1
         return False
 
 
@@ -584,6 +629,8 @@ def claw_mission(ctx: Ctx, obj_name: str, obj_xy: tuple, home_xy: tuple, alt: fl
         steps.append(Recentre())
     if ctx.mm.flags.get("claw_palm_stop"):
         steps.append(LowerToPalm())
+    if ctx.mm.flags.get("claw_recentre"):              # the object position is known: last check before the close
+        steps.append(PreCloseCheck())
     steps += [ClawCmd("close"), Legs("land"), WaitStable(), Takeoff(alt), FlyTo(hx, hy, alt),
               Land(hx, hy), ClawCmd("release"), Legs("stand")]
     return Mission(ctx, steps, CLAW_MISSION_FLAGS)

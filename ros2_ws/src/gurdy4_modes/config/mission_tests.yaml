@@ -131,3 +131,12 @@ heldout_v5:
     start: [0.0, 0.0]
     home: [-1.5, 0.3]
     object: {name: box, x: 0.3, y: -2.2, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place (-y axis)
+# HELD-OUT v6 (claw only), COMMITTED 2026-11-30 BEFORE ANY RUN of it and before any Gazebo run of the re-centre fix
+# (INC-2026-11-30-03: tolerance enforced, separate squaring budget, pre-close pad check). Defaults: claw_palm_stop and
+# vi_desaturate ON (flags.yaml), sim_dt OFF. Never tuned on. Selected with GURDY4_HELDOUT=6 (scripts/heldout_claw_v6.sh).
+# Pass thresholds = the dev claw block, unchanged.
+heldout_v6:
+  claw_mission:
+    start: [0.0, 0.0]
+    home: [-0.8, -1.2]
+    object: {name: box, x: 2.0, y: 1.8, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place (+x +y)

@@ -322,6 +322,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   the re-centre accepts any residual after 3 shifts (INC-2026-11-30-03; 11.2 mm left after the yaw hold used the budget,
   closed 12.9 mm off along the pads, box pitched and slipped); fix proposed, not applied; v5 is spent. first_flight
   uses neither flag (own controller). Both flags still default off: the user decides.
+* 2026-11-30 user decision: **`vi_desaturate` ON by default** (second DEFAULT_ON exception), `sim_dt` stays off.
+  Re-centre fix (INC-2026-11-30-03): it ends only within 3 mm / 1 deg or FAILS with the reason; 6 position shifts + a
+  separate 4-shift squaring budget (4 of 7 passing Gazebo runs had ended 4-6 mm off on the old 3-shift budget); a
+  pre-close check refuses an object centre beyond the pad half-width (10 mm) along the pads. Replay tests on the v5 try-1
+  trace (`tests/test_recentre_budget.py`). **Held-out v6** (claw only: box (2.0, 1.8), home (-0.8, -1.2)) committed
+  before any run (`scripts/heldout_claw_v6.sh`, default flags, sim_dt off). NOT RUN in Gazebo yet.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -333,7 +339,7 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 1. **Held-out tests are committed before they are run**, and never tuned on. Dev runs: **1 run on a small set**.
    Held-out: **3 runs at the end**, reported with the mean, the range, and failures with root causes.
 2. **Every new feature sits behind a flag that is off by default** (`config/flags.yaml`; `tests/test_repo.py` checks
-   that every flag is off, except the listed DEFAULT_ON exceptions: `claw_palm_stop`, held-out v4 passed + user agreed 2026-11-29). Turn flags on per run or test, never in the file, until the held-out test has passed and
+   that every flag is off, except the listed DEFAULT_ON exceptions: `claw_palm_stop` (held-out v4 passed + user agreed 2026-11-29) and `vi_desaturate` (held-out v5 + user agreed 2026-11-30)). Turn flags on per run or test, never in the file, until the held-out test has passed and
    the user agrees.
 3. **One heavy GPU job at a time across ALL projects** (Gurdy 3.0 and others share the 6 GB RTX 4050 and Ollama).
    Every gurdy4 Gazebo / GPU script takes the shared lock **`~/projects/.gpu_lock`** for its WHOLE run and waits on

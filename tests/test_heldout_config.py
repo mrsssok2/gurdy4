@@ -204,3 +204,37 @@ def test_heldout_v5_script_honours_dry_and_runs_the_flags_under_test(tmp_path):
                        capture_output=True, text=True, timeout=30)
     assert p.returncode == 0 and p.stdout.count("PASS 5 vi_desaturate sim_dt DRY=1") == 3 and "LOCK_TAKEN" not in p.stdout
     assert not (tmp_path / "results").exists()
+
+
+def test_heldout_v6_is_new_claw_only_keeps_the_thresholds():
+    """Committed 2026-11-30 BEFORE any run of it and before any Gazebo run of the re-centre fix (INC-2026-11-30-03)."""
+    sets = [load_tests(heldout=h) for h in (False, "1", "2", "3", "4", "5")]
+    v6 = load_tests(heldout="6")
+    o = lambda T: (T["claw_mission"]["object"]["x"], T["claw_mission"]["object"]["y"])  # noqa: E731
+    assert o(v6) not in [o(T) for T in sets] and v6["claw_mission"]["home"] not in [T["claw_mission"]["home"] for T in sets]
+    assert v6["claw_mission"]["object"]["height_m"] == 0.04
+    assert v6["claw_mission"]["pass"] == sets[0]["claw_mission"]["pass"] and "pass" not in v6["heldout_v6"]["claw_mission"]
+    assert set(v6["heldout_v6"]) == {"claw_mission"}
+    x0, y0, x1, y1 = v6["world"]["rooms"]["arena"]
+    assert all(x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4 for x, y in (o(v6), v6["claw_mission"]["home"]))
+
+
+def test_heldout_v6_script_honours_dry_and_runs_default_flags_without_sim_dt(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    s = (ROOT / "scripts/heldout_claw_v6.sh").read_text()
+    assert "GURDY4_HELDOUT=6" in s and "gurdy4_gpu_lock heldout_claw_v6" in s and "unset GURDY4_EXTRA_FLAGS" in s
+    assert "sim_dt" not in s.split("unset GURDY4_EXTRA_FLAGS")[1].split("\n", 1)[1]
+    assert s.index('if [ "${DRY:-0}" = "1" ]') < s.index("gurdy4_gpu_lock heldout_claw_v6")
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/heldout_claw_v6.sh", tmp_path / "scripts/heldout_claw_v6.sh")
+    (tmp_path / "scripts/lib_gpu_lock.sh").write_text('gurdy4_gpu_lock() { echo LOCK_TAKEN; exit 99; }\n')
+    (tmp_path / "scripts/claw_mission_test.sh").write_text(
+        '#!/usr/bin/env bash\necho "offline dry run: PASS $GURDY4_HELDOUT [${GURDY4_EXTRA_FLAGS:-}] DRY=$DRY"\n')
+    os.chmod(tmp_path / "scripts/claw_mission_test.sh", 0o755)
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v6.sh")],
+                       env={**os.environ, "DRY": "1", "GURDY4_EXTRA_FLAGS": "sim_dt"}, capture_output=True, text=True,
+                       timeout=30)
+    assert p.returncode == 0 and "PASS 6 [] DRY=1" in p.stdout and "LOCK_TAKEN" not in p.stdout
+    assert not (tmp_path / "results").exists()

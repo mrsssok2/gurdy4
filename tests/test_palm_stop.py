@@ -262,7 +262,8 @@ def test_mission_lowers_to_the_palm_after_the_recentre_only_with_the_flag():
         mm = SimpleNamespace(flags=flags)
         return [type(s).__name__ for s in claw_mission(Ctx(mm=mm), "box", (1.5, 0.0), (0.0, 0.0)).steps]
     on = steps({"claw_recentre": True, "claw_palm_stop": True})
-    assert on.index("Recentre") + 1 == on.index("LowerToPalm") and on[on.index("LowerToPalm") + 1] == "ClawCmd"
+    assert on.index("Recentre") + 1 == on.index("LowerToPalm") and on[on.index("LowerToPalm") + 1] == "PreCloseCheck"
+    assert on[on.index("PreCloseCheck") + 1] == "ClawCmd"                 # INC-2026-11-30-03: the last check before it
     assert "LowerToPalm" not in steps({"claw_recentre": True})
 
 

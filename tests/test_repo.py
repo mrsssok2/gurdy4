@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # here with that evidence (and documented in config/flags.yaml + CLAUDE.md).
 DEFAULT_ON = {
     "claw_palm_stop": "held-out v4 3/3 in Gazebo 2026-11-29 (scripts/heldout_claw_v4.sh); user agreed 2026-11-29",
+    "vi_desaturate": "held-out v5 in Gazebo 2026-11-30 (first_flight 3/3, mode_switch 3/3, claw 2/3: re-centre "
+                     "defect INC-2026-11-30-03); user agreed 2026-11-30 (sim_dt stays off)",
 }
 
 
