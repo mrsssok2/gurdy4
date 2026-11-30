@@ -3,12 +3,23 @@
 # the robot from a low side offset (leg height, so the claw and the legs are visible under the rotors).
 #   fly to the box -> land over it -> crouch -> re-centre -> lower to the palm -> grab (coupled fingers) -> take off ->
 #   fly home -> land -> release -> stand. Same flags as scripts/claw_mission_test.sh (palm stop follows config/flags.yaml).
-# Image gurdy2/ros:jazzy used read-only (docker run --rm). The mission's own outputs go to /tmp in the container
-# (discarded). GUI screenshots (~4 per second) go to $FRAMES_DIR (default results/viewing_only/claw_frames, gitignored)
-# for the GIF:  scripts/make_gif.sh <frames dir> docs/media/claw_mission.gif
-#   scripts/view_claw_mission.sh        |   close early: docker stop gurdy4_view
+# Image gurdy2/ros:jazzy used read-only (docker run --rm). The mission's summary + trace are KEPT in $OUT_DIR
+# (default results/viewing_only/claw_<UTC stamp>, gitignored; they used to go to /tmp in the container and were lost
+# when a viewing run failed: INC-2026-11-30-01). GUI screenshots (~4 per second) go to $FRAMES_DIR (default
+# results/viewing_only/claw_frames) for the GIF:  scripts/make_gif.sh <frames dir> docs/media/claw_mission.gif
+#   scripts/view_claw_mission.sh        |   DRY=1: the offline dry run into $OUT_DIR only (no lock, no Docker, no GUI)
+#   close early: docker stop gurdy4_view
 set -euo pipefail
 cd "$(dirname "$0")/.."
+OUT_REL="${OUT_DIR:-results/viewing_only/claw_$(date -u +%Y%m%d_%H%M%S)}"
+mkdir -p "$OUT_REL"
+if [ "${DRY:-0}" = "1" ]; then                 # honoured BEFORE the lock, Docker or the frames dir
+  PY="${PY:-$HOME/projects/.venv-gurdy3/bin/python}"; [ -x "$PY" ] || PY=".venv/bin/python"
+  echo "[view] DRY=1: offline dry run of the viewing mission -> $OUT_REL (no lock, no Docker, no GUI)"
+  GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre" "$PY" scripts/mission_test.py --mission claw --offline \
+    --out "$OUT_REL" > "$OUT_REL/run.log" 2>&1; rc=$?
+  grep -E "^# " "$OUT_REL/run.log" | head -1; echo "[view] kept: $(ls "$OUT_REL" | tr '\n' ' ')"; exit $rc
+fi
 FRAMES_DIR="${FRAMES_DIR:-$PWD/results/viewing_only/claw_frames}"
 rm -rf "$FRAMES_DIR"; mkdir -p "$FRAMES_DIR"
 AVAIL=$(free -m | awk '/^Mem:/ {print $7}')
@@ -22,7 +33,7 @@ docker run --rm --init --name gurdy4_view --memory 5g \
   -e ROS_DOMAIN_ID=47 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_PARTITION=gurdy4_view \
   -e GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre" \
   -v /mnt/wslg:/mnt/wslg -v /mnt/wslg/.X11-unix:/tmp/.X11-unix -v /usr/lib/wsl:/usr/lib/wsl:ro --device /dev/dxg \
-  -v "$FRAMES_DIR":/frames \
+  -v "$FRAMES_DIR":/frames -e VIEW_OUT="$OUT_REL" \
   -v "$PWD":/home/ubuntu/gurdy4 -w /home/ubuntu/gurdy4 gurdy2/ros:jazzy bash -c '
 set +u; source /opt/ros/jazzy/setup.bash
 echo "[view] building (gurdy4_control is C++: about 1-2 min the first time)"
@@ -45,7 +56,9 @@ echo "[view] 12 s to arrange the window / start your screen recording..."; sleep
     --req "data: \"/frames\"" > /dev/null 2>&1; sleep 0.25; done ) &
 SHOT=$!
 echo "[view] claw mission: fly to the box, land over it, grab, fly home, land, release, stand"
-python3 scripts/mission_test.py --mission claw --out /tmp/view/claw | grep -E "^# |completed|delivered|secured"
+python3 scripts/mission_test.py --mission claw --out "$VIEW_OUT" > "$VIEW_OUT/mission.log" 2>&1
+grep -E "^# |completed|delivered|secured" "$VIEW_OUT/mission.log"
+echo "[view] kept: $VIEW_OUT (summary.json, trace_claw.csv, mission.log)"
 kill $SHOT 2>/dev/null
 cp -n /home/ubuntu/.gz/gui/pictures/*.png /frames/ 2>/dev/null || true
 echo "[view] screenshots: $(ls /frames | wc -l)"

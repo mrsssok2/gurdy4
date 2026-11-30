@@ -314,3 +314,30 @@ def test_gazebo_scripts_follow_the_effective_flag():
     view = (ROOT / "scripts/view_claw_mission.sh").read_text()
     assert "config/flags.yaml" in inside and 'ARGS="$ARGS claw_palm_stop:=true"' in inside
     assert "config/flags.yaml" in view and "claw_palm_stop:=$PALM" in view and "claw_recentre" in view
+
+
+# ------------------------------------------------------------------ INC-2026-11-30-01: the viewing run left no trace
+def test_viewer_keeps_its_summary_and_trace_and_honours_dry(tmp_path):
+    import os
+    import subprocess
+    view = (ROOT / "scripts/view_claw_mission.sh").read_text()
+    assert "/tmp/view" not in view and '--out "$VIEW_OUT"' in view and 'VIEW_OUT="$OUT_REL"' in view
+    assert view.index('if [ "${DRY:-0}" = "1" ]') < view.index("gurdy4_gpu_lock")     # DRY before any lock / Docker
+    out = tmp_path / "view_dry"
+    p = subprocess.run(["bash", str(ROOT / "scripts/view_claw_mission.sh")], cwd=ROOT, capture_output=True, text=True,
+                       env={**os.environ, "DRY": "1", "OUT_DIR": str(out)}, timeout=600)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (out / "summary.json").exists() and (out / "trace_claw.csv").exists() and "LOCK" not in p.stdout
+
+
+def test_trace_logs_the_sim_clock_next_to_the_loop_clock():
+    """The mission loop ticks a nominal 0.05 s; sim_t is the simulator's clock, logged to measure any drift."""
+    from types import SimpleNamespace
+    sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight/test"))
+    from test_ros_robot_logic import CFG, FLAGS, FakeSession  # noqa: E402
+    from gurdy4_flight.ros_robot import RosRobot
+    from gurdy4_modes.mock import MockWorld
+    s = FakeSession()
+    r = RosRobot(s, CFG, FLAGS, RCFG, MockWorld(), (0.0, 0.0))
+    s.t = 12.34
+    assert r.trace_extra()["sim_t"] == pytest.approx(12.34)

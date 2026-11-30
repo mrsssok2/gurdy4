@@ -341,7 +341,10 @@ class RosRobot:
     def trace_extra(self):
         """Gazebo-only columns for trace.csv: base pose, per-foot heights, all joints, box pose, finger speed."""
         S = self.s
-        d = {"base_z": S.p[2], "yaw": S.rpy[2]}
+        # sim_t = the simulator clock; the trace's t is the mission loop's clock (n x the nominal 0.05 s tick). They drift
+        # apart if wait() overshoots in a slowed / bursty sim (GUI viewing run 2026-11-29, INC-2026-11-30-01): logged so
+        # the drift can be measured, nothing uses it
+        d = {"sim_t": float(S.t), "base_z": S.p[2], "yaw": S.rpy[2]}
         for i, h in enumerate(self.feet_heights()):
             d[f"foot{i}_h"] = h
         for i in range(self.rcfg["legs"]["count"]):
