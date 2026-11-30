@@ -53,6 +53,45 @@ teleports whenever walking or flying is not what is being tested, and turns on c
 The safety rules (altitude cap, >= 1.5 m from people, e-stop = emergency landing) stay enforced **outside** any
 learned policy.
 
+## What is left (2026-11-30)
+
+**Done and measured in Gazebo:**
+* first flight; walk <-> fly switching (teleported walking legs); the crawl gait on its own legs (walk check, headless);
+* the claw mission: held-out v2 / v4 / v6 3/3, with the palm stop and the re-centre fix; the camera-guided claw
+  (vision dev runs);
+* `vi_desaturate` touchdown <= 0.2 m/s; held-out v5 for first_flight / mode_switch 3/3.
+
+**Core, before 2026-12-10** (in this order; every Gazebo item is a dev run first, then a held-out set committed before
+it runs):
+1. **VLN in Gazebo:** `scripts/vln_dev_run.sh` (lab4_air, the vln node, walk / fly / land / fetch). NOT RUN so far.
+   Then a held-out VLN set x3.
+2. **VLM second witness** (not started): (a) a landing-site check from the belly camera before every landing, which can
+   only REFUSE, cross-checked with depth / the map; (b) "what do you see from above" built from checked fields only.
+   Reuse Gurdy 3.0's design and its Ollama models (GPU: one job at a time). Held-out tests first.
+3. **Brain integration (S7)** (not started): Gurdy 3.0 agent tools `takeoff` / `fly_to` / `land` / fetch, walk / fly
+   reasons in replies, flight language-safety rules + red-team cases; fake LLM offline first, then Ollama.
+4. **End-to-end held-out (S10):** fetch-by-voice with walk / fly, VLN-3D, flight safety; 3 runs, results doc.
+5. **Demo video** (`docs/demo_video_runbook.md`): Option A (works today) or Option B (walk -> fly in one take: needs a
+   demo mission + one GUI dev run; a walk -> takeoff has never run in Gazebo).
+
+Smaller core gaps:
+* the palm stop + belly camera together (NOT RUN);
+* walking with the real crawl inside missions (mode_switch / claw / VLN use teleported walking);
+* the claw mission in lab4_air (NOT RUN).
+
+Watch items: the box sinking in the claw on the ground (5.6 mm in v6 try 3, unexplained); INC-2026-11-30-01 (the GUI
+viewer's first failure, partial); `sim_dt` (built, off; GUI runs slow the sim).
+
+**Extras (after the core; none blocks the demo):**
+* the RL flight / landing controller on MJX (Colab; RunPod only after showing the cost, cap ₹1000);
+* brain + reflexes;
+* RL walking gait v7 (v5/v6 never beat the scripted gentle25 crawl);
+* VLA for the claw;
+* `wind_hold` in Gazebo (worse claw landings offline);
+* PX4 SITL;
+* S1b hardware (motor / prop thrust stand, battery);
+* the hip-pitch servo margin (1.35x) and the hip-yaw load risk.
+
 ## What needs Gazebo / GPU later (nothing today)
 
 * **Gazebo (CPU):** S2-S6 physics (hover, gait, landings, grasp), S5 / S8 / S10 episodes.
