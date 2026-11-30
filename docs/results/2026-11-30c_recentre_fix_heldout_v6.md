@@ -20,7 +20,7 @@ Landing over the box 2.8 mm, delivered 2.9 mm, touchdown 0.203 m/s, 64.2 s.
 | touchdown (limit 0.3) | 0.171 m/s | 0.169-0.175 |
 | tilt max (limit 20) | 11.9 deg | 11.6-12.3 |
 | mission time (limit 150) | 63.6 s | 62.5-64.9 |
-| re-centre end offset | 2.5 mm | 2.3-2.5 (all within the 3 mm tolerance) |
+| re-centre end offset | 2.4 mm | 2.3-2.5 (all within the 3 mm tolerance) |
 | offset along the pads at the close (pre-close limit 10 mm) | 1.4 mm | 0.3-2.3 |
 Failures: none. Dropped in air 0 in all runs.
 
