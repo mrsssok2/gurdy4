@@ -114,7 +114,7 @@ def test_summary_heldout_label_names_every_heldout_section():
     """INC-2026-11-29-08: scripts/mission_test.py had its own {"1", "2"} map, so v3 summaries said "heldout": false."""
     from gurdy4_flight.mission_runs import heldout_label
     assert heldout_label("") is False and heldout_label("0") is False
-    assert [heldout_label(k) for k in ("1", "2", "3", "4")] == ["heldout", "heldout_v2", "heldout_v3", "heldout_v4"]
+    assert [heldout_label(k) for k in ("1", "2", "3", "4", "5")] == ["heldout", "heldout_v2", "heldout_v3", "heldout_v4", "heldout_v5"]
     src = (Path(__file__).resolve().parents[1] / "scripts/mission_test.py").read_text()
     assert 'res["heldout"] = heldout_label()' in src
 
@@ -156,3 +156,51 @@ def test_heldout_v4_script_honours_dry_before_any_lock_or_results_dir(tmp_path):
     p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_claw_v4.sh")], env=env, capture_output=True, text=True,
                        timeout=30)
     assert "LOCK_TAKEN" in p.stdout and "ran HELDOUT" not in p.stdout
+
+
+def test_heldout_v5_is_new_keeps_the_thresholds():
+    """Committed 2026-11-30 BEFORE any run of it and before any Gazebo run of vi_desaturate / sim_dt."""
+    sets = [load_tests(heldout=h) for h in (False, "1", "2", "3", "4")]
+    v5 = load_tests(heldout="5")
+    o = lambda T: (T["claw_mission"]["object"]["x"], T["claw_mission"]["object"]["y"])  # noqa: E731
+    assert o(v5) not in [o(T) for T in sets] and v5["claw_mission"]["home"] not in [T["claw_mission"]["home"] for T in sets]
+    assert v5["claw_mission"]["object"]["height_m"] == 0.04                 # the palm-stop height (on by default)
+    assert v5["mode_switch"]["route"] not in [T["mode_switch"]["route"] for T in sets]
+    assert v5["mode_switch"]["start"] not in [T["mode_switch"]["start"] for T in sets]
+    for k in ("claw_mission", "mode_switch"):
+        assert v5[k]["pass"] == sets[0][k]["pass"] and "pass" not in v5["heldout_v5"][k]
+    assert v5["mode_switch"]["expect_modes"] == sets[0]["mode_switch"]["expect_modes"]   # walk-fly-walk pattern
+    x0, y0, x1, y1 = v5["world"]["rooms"]["arena"]
+    pts = [o(v5), v5["claw_mission"]["home"], v5["mode_switch"]["start"]] + [g[:2] for g in v5["mode_switch"]["route"]]
+    assert all(x0 + 0.4 <= x <= x1 - 0.4 and y0 + 0.4 <= y <= y1 - 0.4 for x, y in pts)
+
+
+def test_first_flight_heldout_v5_changes_only_the_sequence():
+    import sys as _s
+    _s.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
+    from gurdy4_flight.first_flight import load_cfg
+    dev, v5 = load_cfg(heldout=""), load_cfg(heldout="5")
+    assert dev["sequence"]["target_alt_m"] == 1.0 and v5["sequence"]["target_alt_m"] == 0.8
+    assert v5["pass"] == dev["pass"] and v5["abort"] == dev["abort"] and v5["_heldout"] == "heldout_v5"
+    assert {k for k in v5["sequence"] if v5["sequence"][k] != dev["sequence"][k]} == {"target_alt_m"}
+    assert 'GURDY4_HELDOUT="${GURDY4_HELDOUT:-}"' in (ROOT / "scripts/first_flight.sh").read_text()
+
+
+def test_heldout_v5_script_honours_dry_and_runs_the_flags_under_test(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    s = (ROOT / "scripts/heldout_v5.sh").read_text()
+    assert 'GURDY4_HELDOUT=5 GURDY4_EXTRA_FLAGS="vi_desaturate sim_dt"' in s and "gurdy4_gpu_lock heldout_v5" in s
+    assert s.index('if [ "${DRY:-0}" = "1" ]') < s.index("gurdy4_gpu_lock heldout_v5")
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/heldout_v5.sh", tmp_path / "scripts/heldout_v5.sh")
+    (tmp_path / "scripts/lib_gpu_lock.sh").write_text('gurdy4_gpu_lock() { echo LOCK_TAKEN; exit 99; }\n')
+    for t in ("first_flight", "mode_switch_test", "claw_mission_test"):
+        (tmp_path / f"scripts/{t}.sh").write_text(
+            '#!/usr/bin/env bash\necho "offline dry run: PASS $GURDY4_HELDOUT $GURDY4_EXTRA_FLAGS DRY=$DRY"\n')
+        os.chmod(tmp_path / f"scripts/{t}.sh", 0o755)
+    p = subprocess.run(["bash", str(tmp_path / "scripts/heldout_v5.sh")], env={**os.environ, "DRY": "1"},
+                       capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0 and p.stdout.count("PASS 5 vi_desaturate sim_dt DRY=1") == 3 and "LOCK_TAKEN" not in p.stdout
+    assert not (tmp_path / "results").exists()

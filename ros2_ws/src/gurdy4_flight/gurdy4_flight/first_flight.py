@@ -20,8 +20,17 @@ from .control import PositionLoop, load_gains
 CFG_PATH = Path(__file__).resolve().parents[1] / "config/first_flight.yaml"
 
 
-def load_cfg(path=None) -> dict:
-    return yaml.safe_load(Path(path or CFG_PATH).read_text())
+def load_cfg(path=None, heldout=None) -> dict:
+    """first_flight.yaml. heldout (default env GURDY4_HELDOUT): a held-out block's SEQUENCE keys replace the dev ones;
+    pass / abort always stay the dev blocks."""
+    import os
+    c = yaml.safe_load(Path(path or CFG_PATH).read_text())
+    h = os.environ.get("GURDY4_HELDOUT", "") if heldout is None else str(heldout)
+    blk = c.get(f"heldout_v{h}") if h else None
+    if blk:
+        c["sequence"].update(blk.get("sequence", {}))
+        c["_heldout"] = f"heldout_v{h}"
+    return c
 
 
 def quat_to_rpy(qx, qy, qz, qw):

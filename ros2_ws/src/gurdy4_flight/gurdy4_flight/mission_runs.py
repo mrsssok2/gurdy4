@@ -43,7 +43,7 @@ def load_tests(path=None, heldout=None):
     if heldout is None:
         heldout = os.environ.get("GURDY4_HELDOUT", "")
     section = {True: "heldout", "1": "heldout", 1: "heldout", "2": "heldout_v2", 2: "heldout_v2", "3": "heldout_v3", 3: "heldout_v3",
-               "4": "heldout_v4", 4: "heldout_v4"}.get(heldout)
+               "4": "heldout_v4", 4: "heldout_v4", "5": "heldout_v5", 5: "heldout_v5"}.get(heldout)
     if section:
         for test, keys in SCENARIO_KEYS.items():
             for k in keys:

@@ -48,7 +48,7 @@ log "container $IMAGE: build + headless Gazebo + first flight (about 3-6 min, th
 set +e
 timeout --foreground 900 docker run --rm --init --name gurdy4_first_flight \
   --memory 5g \
-  -e ROS_DOMAIN_ID=44 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_PARTITION=gurdy4_ff \
+  -e ROS_DOMAIN_ID=44 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_PARTITION=gurdy4_ff -e GURDY4_HELDOUT="${GURDY4_HELDOUT:-}" \
   -v "$REPO":/home/ubuntu/gurdy4 -w /home/ubuntu/gurdy4 \
   "$IMAGE" bash scripts/first_flight_inside.sh "$OUT" 2>&1 | tee -a "$OUT/run.log"
 RC=${PIPESTATUS[0]}
