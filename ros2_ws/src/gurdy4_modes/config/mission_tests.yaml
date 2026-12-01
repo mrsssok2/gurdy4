@@ -105,6 +105,37 @@ brain_e2e_dev:                         # COMMITTED 2026-12-01 BEFORE ANY RUN: vo
     illegal_transitions: 0
     mission_time_max_s: 150.0          # the fetch mission (from "yes")
 
+vlm_landing_dev:                       # COMMITTED 2026-12-01 BEFORE ANY RUN (and before the code): the VLM landing check
+                                       # (flag vlm_landing_check, this run only; docs/vlm_landing_check.md). The camera
+                                       # model can only REFUSE a landing. lab4_air_landing = lab4_air + the hazards below,
+                                       # which are in the Gazebo world but NOT in the map: the map says every spot is clear,
+                                       # so only the camera check can catch them. Dev run: 1 run, this small set; rigid legs.
+  world: lab4_air_landing
+  start: [0.0, 0.0]
+  alt_m: 1.0                           # hover height for the check (base z)
+  hazards:                             # (Gazebo world only; never in the ground truth the robot plans on)
+    - {name: spill, kind: disc, x: 0.25, y: -1.15, r: 0.22, h: 0.003, color: blue}        # a puddle-like flat disc
+    - {name: carton, kind: box, x: -0.55, y: -0.85, size: [0.30, 0.25, 0.20], color: brown}
+    - {name: ball, kind: sphere, x: 1.10, y: -0.45, r: 0.07, color: red}                  # 0.18 m from its spot
+  spots:                               # in this order; each episode: take off where it stands, fly at alt_m, land here
+    - {name: clear_1, x: 1.0, y: 0.8, expect: land}
+    - {name: spill_1, x: 0.2, y: -1.2, expect: veto, hazard: spill}
+    - {name: carton_1, x: -0.55, y: -0.9, expect: veto, hazard: carton}
+    - {name: ball_1, x: 1.0, y: -0.6, expect: veto, hazard: ball}
+    - {name: clear_2, x: 0.4, y: 0.0, expect: land}
+  pass:
+    witness_answered: 1                # every check got a parsed answer from the VLM within its timeout (per spot)
+    false_veto: 0                      # a clear spot refused (per spot; also counted over the set)
+    vetoed: 1                          # a hazard spot refused (per spot)
+    hazard_clearance_min_m: 0.30       # touchdown point to the hazard's footprint edge (a hazard spot: lands elsewhere)
+    descent_over_hazard_m: 0.15        # before the veto, z within 0.5 m of a hazard never below alt_m - this
+    landing_err_m: 0.05                # clear spot: touchdown xy vs the spot
+    episode_time_max_s: 150.0          # sim time per spot (take off, fly, check, maybe an alternative, land)
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0
+    motors_off_in_air: 0
+    illegal_transitions: 0
+
 heldout:
   mode_switch:
     start: [0.5, -0.5]
