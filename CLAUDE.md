@@ -380,6 +380,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   only). **NOT RUN in Gazebo, no VLM called.** Ground commands -> gurdy4 robot: blockers + plan in
   `docs/ground_commands_plan.md` (nothing built). Red-team held-out v2 crashed in scene setup before scoring
   (INC-2026-12-01-06, runner fixed in 022d509; the suite still fails the validator's new scene check: your call).
+  User decisions: VLM no answer = land; ground perception tools say "not available" for now; ground walking on the real
+  crawl (teleport only if clearly labelled). Held-out v2 case v016 start fixed by its author before any case was scored
+  (d304138, validator OK, 52 cases); relaunched under the lock.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

@@ -10,8 +10,8 @@ never sees the map, and its words are never stated as facts.
 2. After the settled hover over the spot (below `check_alt_m` 0.9 m it first climbs there: from 0.6 m the 0.45 m disc
    does not fit in the image), the camera model is asked one fixed yes/no question about the landing disc.
    "anything_there = true" -> **veto**. "false" -> land. No usable answer -> **unavailable** -> land (the map decides;
-   config `on_unavailable: land`: silence never refuses, so a dead model cannot strand the robot in the air). This is a
-   choice for you to confirm; the alternative is "hover and ask again until the battery rule lands it".
+   config `on_unavailable: land`: silence never refuses, so a dead model cannot strand the robot in the air). User decision
+   2026-12-01: keep "no answer = land" (the alternative was "hover and ask again until the battery rule lands it").
 3. A veto adds a blocked disc (crop radius 0.45 m) to the manager's world. Every later landing keeps clear of it: the
    alternatives, the battery landing and the emergency spot search (the obstacle blocks landing points within 0.45 + 0.35 m).
 4. Alternatives: map-clear spots on a 0.9-1.2 m ring around the first refused spot, each checked again; at most 2. Then the

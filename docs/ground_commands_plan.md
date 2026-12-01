@@ -33,7 +33,9 @@ agent (`gurdy4_modes/brain/g3.py: make_g3_agent`), which runs on **its own mock 
   the console (`scripts/brain_console.py --flags brain_ground_backend`) shows it on the numpy model.
 * **G4 tests:** a ground red-team practice set (+ `never: takeoff` on every ground case) and a ground held-out set
   written by someone else, committed before it runs (x3).
-* **G5 Gazebo dev run:** teleported walking first (rule 5); the real crawl after it is wired into missions.
+* **G5 Gazebo dev run:** on the real gentle25 crawl (wired into missions first). A teleported walk is allowed only if
+  the crawl is not ready, and then every reply, summary and result file labels it "TELEPORTED walk".
 
-**Your decisions:** (a) teleported walking acceptable for G5, or wire the crawl into missions first; (b) perception tools:
-honest "not available" now, or bring Gurdy 3.0's describe_view (VLM) in later.
+**User decisions (2026-12-01):** (a) ground walking = the **real crawl preferred**; teleport only if clearly labelled;
+(b) perception tools (find / explore / inspect / describe_view / camera whats_nearby) answer an honest **"not available
+on this robot yet"** for now.
