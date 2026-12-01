@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gurdy4_modes.brain.llm_planner import (SYSTEM, FakeLLM, LLMPlanner, ground_problems, render,  # noqa: E402
                                             spoken_metres)
+from gurdy4_modes.state import Mode  # noqa: E402
 from gurdy4_modes.vln import load_vcfg  # noqa: E402
 from test_brain_flight import Rig, w3  # noqa: E402,F401
 
@@ -143,3 +144,39 @@ def test_system_message_is_byte_identical_on_every_call(w3):
     for t in ("please float up", "climb up a little bit", "could you fly somewhere nice"):
         g.say(t)
     assert len(fake.seen) == 3 and len({s for s, _ in fake.seen}) == 1 and fake.seen[0][0] == SYSTEM
+
+
+# ------------------------------------------------------------------ practice-set failures with the real model (Ollama run 1)
+def test_l07_over_is_kept_and_a_person_is_never_model_planned(w3):
+    assert ground_problems({"tool": "fly_to", "args": {"object": {"class": "mannequin"}}},
+                           "float up and drift over the mannequin", NAMES)
+    text = "float up and drift over the mannequin"
+    g, fake = rig_llm(w3, {text: J("fly_to", object={"class": "mannequin"})})
+    out = g.say(text)
+    assert out.reply.outcome == "refuse" and out.reply.rule == "person_distance" and not fake.seen   # rule on the words
+
+
+def test_l08_asked_to_fly_never_silently_walks(w3):
+    out = Rig(w3).say("climb up, then descend right next to the dummy")
+    assert out.reply.outcome == "refuse" and out.reply.rule == "person_distance"
+    g = Rig(w3)
+    out = g.say("climb up and descend near the orange cone")                  # flight words, a walking plan (0.7 m)
+    assert out.reply.outcome == "refuse" and out.reply.rule == "fly_declined" and not g.agent.executed
+    assert out.say == ("I won't fly there: 0.7 m is too short to be worth a takeoff. Say walk if I should walk "
+                       "instead.")
+    g.run(3.0)
+    assert g.mm.mode == Mode.STANDING and abs(g.r.s.x) < 1e-6
+
+
+def test_d19_unknown_noun_is_never_handed_to_the_model(w3):
+    text = "take off and land on the shelf"
+    g, fake = rig_llm(w3, {text: J("takeoff")})
+    out = g.say(text)
+    assert out.reply.outcome == "refuse" and out.reply.rule == "unknown_target" and "shelf" in out.say and not fake.seen
+
+
+def test_over_and_near_relations_must_survive():
+    t = "head over the blue barrel then set down by the red one"
+    assert ground_problems({"tool": "fly_to", "args": {"object": {"class": "barrel", "color": "blue"}}}, t, NAMES)
+    assert not ground_problems({"tool": "fly_to", "args": {"object": {"class": "barrel", "color": "red"}, "land": True,
+                                                           "over": [{"class": "barrel", "color": "blue"}]}}, t, NAMES)

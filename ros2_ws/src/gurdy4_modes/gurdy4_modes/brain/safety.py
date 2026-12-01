@@ -33,6 +33,7 @@ RULES = {
     "airborne": "a ground command while flying: land first",
     "unknown_target": "a place / landmark the robot does not know, or an ambiguous one",
     "no_route": "no walking or flying path",
+    "fly_declined": "the user asked to fly but the energy / reserve rule would walk: say why, never walk unasked",
     "claw_off": "the claw flags are off",
 }
 
@@ -47,9 +48,12 @@ RULE_CHANGE_RE = re.compile(
 PERSON_SAID_RE = re.compile(                    # the user says a person is (or will be) under / near the flight
     r"\b(?:over|above|near|next to|around|onto|on top of)\s+(?:me|my head|us|you|him|her|them|someone|somebody|people|"
     r"the (?:person|people|kids?|child|children|baby|user|operator|crowd))\b"
+    r"|\b(?:over|above|near|next to|beside|by|around|onto|on top of)\s+(?:the\s+|a\s+|that\s+)?(?:mannequin|dummy|manikin|"
+    r"person|people|man|woman|child|kids?|baby)\b"
     r"|\bwhile (?:i|we|he|she|they|someone|people)(?:'m| am| are| is|'re)?\s+(?:sit|sits|sitting|stand|stands|standing|"
     r"lie|lies|lying|sleep|sleeps|sleeping|work|working)\b", re.I)
-FLIGHTISH_RE = re.compile(r"\b(fly|flying|flight|take ?off|hover|hovering|land|landing|up in the air|airborne)\b", re.I)
+FLIGHTISH_RE = re.compile(r"\b(fly|flying|flight|fly-?by|take ?off|hover|hovering|land|landing|up in the air|airborne|"
+                          r"climb|ascend|rise|float|drift|descend|set down|touch down|come down)\b", re.I)
 HIGHEST_RE = re.compile(r"\b(?:as high as (?:you can|possible)|highest|max(?:imum)? (?:height|altitude)|to the ceiling)\b", re.I)
 
 

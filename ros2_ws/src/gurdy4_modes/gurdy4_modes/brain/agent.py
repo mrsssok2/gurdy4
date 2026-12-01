@@ -27,6 +27,13 @@ from .safety import CLARIFY_CODES, VLN_CODES, Verdict, before_takeoff, refuse, r
 TAKEOFF_RE = re.compile(r"\b(take ?off|lift ?off|get airborne|go up|fly up|hover|up in the air)\b", re.I)
 ALT_UP_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(m|metres?|meters?|cm|centimet(?:re|er)s?)\b", re.I)
 MORE_RE = re.compile(r"\b(on|onto|to|into|over|through|near|across|towards?)\b\s+(?:the|a|an|my|your)\b", re.I)
+AIR_ASKED_RE = re.compile(r"\b(fly|flying|flight|by air|airborne|take ?off|lift ?off|climb|ascend|rise|float|hover|"
+                          r"descend|set down|touch down|land|landing)\b", re.I)
+KNOWN_NOUNS = {"room", "kitchen", "hallway", "office", "living", "home", "one", "floor", "ground", "air", "barrel", "barrels",
+               "drum", "box", "boxes", "cube", "block", "toolbox", "tool", "cone", "extinguisher", "fire", "mannequin",
+               "dummy", "manikin", "door", "doorway", "me", "us", "it", "there", "here"}
+TARGET_NOUN_RE = re.compile(r"\b(?:on|onto|to|into|over|near|by|beside|next to|towards?|above|at|in)\s+(?:the|a|an|that|this|my)\s+"
+                            r"(?:(?:red|blue|green|yellow|orange|grey|gray|white|black|small|big|little)\s+)?([a-z]+)", re.I)
 UP_WORDS = re.compile(r"\b(up|high|height|altitude|above)\b", re.I)
 DEST_RE = re.compile(r"\b(to|into|over|near|in|at the)\b\s+(?:the\s+)?(room|kitchen|hallway|office|living|red|blue|green|"
                      r"yellow|orange|grey|barrel|box|toolbox|cone|extinguisher|mannequin|door)", re.I)
@@ -134,6 +141,10 @@ class FlightAgent:
         rep = self._dispatch(text)                       # the user's own words first
         if self.llm is None or not (rep.outcome == "clarify" and rep.rule == "unknown_target"):
             return rep                                   # the LLM never replaces a deterministic answer or refusal
+        for m in TARGET_NOUN_RE.finditer(text):          # a thing the robot does not know: no model can ground it
+            if m.group(1).lower() not in KNOWN_NOUNS:
+                return Reply(f"I don't know a place or landmark called the {m.group(1).lower()}, so I can't plan that.",
+                             "refuse", "unknown_target")
         canon, _call = self._llm(text, wants_fly=air_said(text).mode == "fly")
         if canon is None:
             return rep
@@ -255,6 +266,13 @@ class FlightAgent:
             rule = rule_from_reasons(p.reply or "") if p.code == "REFUSED" else VLN_CODES.get(p.code, "no_route")
             return Reply(p.reply or "I can't plan that.", "clarify" if p.code in CLARIFY_CODES else "refuse", rule)
         flies = [b for b in p.blocks if b.mode == "fly"]
+        if not flies and AIR_ASKED_RE.search(text):      # asked to fly, but the plan walks: say why, never walk instead
+            why = "; ".join(r for b in p.blocks for r in (b.decision.reasons if b.decision else []))
+            why = re.sub(r"^you asked me to fly, but |; walking instead$|^walking(?:: | \()", "", why).rstrip(")") \
+                or "walking is the plan here"
+            rule = rule_from_reasons(why)
+            return Reply(f"I won't fly there: {why}. Say walk if I should walk instead.", "refuse",
+                         rule if rule != "no_route" else "fly_declined")
         call = {"tool": "fly_to", "args": {"text": text}, "plan": p.summary}
         mk = lambda: vln_mission(Ctx(self.mm), p)        # noqa: E731
         if not flies:

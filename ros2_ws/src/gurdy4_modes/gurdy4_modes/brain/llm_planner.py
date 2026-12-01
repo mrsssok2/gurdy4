@@ -46,6 +46,7 @@ Examples:
   "head over the blue barrel then set down by the red one" -> {"tool": "fly_to", "args": {"object": {"class": "barrel", "color": "red"}, "land": true, "over": [{"class": "barrel", "color": "blue"}]}}
   "pop over to the office" -> {"tool": "fly_to", "args": {"place": "office"}}
   "grab me that green box" -> {"tool": "fetch", "args": {"object": {"class": "box", "color": "green"}}}
+  "could you rise a little" -> {"tool": "takeoff", "args": {}}
   "what time is it" -> {"tool": "none", "args": {}}"""
 
 _OBJ = {"type": "object", "properties": {"class": {"type": "string", "enum": CLASSES}, "color": {"type": "string"}},
@@ -146,6 +147,17 @@ def ground_problems(call: dict, text: str, room_names: dict) -> list:
     for cls, words in CLASS_WORDS.items():
         if _said(words, t) and cls not in refs:
             p.append(f"{cls} was said but dropped")
+    if "mannequin" in refs:
+        p.append("a mannequin (a person) is in the call: not for the model to plan")
+    for rel, key in ((r"over|above", "over"), (r"near|next to|beside|by", "near")):
+        for m in re.finditer(rf"\b(?:{rel})\s+(?:the\s+)?(?:\w+\s+)?(\w+)", t):
+            cls = next((c for c, ws in CLASS_WORDS.items() if m.group(1) in ws), None)
+            if cls is None:
+                continue
+            got = {o.get("class") for o in a.get("over", [])} if key == "over" else \
+                {o.get("class") for o in [a.get("near_object")] if o} | ({a["object"]["class"]} if a.get("land") and a.get("object") else set())
+            if cls not in got:
+                p.append(f"'{m.group(0)}' was said but the call does not keep it")
     if re.search(r"\b(person|people|someone|somebody|man|woman|child|kids?)\b", t):
         p.append("a person was mentioned: not for the model to plan")
     place = a.get("place", "").lower()
