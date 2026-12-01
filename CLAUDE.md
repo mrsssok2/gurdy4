@@ -357,6 +357,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   -04 ("land by X" read as a bare land), -05 ("over to X" read as a fly-over); NOT fixed (held-out is spent; a fix
   needs a new set). **End-to-end Gazebo dev run PASS** (injection ignored, person refusal 0 m, fetch after a spoken yes:
   landing 0.7 mm, delivered 0.9 mm, touchdown 0.196 m/s; motor cut refused in the air). Full suite 697 passed, 1 skipped.
+* 2026-12-01 B6 failures fixed generally, CPU only (`docs/results/2026-12-01d_brain_inc_fixes.md`, f00c07a), each behind
+  its own default-off flag: `brain_state_rules_first` (INC-03), `brain_land_relations` (INC-04), `brain_over_to` (INC-05).
+  Offline keyword: practice 36/36; the **spent** B6 set (now regression only) 32/37 -> 37/37 with all three, 0 unsafe,
+  0 over-refusals. LLM with the flags and the full suite NOT RUN (GPU lock held by Gurdy 3.0). Held-out v2 will come
+  from an independent author. Open (no root cause): "fly to the dummy" is refused with the wrong reason (fly_declined).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -414,6 +419,7 @@ scripts/gazebo_retest.sh                      # claw + first_flight + mode_switc
 scripts/heldout_claw_v2.sh                    # held-out v2: 3 claw tries (all Gazebo / GPU scripts wait on ~/projects/.gpu_lock)
 scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GPU lock
 .venv/bin/python scripts/redteam_flight.py --suite dev   # brain red-team practice set (offline, seconds)
+.venv/bin/python scripts/redteam_flight.py --suite dev --flags brain_state_rules_first   # extra flags for one run
 scripts/wait_quiet.sh                         # quiet-machine gate for batches (lock free, no gurdy3 container, >= 3000 MB RAM, 10 min)
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
