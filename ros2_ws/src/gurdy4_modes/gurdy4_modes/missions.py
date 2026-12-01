@@ -173,6 +173,18 @@ class Land(Step):
             x, y = c.located
         self._xy, self._landing = (x, y), False
         S = c.mm.cfg["landing"].get("settle")
+        self._w = None
+        wit = getattr(c.mm, "landing_witness", None)
+        if (wit is not None and c.mm.flags.get("vlm_landing_check") and not self.straddle and S
+                and c.mm.mode == Mode.FLYING and x is not None):
+            # flag vlm_landing_check: after the settled hover, a camera model may REFUSE this spot (never force one).
+            # The map check runs first: a spot the map refuses is refused before the model is asked.
+            ok, why = c.mm.landing_ok(x, y)
+            if not ok:
+                return Result(False, reason=f"landing spot not clear: {why}")
+            W = c.mm.cfg["landing"]["vlm_witness"]
+            self._w = {"phase": "settle", "alts": 0, "verdicts": [], "t_req": None, "W": W}
+            self.timeout_s += (1 + W["max_alternatives"]) * (W["verdict_timeout_s"] * W["tries"] + W["frame_wait_s"] + 30.0)
         if S and c.mm.mode == Mode.FLYING and x is not None:
             # hover over the landing point until settled, THEN descend (INC-2026-11-29-06): the land-over used to start
             # 50-80 mm out with the velocity integrator wound up from "fly to"
@@ -196,17 +208,97 @@ class Land(Step):
     def done(self, c):
         _air_fail(c)
         if not self._landing:
+            if self._w is not None and self._w["phase"] != "settle":
+                return self._witness_tick(c)
             if self._settled(c):
                 c.mm._ev("land", f"settled over ({self._xy[0]:.3f}, {self._xy[1]:.3f}) after {c.mm._t - self._t0:.2f} s")
             elif c.mm._t - self._t0 > self._settle["timeout_s"]:
                 c.mm._ev("land", f"not settled after {self._settle['timeout_s']:.0f} s: landing anyway")
             else:
                 return False
+            if self._w is not None:
+                self._w["phase"], self._w["t_req"] = "frame", c.mm._t
+                return False
             r = self._land(c)
             if not r:
                 raise StepFailed(f"land refused: {r.reason}")
             return False
         return c.mm.mode == Mode.STANDING
+
+
+    # ---- flag vlm_landing_check
+    def _witness_tick(self, c):
+        w, W, mm = self._w, self._w["W"], c.mm
+        wit = mm.landing_witness
+        if w["phase"] == "fly_alt":
+            s = mm.robot.state()
+            if (math.hypot(s.x - self._xy[0], s.y - self._xy[1]) <= 0.05 and s.ground_speed < 0.1 and abs(s.vz) < 0.1
+                    and mm._goal is None):
+                mm.hold_position(*self._xy)
+                w["phase"], self._t0 = "settle", mm._t
+            return False
+        if w["phase"] == "frame":
+            z = mm.robot.state().z
+            if z < W["check_alt_m"] - 0.05 and not w.get("climbed"):
+                w["climbed"] = True                # the disc must fit in the image: climb over the spot, settle, check
+                if mm.fly_to(self._xy[0], self._xy[1], W["check_alt_m"]):
+                    mm._ev("land", f"climbing to {W['check_alt_m']:.2f} m for the camera check")
+                    w["phase"] = "fly_alt"
+                    return False
+            fr = mm.robot.landing_frame() if hasattr(mm.robot, "landing_frame") else None
+            if fr is None or fr["now"] - fr["t"] > W["frame_max_age_s"]:
+                if mm._t - w["t_req"] < W["frame_wait_s"]:
+                    return False
+                from .landing_witness import Verdict
+                return self._verdict(c, Verdict("unavailable", reason="no current camera frame"))
+            wit.start(fr, self._xy, _ground_z(mm.world, *self._xy))
+            w["phase"] = "wait"
+        v = wit.poll()
+        return False if v is None else self._verdict(c, v)
+
+    def _verdict(self, c, v):
+        w, W, mm = self._w, self._w["W"], c.mm
+        w["verdicts"].append({"spot": self._xy, **v.as_dict()})
+        x, y = self._xy
+        if v.status != "veto":
+            mm._ev("land", f"camera check at ({x:.2f}, {y:.2f}): {v.status}" + (f" ({v.reason})" if v.reason else ""))
+            r = self._land(c)
+            if not r:
+                raise StepFailed(f"land refused: {r.reason}")
+            return False
+        from .mock import Obstacle            # the vetoed disc blocks every later landing here (alternatives, emergency)
+        mm.world.obstacles.append(Obstacle(x, y, W["crop_radius_m"], 0.0, f"camera check: {v.what or 'something'}"))
+        mm._ev("land", f"camera check REFUSED ({x:.2f}, {y:.2f}): it saw {v.what or 'something'!r}")
+        if w["alts"] >= W["max_alternatives"]:
+            raise StepFailed(f"no landing: the camera check refused this spot and {w['alts']} alternative(s)")
+        s = mm.robot.state()
+        for alt in _alternatives(mm, w.get("origin", (x, y)), W, (s.x, s.y)):
+            if mm.fly_to(alt[0], alt[1], s.z):
+                w.setdefault("origin", (x, y))
+                w["alts"] += 1
+                self._xy, w["phase"] = alt, "fly_alt"
+                mm._ev("land", f"trying the alternative ({alt[0]:.2f}, {alt[1]:.2f})")
+                return False
+        raise StepFailed("no landing: the camera check refused this spot and the map has no clear alternative near it")
+
+
+def _ground_z(world, x, y):
+    """Height of the surface under (x, y) in the manager's world (a platform top), else the floor."""
+    return max([o.h for o in getattr(world, "obstacles", []) if o.h > 0.0 and math.hypot(o.x - x, o.y - y) < o.r] or [0.0])
+
+
+def _alternatives(mm, origin, W, here):
+    """Map-clear spots on the alt ring around the first refused spot (vetoed discs are obstacles by now), nearest ring
+    first, then nearest to the robot."""
+    ox, oy = origin
+    a0, a1 = W["alt_ring_m"]
+    out = []
+    for r in np.arange(a0, a1 + 1e-9, 0.1):
+        for k in range(16):
+            p = (ox + r * math.cos(2 * math.pi * k / 16), oy + r * math.sin(2 * math.pi * k / 16))
+            if mm.landing_ok(*p)[0]:
+                out.append((round(float(r), 2), math.hypot(p[0] - here[0], p[1] - here[1]), p))
+    return [p for _, _, p in sorted(out)]
 
 
 @dataclass

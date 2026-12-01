@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh). Args: <mission: mode_switch|claw> <out dir>
+# INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh). Args: <mission: mode_switch|claw|walk|vln|brain|landing> <out dir>
 set -uo pipefail
 MISSION="$1"; OUT="$2"
 cd /home/ubuntu/gurdy4
@@ -21,12 +21,15 @@ elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ]; then   # brain: the cl
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_palm_stop "*) PALM=true;; esac
   [ "$PALM" = true ] && ARGS="$ARGS claw_palm_stop:=true"
 else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
+# the VLM landing check (flag vlm_landing_check) needs the belly camera on any mission
+case " ${GURDY4_RUN_FLAGS:-} " in *" vlm_landing_check "*) ARGS="$ARGS down_camera:=true";; esac
 WORLD=empty
 # VLN dev run: the lab4_air rooms / doors / landmarks. VLN_WORLD=empty: the same plan on the lab4_air MAP, but Gazebo
 # without walls (flight / landing / teleport plumbing first; no wall-contact check)
 [ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
 [ "$MISSION" = "brain" ] && WORLD=lab4_air_fetch            # box_fetch is in the world file (own /box/odom)
-case "$WORLD" in empty|lab4_air|lab4_air_fetch) ;; *) step "unknown world $WORLD"; exit 2;; esac
+[ "$MISSION" = "landing" ] && WORLD=lab4_air_landing        # lab4_air + hazards NOT in the map (mission_tests.yaml)
+case "$WORLD" in empty|lab4_air|lab4_air_fetch|lab4_air_landing) ;; *) step "unknown world $WORLD"; exit 2;; esac
 # our worlds by their installed path (INC-2026-12-01-02: a bare "lab4_air.sdf" is not on GZ_SIM_RESOURCE_PATH, gz exits 255
 # "Unable to find or download file"); empty.sdf is gz's own. The SDF <world name> equals the file name (set_pose service).
 WFILE=empty.sdf

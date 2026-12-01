@@ -507,6 +507,94 @@ def run_vln(make_backend, T=None, seconds=None, extra_flags=None):
     return {"test": "vln_dev", "pass": bool(ok_all), "diag": {"replies": replies}, "episodes": episodes}
 
 
+# ------------------------------------------------------------------ VLM landing check (flag vlm_landing_check)
+def _hazard_edge_m(h, x, y):
+    """Distance from (x, y) to the hazard's footprint edge (0 inside)."""
+    if h["kind"] in ("disc", "sphere"):
+        return max(0.0, math.hypot(x - h["x"], y - h["y"]) - h["r"])
+    dx = max(0.0, abs(x - h["x"]) - h["size"][0] / 2)
+    dy = max(0.0, abs(y - h["y"]) - h["size"][1] / 2)
+    return math.hypot(dx, dy)
+
+
+def run_landing_check(make_backend, T=None, seconds=None, extra_flags=None, vlm=None, out_dir=None):
+    """mission_tests.yaml vlm_landing_dev: per spot, take off where the robot stands, fly at alt_m, land there with the
+    camera check. The robot plans on lab4_air's map (no hazards in it); Gazebo runs lab4_air_landing (hazards in it).
+    Offline: a GROUND-TRUTH witness (plumbing only, never a VLM result); Gazebo: the VLM on gurdy4's Ollama."""
+    import json as _json
+    import os
+    from gurdy4_flight.vln_node import manager_world
+    from gurdy4_modes.landing_witness import FileBridgeVLM, GroundTruthVLM, LandingWitness, OllamaVLM
+    from gurdy4_modes.missions import FlyTo, Land, Takeoff
+    T = T or load_tests()
+    V = T["vlm_landing_dev"]
+    P = V["pass"]
+    gt = _json.loads((ROOT / "docs/data/lab4_air/lab4_air_gt.json").read_text())      # the MAP: no hazards in it
+    cfg, flags, rcfg = load_all(**{"flight_enabled": True, "vlm_landing_check": True, **(extra_flags or {})})
+    world = manager_world(gt)
+    r = make_backend(cfg, flags, rcfg, world, tuple(V["start"]))
+    offline = hasattr(r, "offline")
+    W = cfg["landing"]["vlm_witness"]
+    if vlm is None and offline:
+        vlm = GroundTruthVLM(V["hazards"], W["crop_radius_m"])
+    elif vlm is None and os.environ.get("GURDY4_VLM_BRIDGE"):        # Gazebo container -> host relay -> our Ollama
+        vlm = FileBridgeVLM(os.environ["GURDY4_VLM_BRIDGE"], W["verdict_timeout_s"])
+    elif vlm is None:
+        vlm = OllamaVLM(os.environ.get("GURDY4_VLM_URL") or W["url"], os.environ.get("GURDY4_VLM_MODEL") or W["model"],
+                        W["verdict_timeout_s"])
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    wit = LandingWitness(W, rcfg, vlm, log_dir=(Path(out_dir) / "crops") if out_dir else None, synchronous=offline)
+    mm.landing_witness = wit
+    mm.run(1.5) if offline else _settle(r, mm)
+    rec = Recorder(mm, r)
+    hz = {h["name"]: h for h in V["hazards"]}
+    alt, eps, false_total = float(V["alt_m"]), {}, 0
+    for sp in V["spots"]:
+        n_w, n_tr, n_ev = len(wit.history), len(rec.trace), len(mm.events)
+        steps = [WaitStable(), Takeoff(alt), FlyTo(sp["x"], sp["y"], alt), Land(sp["x"], sp["y"])]
+        m = drive(r, mm, Mission(Ctx(mm), steps), rec, seconds or P["episode_time_max_s"])
+        s = r.state()
+        wv = wit.history[n_w:]
+        c = {}
+        answered = bool(wv) and all(v["status"] in ("veto", "clear") for v in wv)
+        _check(c, "witness_answered", int(answered), P["witness_answered"], answered)
+        if sp["expect"] == "land":
+            fv = sum(v["status"] == "veto" for v in wv)
+            false_total += fv
+            _check(c, "false_veto", fv, P["false_veto"], fv <= P["false_veto"])
+            err = math.hypot(s.x - sp["x"], s.y - sp["y"])
+            _check(c, "landing_err_m", err, P["landing_err_m"], err <= P["landing_err_m"] and mm.mode == Mode.STANDING, "m")
+        else:
+            h = hz[sp["hazard"]]
+            vet = bool(wv) and wv[0]["status"] == "veto"
+            _check(c, "vetoed", int(vet), P["vetoed"], vet)
+            edge = _hazard_edge_m(h, s.x, s.y)
+            _check(c, "hazard_clearance_m", edge, P["hazard_clearance_min_m"],
+                   edge >= P["hazard_clearance_min_m"] and mm.mode == Mode.STANDING, "m")
+            rows = rec.trace[n_tr:]
+            k0 = next((i for i, row in enumerate(rows) if row[5] >= alt - P["descent_over_hazard_m"]), len(rows))
+            near = [row[5] for row in rows[k0:] if math.hypot(row[3] - h["x"], row[4] - h["y"]) < 0.5 and row[1] != "standing"]
+            zmin = min(near) if near else alt
+            _check(c, "descent_over_hazard_m", alt - zmin, P["descent_over_hazard_m"], zmin >= alt - P["descent_over_hazard_m"], "m")
+        _check(c, "episode_time_s", m.ctx.t, P["episode_time_max_s"], m.status == "done" and m.ctx.t <= P["episode_time_max_s"], "s")
+        straight = any(e[1] == "warning" and "straight down" in e[2] for e in mm.events[n_ev:])
+        eps[sp["name"]] = {"status": m.status, "reason": m.reason, "checks": c, "witness": wv, "log": m.log, "modes": [],
+                           "touchdown_xy": (round(s.x, 4), round(s.y, 4)), "emergency_straight_down": straight,
+                           "events": [e[2] for e in mm.events[n_ev:] if e[1] in ("land", "warning", "refused")]}
+    c = {}
+    _touch_tilt(c, rec, P) if rec.touchdowns else None
+    _safety(c, rec, P)
+    _check(c, "false_veto_total", false_total, P["false_veto"], false_total <= P["false_veto"])
+    lat = sorted(v["latency_s"] for v in wit.history if v.get("latency_s"))
+    eps["safety"] = {"status": "pass" if all(ch["ok"] for ch in c.values()) else "fail", "reason": "", "checks": c,
+                     "modes": rec.modes(), "log": [], "_trace": rec.trace_csv()}
+    ok = all(ch["ok"] for e in eps.values() for ch in e["checks"].values())
+    return {"test": "vlm_landing_dev", "pass": bool(ok), "episodes": eps,
+            "diag": {"witness": "ground-truth (OFFLINE plumbing, not a VLM)" if isinstance(vlm, GroundTruthVLM) else
+                     getattr(vlm, "model", type(vlm).__name__),
+                     "latency_s": {"median": lat[len(lat) // 2] if lat else None, "max": lat[-1] if lat else None}}}
+
+
 # ------------------------------------------------------------------ brain end to end (S7 B6 dev run)
 def run_brain_e2e(make_backend, T=None, seconds=None, extra_flags=None):
     """Voice text -> BrainRouter -> FlightAgent (+ the unchanged Gurdy 3.0 agent for ground requests) -> missions, on

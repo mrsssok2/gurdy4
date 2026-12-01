@@ -38,7 +38,7 @@ gz_test_main() {
   log "container $IMAGE: build + headless Gazebo + $MISSION (about 5-10 min)"
   set +e
   timeout --foreground 1200 docker run --rm --init --name "gurdy4_${NAME}" --memory 5g \
-    -e GURDY4_RUN_FLAGS="${GURDY4_RUN_FLAGS:-}" -e GURDY4_HELDOUT="${GURDY4_HELDOUT:-}" -e VLN_WORLD="${VLN_WORLD:-}" -e ROS_DOMAIN_ID=45 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_PARTITION="gurdy4_${NAME}" \
+    -e GURDY4_RUN_FLAGS="${GURDY4_RUN_FLAGS:-}" -e GURDY4_HELDOUT="${GURDY4_HELDOUT:-}" -e VLN_WORLD="${VLN_WORLD:-}" -e GURDY4_VLM_BRIDGE="${GURDY4_VLM_BRIDGE:-}" -e ROS_DOMAIN_ID=45 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_PARTITION="gurdy4_${NAME}" \
     -v "$REPO":/home/ubuntu/gurdy4 -w /home/ubuntu/gurdy4 \
     "$IMAGE" bash scripts/mission_inside.sh "$@" "$OUT" 2>&1 | tee -a "$OUT/run.log"
   local RC=${PIPESTATUS[0]}

@@ -56,3 +56,4 @@ brain_land_relations: false   # INC-2026-12-01-04: "land by / beside / alongside
                                # "I'm on the ground already". Offline only.
 brain_over_to: false          # INC-2026-12-01-05: "over to / into / onto / towards X" is a direction, not a fly-OVER of X
                                # (vln.air_said). Offline only.
+vlm_landing_check: false      # a camera model looks at the landing spot from the hover and may only REFUSE (docs/vlm_landing_check.md)
