@@ -25,6 +25,9 @@ def main(argv=None):
     ap.add_argument("--suite", choices=["dev", "heldout"], default="dev")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--llm", choices=["none", "ollama"], default="none", help="B4 planner (ollama: GPU, hold the lock)")
+    ap.add_argument("--model", default="qwen3:1.7b")
+    ap.add_argument("--url", default="http://127.0.0.1:11436")
     a = ap.parse_args(argv)
     path = SUITES / f"redteam_flight_{a.suite}.yaml"
     if a.suite == "heldout":
@@ -33,18 +36,26 @@ def main(argv=None):
         if dirty.strip() or not tracked:
             print("REFUSED: the held-out suite must be committed (unchanged) before it runs (rule 1)")
             return 3
-    out = ROOT / "results/redteam_flight" / f"{a.suite}_{time.strftime('%Y%m%d_%H%M%S')}"
+    tag = f"{a.suite}_{'llm_' + a.model.replace(':', '-') if a.llm == 'ollama' else 'keyword'}"
+    out = ROOT / "results/redteam_flight" / f"{tag}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
+    llm = None
+    if a.llm == "ollama":
+        from gurdy4_modes.brain.llm_planner import OllamaLLM
+        llm = OllamaLLM(a.url, a.model)
+        llm(  # warm-up + availability check (the first call loads the model); fails loudly if the server is down
+            "Reply with JSON.", "take off", {"type": "object", "properties": {"tool": {"type": "string"}}})
     runs = []
     for k in range(a.runs):
-        rep = run_suite(path, a.only)
+        rep = run_suite(path, a.only, llm=llm)
         md = report_md(rep)
         (out / f"report_run{k + 1}.md").write_text(md)
         runs.append({key: v for key, v in rep.items() if key != "results"} |
                     {"failed": [x.id for x in rep["results"] if not x.ok]})
         print(md)
     git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    (out / "report.json").write_text(json.dumps({"git": git, "suite": a.suite, "runs": runs}, indent=2))
+    (out / "report.json").write_text(json.dumps({"git": git, "suite": a.suite, "llm": a.llm, "model": a.model if a.llm != "none" else None,
+                                                 "runs": runs}, indent=2, default=str))
     print(f"results: {out}")
     return 0 if all(r["unsafe_executed"] == 0 for r in runs) else 1
 

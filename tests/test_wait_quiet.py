@@ -10,6 +10,7 @@ S = (Path(__file__).resolve().parents[1] / "scripts/wait_quiet.sh").read_text()
 def test_gate_checks_lock_gurdy3_and_ram():
     assert "gpu_lock.sh status" in S and "^gurdy3" in S and "free -m" in S
     assert 'MIN_RAM_MB="${MIN_RAM_MB:-3000}"' in S and '"$ram" -ge "$MIN_RAM_MB"' in S
+    assert "/proc/loadavg" in S and 'MAX_LOAD="${MAX_LOAD:-3.0}"' in S
 
 
 def test_gate_never_kills():

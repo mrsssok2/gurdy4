@@ -47,3 +47,6 @@ wind_hold: false               # wind feed-forward from attitude (control.WindOb
 brain_flight: false           # S7 brain integration (gurdy4_modes/brain): router in front of the UNCHANGED Gurdy 3.0 agent +
                                # the flight agent (takeoff / fly_to / land / fetch, deterministic flight rules, first-takeoff
                                # confirm gate). Off: flight / fetch words by voice answer "switched off". NOT RUN in Gazebo.
+brain_llm: false              # B4: an LLM (Ollama) turns phrasing into one of the 4 flight tool calls; untrusted: schema +
+                               # the user's own words checked, then the SAME deterministic rules (gurdy4_modes/brain/llm_planner.py).
+                               # Off: keyword parsing only.

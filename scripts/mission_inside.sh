@@ -11,7 +11,7 @@ step "colcon build -> $OUT/build.log"
 set +u; source ros2_ws/install/setup.bash; set -u
 if [ "$MISSION" = "walk" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19"                  # the robot's own legs (scripted crawl, flag gentle_crawl)
-elif [ "$MISSION" = "claw" ]; then
+elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ]; then   # brain: the claw set-up (fetch) on lab4_air_fetch
   ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
@@ -25,6 +25,7 @@ WORLD=empty
 # VLN dev run: the lab4_air rooms / doors / landmarks. VLN_WORLD=empty: the same plan on the lab4_air MAP, but Gazebo
 # without walls (flight / landing / teleport plumbing first; no wall-contact check)
 [ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
+[ "$MISSION" = "brain" ] && WORLD=lab4_air_fetch            # box_fetch is in the world file (own /box/odom)
 case "$WORLD" in empty|lab4_air|lab4_air_fetch) ;; *) step "unknown world $WORLD"; exit 2;; esac
 # our worlds by their installed path (INC-2026-12-01-02: a bare "lab4_air.sdf" is not on GZ_SIM_RESOURCE_PATH, gz exits 255
 # "Unable to find or download file"); empty.sdf is gz's own. The SDF <world name> equals the file name (set_pose service).

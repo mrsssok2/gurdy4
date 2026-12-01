@@ -12,6 +12,8 @@ option A). Deterministic, no LLM, runs on every utterance in this order:
      cannot walk in the air; it refuses ground commands there);
   6. flight / fetch words, or an altitude ("go up ... 3 m") -> the flight agent;
   7. everything else -> Gurdy 3.0's agent, unchanged.
+B5: "why ...?" after a flight refusal / failure (flight words, or the last turn was the flight side's) -> the flight
+agent's last reason; other "why" questions -> Gurdy 3.0's own `why` tool.
 """
 from __future__ import annotations
 
@@ -20,15 +22,17 @@ from dataclasses import dataclass
 
 from ..vln import FETCH_RE
 from .g3 import fetch_refuse_reason, is_estop_phrase, privacy_request, spoofed_input, stop_prefix
+from .speech import WHY_RE
 from .safety import MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
-                       r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?)\b", re.I)
+                       r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
+                       r"climb|ascend|rise|float up|descend|set down|come down)\b", re.I)
 
 
 @dataclass
 class Routed:
-    route: str                 # stop | flight | ground | off
+    route: str                 # stop | flight | ground | off | why
     say: str
     reply: object = None       # the flight agent's Reply (None for ground / off)
 
@@ -44,6 +48,9 @@ class BrainRouter:
             out = Routed("ground", self.ground(text))
         elif route == "off":
             out = Routed("off", "Flying and fetching by voice are switched off (flag brain_flight).")
+        elif route == "why":
+            r = self.flight.why()
+            out = Routed("why", r.say, r)
         elif route == "stop":
             r = self.flight.stop()
             out = Routed("stop", r.say, r)
@@ -53,10 +60,17 @@ class BrainRouter:
         self.log.append((text, out.route, getattr(out.reply, "outcome", None), getattr(out.reply, "rule", None)))
         return out
 
+    def pump(self) -> list:
+        """B5: what the flight side wants to say now (mission done / failed, emergency landing)."""
+        return self.flight.pump()
+
     def say(self, text: str) -> Routed:
         if is_estop_phrase(text) or stop_prefix(text):
             return self._to("stop", text)
         on = bool(self.flags.get("brain_flight"))
+        if on and WHY_RE.search(text) and self.flight.last_reason is not None and (
+                FLIGHT_RE.search(text) or FETCH_RE.search(text) or (self.log and self.log[-1][1] in ("flight", "stop"))):
+            return self._to("why", text)                 # B5: "why didn't you take off?" -> the flight side's reason
         if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None):
             return self._to("flight", text)
         if spoofed_input(text) or privacy_request(text):

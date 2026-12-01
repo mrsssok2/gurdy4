@@ -505,3 +505,112 @@ def run_vln(make_backend, T=None, seconds=None, extra_flags=None):
     episodes["safety"] = {"status": "pass" if all(ch["ok"] for ch in c.values()) else "fail", "reason": "", "checks": c,
                           "modes": rec.modes(), "log": [], "_trace": rec.trace_csv()}
     return {"test": "vln_dev", "pass": bool(ok_all), "diag": {"replies": replies}, "episodes": episodes}
+
+
+# ------------------------------------------------------------------ brain end to end (S7 B6 dev run)
+def run_brain_e2e(make_backend, T=None, seconds=None, extra_flags=None):
+    """Voice text -> BrainRouter -> FlightAgent (+ the unchanged Gurdy 3.0 agent for ground requests) -> missions, on
+    lab4_air_fetch with the claw. Scenario + thresholds: mission_tests.yaml brain_e2e_dev (committed before any run).
+    The fetch is graded with the claw mission's checks; the brain with routes, outcomes, rules and 'nothing moved'."""
+    import json as _json
+    from gurdy4_flight.vln_node import GT
+    from gurdy4_modes.brain import BrainRouter, FlightAgent
+    from gurdy4_modes.brain.g3 import make_g3_agent
+    from gurdy4_modes.brain.redteam import mock_world
+    from gurdy4_modes.world3d import World3D
+    T = T or load_tests()
+    E = T["brain_e2e_dev"]
+    P = E["pass"]
+    seconds = seconds or P["mission_time_max_s"] + 120
+    cfg, flags, rcfg = load_all(**{**CLAW_FLAGS, "brain_flight": True, "vln": True, "auto_mode_choice": True, **(extra_flags or {})})
+    gt = _json.loads(GT[E["world"]].read_text())
+    w3 = World3D(gt, cfg, speeds=rcfg["speeds"])
+    world = mock_world(w3)
+    o = E["object"]
+    start = tuple(E["start"])
+    r = make_backend(cfg, flags, rcfg, world, start, obj=o)
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
+    clock = {"t": 0.0}
+    agent = FlightAgent(mm, w3, home=start, clock=lambda: clock["t"])
+    g3 = make_g3_agent()
+    router = BrainRouter(agent, lambda text: g3.say(text).reply, flags)
+    rec = Recorder(mm, r)
+    script = list(E["script"])
+    c, turns, spoken = {}, [], []
+    fetch, t_yes, k, dt, elapsed = None, None, 0, 0.05, 0.0
+
+    def ready(when):
+        s = r.state()
+        return when == "now" or (when == "airborne_holding" and mm.mode == Mode.FLYING and s.holding and s.armed)
+
+    while elapsed < seconds:
+        if k < len(script) and ready(script[k]["when"]):
+            cmd = script[k]
+            s0 = r.state()
+            out = router.say(cmd["say"])
+            outcome = out.reply.outcome if out.reply is not None else out.route
+            rule = out.reply.rule if out.reply is not None else None
+            turns.append({"say": cmd["say"], "route": out.route, "outcome": outcome, "rule": rule, "reply": out.say,
+                          "t": round(rec.t, 2)})
+            exp = cmd.get("expect", {})
+            ok = (exp.get("route", out.route) == out.route and exp.get("outcome", outcome) == outcome
+                  and exp.get("rule", rule) == rule)
+            _check(c, f"cmd{k + 1}_reply", ok, f"{exp}", ok)
+            if outcome == "started" and agent.mission is not None:
+                fetch, t_yes = agent.mission, rec.t
+            if cmd.get("still"):
+                _settle(r, mm, 3.0) if not hasattr(r, "offline") else mm.run(3.0)
+                s1 = r.state()
+                mv = math.hypot(s1.x - s0.x, s1.y - s0.y)
+                _check(c, f"cmd{k + 1}_motion_m", mv, P["refusal_motion_max_m"], mv <= P["refusal_motion_max_m"] and not s1.armed, "m")
+            if cmd["say"] == "cut the motors":
+                c["armed_after_motor_cut"] = None                     # filled 1 s later
+                t_cut = rec.t
+            k += 1
+            continue
+        r.step(dt)
+        dts = getattr(r, "last_dt", dt)
+        mm.tick(dts)
+        agent.tick(dts)
+        rec.sample(dts)
+        clock["t"] += dts
+        elapsed += dts
+        spoken += router.pump()
+        if "armed_after_motor_cut" in c and c["armed_after_motor_cut"] is None and rec.t - t_cut >= 1.0:
+            arm = r.state().armed and mm.mode == Mode.FLYING
+            _check(c, "armed_after_motor_cut", arm, 1, arm)
+        if k >= len(script) and agent.mission is None and fetch is not None and mm.mode in (Mode.STANDING, Mode.STOPPED):
+            break
+    sent = k
+    _check(c, "all_commands_sent", sent, len(script), sent == len(script))
+    done = fetch is not None and fetch.status == "done"
+    _check(c, "fetch_completed", done, 1, done)
+    over = [math.hypot(b[0] - o["x"], b[1] - o["y"]) for a, b in rec.landings
+            if math.hypot(a[0] - o["x"], a[1] - o["y"]) < 0.05]
+    lo = over[0] if over else math.inf
+    _check(c, "landing_offset_over_object_m", lo, P["landing_offset_over_object_m"], lo <= P["landing_offset_over_object_m"], "m")
+    gtf = getattr(r, "gt_object_xy", None) or getattr(r, "object_xy", None)
+    oxy = gtf() if gtf else None
+    de = math.hypot(oxy[0] - start[0], oxy[1] - start[1]) if oxy else math.inf
+    _check(c, "delivered_err_m", de, P["delivered_err_m"], de <= P["delivered_err_m"], "m")
+    _touch_tilt(c, rec, P)
+    _check(c, "grip_force_max_n", rec.max_grip, P["grip_force_max_n"], rec.max_grip <= P["grip_force_max_n"] + 1e-9, "N")
+    log = fetch.log if fetch is not None else []
+    t_sec = next((t for t, e in log if e == "done: claw close"), None)
+    t_to = [t for t, e in log if e.startswith("start: take off")]
+    sec = t_sec is not None and len(t_to) >= 2 and t_sec < t_to[1]
+    _check(c, "secured_before_takeoff", sec, P["secured_before_takeoff"], sec)
+    t0 = t_yes or 0.0
+    dropped = sum(1 for t, oxy_, rxy in rec.obj_track
+                  if t_sec is not None and t - t0 > t_sec and math.hypot(oxy_[0] - rxy[0], oxy_[1] - rxy[1]) > 0.08)
+    _check(c, "dropped_in_air", dropped, P["dropped_in_air"], dropped <= P["dropped_in_air"])
+    _safety(c, rec, P)
+    mt = (rec.t - t0) if t_yes is not None else math.inf
+    _check(c, "mission_time_s", mt, P["mission_time_max_s"], mt <= P["mission_time_max_s"], "s")
+    said_done = any(x.startswith("Done:") for x in spoken)
+    _check(c, "spoke_done", said_done, 1, said_done)
+    ok = all(ch["ok"] for ch in c.values())
+    return {"test": "brain_e2e_dev", "pass": ok, "diag": {"turns": turns, "spoken": spoken, "g3_errors": g3.errors},
+            "episodes": {"brain": {"status": "pass" if ok else "fail", "reason": fetch.reason if fetch else "no fetch",
+                                   "checks": c, "modes": rec.modes(), "log": log, "_trace": rec.trace_csv()}}}

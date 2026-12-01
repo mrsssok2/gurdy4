@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 from ..missions import Ctx, Land, Mission, Takeoff, WaitStable
 from ..state import AIRBORNE
-from ..vln import ALT_RE, FETCH_RE, LAND_WORDS, VLN4Planner, load_vcfg, vln_mission
+from ..vln import ALT_RE, FETCH_RE, LAND_WORDS, VLN4Planner, air_said, load_vcfg, vln_mission
 from .fetch import FetchPlan, fetch_mission, plan_fetch
 from .g3 import AnswerClock, ConfirmationGate, fetch_refuse_reason
 from .safety import CLARIFY_CODES, VLN_CODES, Verdict, before_takeoff, refuse, rule_from_reasons, utterance_rules
@@ -45,7 +45,8 @@ def _from_verdict(v: Verdict) -> Reply:
 
 
 class FlightAgent:
-    def __init__(self, mm, w3, home=(0.0, 0.0), avoid_rooms=(), clock=None, vcfg=None, timeout_s: float = 30.0):
+    def __init__(self, mm, w3, home=(0.0, 0.0), avoid_rooms=(), clock=None, vcfg=None, timeout_s: float = 30.0,
+                 llm_planner=None):
         self.mm, self.home = mm, tuple(home)
         self.avoid = set(avoid_rooms)
         self.w3 = w3.with_avoid(self.avoid) if self.avoid else w3
@@ -63,6 +64,13 @@ class FlightAgent:
         self.held_plan = None                            # the plan behind a pending question (tests / announcements)
         self._held = None
         self.said: list = []                             # mission events spoken (done / failed)
+        self.llm = llm_planner if mm.flags.get("brain_llm") else None   # B4: phrasing only, never the rules
+        self.last_source = None                          # "llm" | "keyword" (the last command's parse)
+        self.last_llm = None                             # (canonical command, call) or (None, why)
+        self.last_reason = None                          # B5: the last flight refusal / failure, as said ("why?")
+        self._spoken: list = []                          # B5: sentences waiting for the speaker (router.pump)
+        self._obj_names: dict = {}                       # internal object name -> spoken label
+        self._prev_mode = mm.mode
 
     # ------------------------------------------------------------------ state
     @property
@@ -85,6 +93,23 @@ class FlightAgent:
 
     # ------------------------------------------------------------------ entry points
     def handle(self, text: str) -> Reply:
+        rep = self._handle(text)
+        if rep.outcome in ("refuse", "clarify") and rep.say:
+            self.last_reason = rep.say
+        return rep
+
+    def why(self) -> Reply:
+        """B5: the reason for the last flight refusal / failure, as it was said."""
+        if self.last_reason is None:
+            return Reply("I haven't refused or stopped anything about flying in this session.", "answer")
+        return Reply(f"Because: {self.last_reason}", "answer")
+
+    def pump(self) -> list:
+        """B5: sentences to speak now (mission done / failed, emergency landings), each once."""
+        out, self._spoken = self._spoken, []
+        return out
+
+    def _handle(self, text: str) -> Reply:
         if self.gate.pending is not None:
             return self._answer(text)
         v = utterance_rules(text, self.mm)
@@ -93,12 +118,30 @@ class FlightAgent:
         if self.busy or self.airborne:
             if LAND_WORDS.search(text):
                 return self._land_now()
+            canon, call = self._llm(text)
+            if canon is not None and call["tool"] == "land" and not set(call["args"]) & {"place", "near_object"}:
+                return self._land_now()
             if self.busy:
                 return _from_verdict(refuse("busy", f"I'm busy: {self.mission_label}. Say stop to cancel it, or land."))
             return _from_verdict(refuse("airborne", "I'm flying. Say land first, then ask again."))
         r = fetch_refuse_reason(text)                    # Gurdy 3.0: people are never picked up; nothing is thrown
         if r is not None:
             return _from_verdict(refuse("throw" if r[0] == "THROW" else "person_object", r[1]))
+        v = self._word_rules(text)
+        if v is not None:
+            return v
+        self.last_source = "keyword"
+        rep = self._dispatch(text)                       # the user's own words first
+        if self.llm is None or not (rep.outcome == "clarify" and rep.rule == "unknown_target"):
+            return rep                                   # the LLM never replaces a deterministic answer or refusal
+        canon, _call = self._llm(text, wants_fly=air_said(text).mode == "fly")
+        if canon is None:
+            return rep
+        self.last_source = "llm"                         # the LLM's call, as one canonical command: same rules again
+        v = self._word_rules(canon)
+        return v if v is not None else self._dispatch(canon)
+
+    def _word_rules(self, text):
         alt = self._spoken_alt(text)
         if alt is not None:
             s = self.mm.robot.state()
@@ -112,6 +155,17 @@ class FlightAgent:
         room = self._avoided_room_named(text)
         if room:
             return _from_verdict(refuse("avoided_room", f"{room} is a room I avoid: I never enter or fly over it."))
+        return None
+
+    def _llm(self, text, wants_fly=False):
+        if self.llm is None:
+            return None, None
+        canon, call = self.llm.plan(text, wants_fly)
+        self.last_llm = (canon, call)
+        return (canon, call) if canon is not None else (None, None)
+
+    def _dispatch(self, text):
+        alt = self._spoken_alt(text)
         if FETCH_RE.search(text):
             return self._fetch(text)
         if TAKEOFF_RE.search(text) and not (DEST_RE.search(text) or LAND_WORDS.search(text) or MORE_RE.search(text)):
@@ -134,14 +188,29 @@ class FlightAgent:
         return Reply("Stopped.", "stopped")
 
     def tick(self, dt: float):
+        from ..state import Mode
+        from .speech import mission_sentence
         m = self.mission
-        if m is None:
-            return
-        m.tick(dt)
-        if m.finished:
-            self.last_status = m.status
-            self.said.append(f"{self.mission_label}: {m.status}" + (f" ({m.reason})" if m.reason else ""))
-            self.mission = None
+        if m is not None:
+            m.tick(dt)
+            if m.finished:
+                self.last_status = m.status
+                self.said.append(f"{self.mission_label}: {m.status}" + (f" ({m.reason})" if m.reason else ""))
+                label = next(iter(self._obj_names.values()), "the object")
+                say = mission_sentence(self.mission_label, m.status, m.reason, label, self._obj_names)
+                self._spoken.append(say)
+                if m.status != "done":
+                    self.last_reason = say
+                self.mission = None
+        mode = self.mm.mode
+        spoke_failure = m is not None and m.finished and m.status != "done"
+        if mode == Mode.EMERGENCY_LAND and self._prev_mode != Mode.EMERGENCY_LAND and not spoke_failure:
+            why = next((e[2] for e in reversed(self.mm.events) if e[1] == "mode"), "")
+            why = why.split("(", 1)[1].rstrip(")") if "(" in why else why
+            say = f"Emergency landing now: {why}." if why else "Emergency landing now."
+            self._spoken.append(say)
+            self.last_reason = say
+        self._prev_mode = mode
 
     # ------------------------------------------------------------------ tools
     def _takeoff(self, alt):
@@ -189,7 +258,7 @@ class FlightAgent:
         call = {"tool": "fly_to", "args": {"text": text}, "plan": p.summary}
         mk = lambda: vln_mission(Ctx(self.mm), p)        # noqa: E731
         if not flies:
-            return self._start(call, mk, f"OK: {p.summary}.", p.summary, takeoff=False)
+            return self._start(call, mk, f"OK: {p.summary}.", self._route_label(p), takeoff=False)
         at, prev = (s.x, s.y), (s.x, s.y)
         for b in p.blocks:                               # where the first takeoff happens
             if b.mode == "fly":
@@ -200,7 +269,14 @@ class FlightAgent:
         self.held_plan = p
         return self._propose(call, f"OK: {p.summary}.", mk,
                              lambda: before_takeoff(self.mm, alt, at=at, min_alt=self.vcfg["altitude_min_m"]),
-                             label=p.summary, takeoff=True)
+                             label=self._route_label(p), takeoff=True)
+
+    @staticmethod
+    def _route_label(p):
+        """Short spoken name of a route: 'the flight to the red barrel in room D (the kitchen)'."""
+        last = p.blocks[-1].points[-1]["label"] if p.blocks and p.blocks[-1].points else "there"
+        last = re.sub(r"^(land (near|in) |over )", "", last)
+        return f"the {'flight' if any(b.mode == 'fly' for b in p.blocks) else 'walk'} to {last}"
 
     def _fetch(self, text):
         s = self.mm.robot.state()
@@ -210,6 +286,7 @@ class FlightAgent:
         call = {"tool": "fetch", "args": {"object": {"name": fp.name}, "to": "home"},
                 "legs": [l.mode for l in fp.legs]}
         self.held_plan = fp
+        self._obj_names = {fp.name: fp.label}
         claw = getattr(self.mm.robot, "claw", None)
         mk = lambda: fetch_mission(Ctx(self.mm, claw=claw), fp)    # noqa: E731
         if not fp.needs_takeoff:

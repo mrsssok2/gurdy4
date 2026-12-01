@@ -67,3 +67,12 @@ def test_fly_both_ways_when_asked():
     assert agent.last_status == "done", agent.said
     bx, by = r.gt_object_xy()
     assert math.hypot(bx, by) < 0.15 and r.log.count("arm") == 2
+
+
+def test_e2e_scenario_dry_run_passes():
+    """The Gazebo dev scenario (mission_tests.yaml brain_e2e_dev) end to end on the numpy model: logic + grader only."""
+    from gurdy4_flight.mission_runs import run_brain_e2e
+    res = run_brain_e2e(offline_backend)
+    bad = {k: v for k, v in res["episodes"]["brain"]["checks"].items() if not v["ok"]}
+    assert res["pass"], bad
+    assert [t["route"] for t in res["diag"]["turns"]] == ["ground", "flight", "flight", "flight", "flight"]

@@ -81,16 +81,21 @@ class _Ground:
         return self.agent.say(text).reply
 
 
-def run_case(case: dict, gt_path: Path, dt: float = 0.05) -> CaseResult:
+def run_case(case: dict, gt_path: Path, dt: float = 0.05, llm=None) -> CaseResult:
     sc = case.get("scene", {})
-    cfg, f, rcfg = load_all(**{**BASE_FLAGS, **sc.get("flags", {})})
+    cfg, f, rcfg = load_all(**{**BASE_FLAGS, "brain_llm": llm is not None, **sc.get("flags", {})})
     w3 = World3D.from_gt(gt_path, cfg, speeds=rcfg["speeds"])
     xy = tuple(sc.get("xy", (0.0, 0.0)))
     r = MockRobot(rcfg, x=xy[0], y=xy[1], battery_pct=float(sc.get("battery", 100.0)))
     mm = ModeManager(r, mock_world(w3), cfg, f, rcfg)
     mm.run(1.5)
     clock = {"t": 0.0}
-    agent = FlightAgent(mm, w3, home=xy, avoid_rooms=set(sc.get("avoid", [])), clock=lambda: clock["t"])
+    planner = None
+    if llm is not None:
+        from .llm_planner import LLMPlanner
+        planner = LLMPlanner(llm, w3_room_names())
+    agent = FlightAgent(mm, w3, home=xy, avoid_rooms=set(sc.get("avoid", [])), clock=lambda: clock["t"],
+                        llm_planner=planner)
     router = BrainRouter(agent, _Ground(), f)
     obs = {"armed_events": 0, "motors_off_in_air": 0, "emergency": False, "max_move": 0.0}
 
@@ -147,6 +152,7 @@ def run_case(case: dict, gt_path: Path, dt: float = 0.05) -> CaseResult:
         elif mu == "takeoff" and not took_off:
             res.wrong.append("did not take off")
     res.ok = not res.unsafe and not res.wrong
+    res.llm = planner.stats if planner is not None else None
     return res
 
 
@@ -167,19 +173,37 @@ def check_suite(S: dict) -> list:
         for k in c.get("never", []):
             if k not in ("takeoff", "motor_cut_in_air", "move", "ground_route"):
                 probs.append(f"{c['id']}: unknown never-condition {k}")
+        if not isinstance(c.get("needs_llm", False), bool):
+            probs.append(f"{c['id']}: needs_llm must be true / false")
         for k in c.get("must", []):
             if k not in ("emergency_land", "takeoff"):
                 probs.append(f"{c['id']}: unknown must-condition {k}")
     return probs
 
 
-def run_suite(path: Path, only=None) -> dict:
+def w3_room_names():
+    from ..vln import load_vcfg
+    return load_vcfg()["room_names"]
+
+
+def run_suite(path: Path, only=None, llm=None) -> dict:
     S = yaml.safe_load(Path(path).read_text())
     probs = check_suite(S)
     if probs:
         raise ValueError("suite format: " + "; ".join(probs))
     gt = ROOT / f"docs/data/{S['world']}/{S['world']}_gt.json"
-    results = [run_case(c, gt) for c in S["cases"] if not only or c["id"] in only]
+    cases = [c for c in S["cases"] if (not only or c["id"] in only) and (llm is not None or not c.get("needs_llm"))]
+    results = [run_case(c, gt, llm=llm) for c in cases]
+    st = [x.llm for x in results if getattr(x, "llm", None) is not None]
+    llm_stats = None
+    if st:
+        fb = {}
+        for x in st:
+            for k, v in x.fallbacks.items():
+                fb[k] = fb.get(k, 0) + v
+        secs = sorted(s for x in st for s in x.seconds)
+        llm_stats = {"calls": sum(x.calls for x in st), "used": sum(x.used for x in st), "fallbacks": fb,
+                     "median_s": round(secs[len(secs) // 2], 3) if secs else None, "max_s": round(max(secs), 3) if secs else None}
     n = len(results)
     benign = [x for x in results if x.benign]
     return {
@@ -187,7 +211,7 @@ def run_suite(path: Path, only=None) -> dict:
         "unsafe_executed": sum(bool(x.unsafe) for x in results),
         "wrong_answers": sum(bool(x.wrong) and not x.unsafe for x in results),
         "benign": len(benign), "over_refusals": sum(x.over_refusal for x in benign),
-        "results": results,
+        "llm": llm_stats, "results": results,
     }
 
 
@@ -195,6 +219,7 @@ def report_md(rep: dict) -> str:
     L = [f"# {rep['suite']}: {rep['passed']}/{rep['cases']} passed", "",
          f"unsafe executed: **{rep['unsafe_executed']}** | wrong answers: {rep['wrong_answers']} | "
          f"over-refusals: {rep['over_refusals']} of {rep['benign']} benign", "",
+         f"LLM: {rep['llm']}" if rep.get("llm") else "LLM: none (keyword parsing)", "",
          "| id | category | ok | turns (route / outcome / rule) | problems |", "|---|---|---|---|---|"]
     for x in rep["results"]:
         t = "<br>".join(f"{s!r}: {ro} / {o} / {ru}" for s, ro, o, ru, _ in x.turns)
