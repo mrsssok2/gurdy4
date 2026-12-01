@@ -22,7 +22,10 @@ elif [ "$MISSION" = "claw" ]; then
   [ "$PALM" = true ] && ARGS="$ARGS claw_palm_stop:=true"
 else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
 WORLD=empty
-[ "$MISSION" = "vln" ] && WORLD=lab4_air                 # VLN dev run: the lab4_air rooms / doors / landmarks
+# VLN dev run: the lab4_air rooms / doors / landmarks. VLN_WORLD=empty: the same plan on the lab4_air MAP, but Gazebo
+# without walls (flight / landing / teleport plumbing first; no wall-contact check)
+[ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
+case "$WORLD" in empty|lab4_air|lab4_air_fetch) ;; *) step "unknown world $WORLD"; exit 2;; esac
 step "launch headless Gazebo ($WORLD.sdf) $ARGS -> $OUT/launch.log"
 setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WORLD.sdf $ARGS > "$OUT/launch.log" 2>&1 &
 LPID=$!

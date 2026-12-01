@@ -5,6 +5,7 @@
 # near the red barrel", "go into the hallway". Scenario + thresholds: mission_tests.yaml vln_dev (committed before any run).
 # Rigid legs + teleported walking (rule 5). Under the shared GPU lock (via lib_gz_test.sh); 1 dev run, not a held-out test.
 #   scripts/vln_dev_run.sh   |   DRY=1 scripts/vln_dev_run.sh  (preflight + offline dry run on the numpy model, no Docker)
+#   VLN_WORLD=empty scripts/vln_dev_run.sh   (the same commands + lab4_air map, Gazebo without walls: run this first)
 #   NOT_BEFORE="2026-11-29 06:00 UTC" scripts/vln_dev_run.sh   (sleeps until then, then waits on the lock)
 if [ -n "${NOT_BEFORE:-}" ] && [ "${DRY:-0}" != "1" ]; then
   T=$(date -u -d "$NOT_BEFORE" +%s); while [ "$(date -u +%s)" -lt "$T" ]; do sleep 60; done
