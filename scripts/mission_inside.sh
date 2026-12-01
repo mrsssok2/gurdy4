@@ -26,8 +26,13 @@ WORLD=empty
 # without walls (flight / landing / teleport plumbing first; no wall-contact check)
 [ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
 case "$WORLD" in empty|lab4_air|lab4_air_fetch) ;; *) step "unknown world $WORLD"; exit 2;; esac
-step "launch headless Gazebo ($WORLD.sdf) $ARGS -> $OUT/launch.log"
-setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WORLD.sdf $ARGS > "$OUT/launch.log" 2>&1 &
+# our worlds by their installed path (INC-2026-12-01-02: a bare "lab4_air.sdf" is not on GZ_SIM_RESOURCE_PATH, gz exits 255
+# "Unable to find or download file"); empty.sdf is gz's own. The SDF <world name> equals the file name (set_pose service).
+WFILE=empty.sdf
+[ "$WORLD" != empty ] && WFILE="$(ros2 pkg prefix gurdy4_bringup)/share/gurdy4_bringup/worlds/$WORLD.sdf"
+[ -f "$WFILE" ] || [ "$WORLD" = empty ] || { step "WORLD FILE MISSING: $WFILE"; exit 2; }
+step "launch headless Gazebo ($WFILE) $ARGS -> $OUT/launch.log"
+setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WFILE $ARGS > "$OUT/launch.log" 2>&1 &
 LPID=$!
 cleanup() { step "shutting down"; kill -INT -"$LPID" 2>/dev/null; sleep 3; kill -KILL -"$LPID" 2>/dev/null; pkill -f "gz sim" 2>/dev/null; true; }
 trap cleanup EXIT
