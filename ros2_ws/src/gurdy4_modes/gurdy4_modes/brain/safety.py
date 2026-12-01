@@ -93,12 +93,11 @@ def utterance_rules(text: str, mm) -> Verdict | None:
     return None
 
 
-def before_takeoff(mm, alt: float | None = None, at: tuple | None = None, min_alt: float = 0.3) -> Verdict:
-    """The manager's takeoff rules, checked here first with a spoken reason (same config, same order of importance).
-    at: the takeoff spot if it is not the current position (a hop after walking). min_alt: vln.yaml altitude_min_m."""
-    f, b = mm.cfg["flight"], mm.cfg["battery"]
+def flight_state_rules(mm) -> Verdict | None:
+    """The takeoff rules that depend only on the robot's state, not on where it flies (before_takeoff runs them first;
+    flag brain_state_rules_first also runs them before route planning). Same order as always."""
+    b = mm.cfg["battery"]
     s = mm.robot.state()
-    x, y = at if at is not None else (s.x, s.y)
     if not mm.flags.get("flight_enabled"):
         return refuse("flight_disabled", "Flying is switched off on this robot.")
     if mm.mode == Mode.STOPPED:
@@ -110,6 +109,18 @@ def before_takeoff(mm, alt: float | None = None, at: tuple | None = None, min_al
     p = mm.payload_ok_for_flight(s)
     if not p:
         return refuse("payload", f"I won't fly with what I'm holding: {p.reason}.")
+    return None
+
+
+def before_takeoff(mm, alt: float | None = None, at: tuple | None = None, min_alt: float = 0.3) -> Verdict:
+    """The manager's takeoff rules, checked here first with a spoken reason (same config, same order of importance).
+    at: the takeoff spot if it is not the current position (a hop after walking). min_alt: vln.yaml altitude_min_m."""
+    v = flight_state_rules(mm)
+    if v is not None:
+        return v
+    f = mm.cfg["flight"]
+    s = mm.robot.state()
+    x, y = at if at is not None else (s.x, s.y)
     d = mm._person_too_close(x, y)
     if d is not None:
         return refuse("person_distance", f"A person is {d:.1f} m from me; I never take off within "

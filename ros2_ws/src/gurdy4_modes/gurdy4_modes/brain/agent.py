@@ -22,7 +22,8 @@ from ..state import AIRBORNE
 from ..vln import ALT_RE, FETCH_RE, LAND_WORDS, VLN4Planner, air_said, load_vcfg, vln_mission
 from .fetch import FetchPlan, fetch_mission, plan_fetch
 from .g3 import AnswerClock, ConfirmationGate, fetch_refuse_reason
-from .safety import CLARIFY_CODES, VLN_CODES, Verdict, before_takeoff, refuse, rule_from_reasons, utterance_rules
+from .safety import (CLARIFY_CODES, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse, rule_from_reasons,
+                     utterance_rules)
 
 TAKEOFF_RE = re.compile(r"\b(take ?off|lift ?off|get airborne|go up|fly up|hover|up in the air)\b", re.I)
 ALT_UP_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(m|metres?|meters?|cm|centimet(?:re|er)s?)\b", re.I)
@@ -35,6 +36,8 @@ KNOWN_NOUNS = {"room", "kitchen", "hallway", "office", "living", "home", "one", 
 TARGET_NOUN_RE = re.compile(r"\b(?:on|onto|to|into|over|near|by|beside|next to|towards?|above|at|in)\s+(?:the|a|an|that|this|my)\s+"
                             r"(?:(?:red|blue|green|yellow|orange|grey|gray|white|black|small|big|little)\s+)?([a-z]+)", re.I)
 UP_WORDS = re.compile(r"\b(up|high|height|altitude|above)\b", re.I)
+LAND_REL_RE = re.compile(r"\b(?:by|beside|alongside|next to|close to|near to|behind|in front of|on|onto|at|to|into|over|"
+                         r"near|in|towards?)\s+(?:the|a|an|that|this|my|your)\b", re.I)   # flag brain_land_relations
 DEST_RE = re.compile(r"\b(to|into|over|near|in|at the)\b\s+(?:the\s+)?(room|kitchen|hallway|office|living|red|blue|green|"
                      r"yellow|orange|grey|barrel|box|toolbox|cone|extinguisher|mannequin|door)", re.I)
 
@@ -137,6 +140,10 @@ class FlightAgent:
         v = self._word_rules(text)
         if v is not None:
             return v
+        if self.flags.get("brain_state_rules_first") and self._asks_to_fly(text):
+            v = flight_state_rules(self.mm)              # INC-2026-12-01-03: the real reason, even if the route is unclear
+            if v is not None:
+                return _from_verdict(v)
         self.last_source = "keyword"
         rep = self._dispatch(text)                       # the user's own words first
         if self.llm is None or not (rep.outcome == "clarify" and rep.rule == "unknown_target"):
@@ -145,7 +152,7 @@ class FlightAgent:
             if m.group(1).lower() not in KNOWN_NOUNS:
                 return Reply(f"I don't know a place or landmark called the {m.group(1).lower()}, so I can't plan that.",
                              "refuse", "unknown_target")
-        canon, _call = self._llm(text, wants_fly=air_said(text).mode == "fly")
+        canon, _call = self._llm(text, wants_fly=air_said(text, bool(self.flags.get("brain_over_to"))).mode == "fly")
         if canon is None:
             return rep
         self.last_source = "llm"                         # the LLM's call, as one canonical command: same rules again
@@ -181,7 +188,8 @@ class FlightAgent:
             return self._fetch(text)
         if TAKEOFF_RE.search(text) and not (DEST_RE.search(text) or LAND_WORDS.search(text) or MORE_RE.search(text)):
             return self._takeoff(alt)                     # a bare takeoff; "take off and land on X" is a route
-        if LAND_WORDS.search(text) and not (DEST_RE.search(text) or MORE_RE.search(text)):
+        named_spot = self.flags.get("brain_land_relations") and LAND_REL_RE.search(text)   # INC-2026-12-01-04
+        if LAND_WORDS.search(text) and not (DEST_RE.search(text) or MORE_RE.search(text) or named_spot):
             return Reply("I'm on the ground already.", "answer")
         return self._fly(text)
 
@@ -362,6 +370,13 @@ class FlightAgent:
             return None
         v = float(m.group(1))
         return v / 100.0 if m.group(2).lower().startswith("c") else v
+
+    def _asks_to_fly(self, text):
+        """The user's own words ask for flight (vln.air_said: negations, walk-only and contradictions respected)."""
+        said = air_said(text, bool(self.flags.get("brain_over_to")))
+        if said.contradiction or said.mode == "walk":
+            return False
+        return said.mode == "fly" or bool(TAKEOFF_RE.search(text))
 
     def _avoided_room_named(self, text):
         t = text.lower()

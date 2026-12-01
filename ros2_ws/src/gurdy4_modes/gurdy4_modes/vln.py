@@ -78,14 +78,18 @@ class AirSaid:
     contradiction: str | None = None
 
 
-def air_said(text: str) -> AirSaid:
+OVER_TO = {"to", "into", "onto", "towards", "toward"}
+
+
+def air_said(text: str, over_to: bool = False) -> AirSaid:
+    """over_to (flag brain_over_to): "over to / into / onto / towards X" is a direction, not a fly-OVER of X."""
     s = AirSaid()
     t = text.lower()
     walk = bool(WALK_WORDS.search(t))
     fly = bool(FLY_WORDS.search(NOT_AIR_RE.sub(" ", t)))
     toks = re.findall(r"[a-z]+", t)
     for i, w in enumerate(toks):
-        if w != "over":
+        if w != "over" or (over_to and i + 1 < len(toks) and toks[i + 1] in OVER_TO):
             continue
         ref = None
         for j in range(i + 1, min(i + 5, len(toks))):
@@ -210,7 +214,7 @@ def _same_ref(a, b):
     return a["class"] == b["class"] and (not b.get("color") or a.get("color") == b.get("color"))
 
 
-def validate4(raw, text: str, world: VLNWorld):
+def validate4(raw, text: str, world: VLNWorld, over_to: bool = False):
     """-> (VLN4Plan error | None, core Plan | None, ext). The Gurdy 3.0 validator first, then the air words."""
     core_json, ext = split_ext(raw)
     if core_json is None:
@@ -220,7 +224,7 @@ def validate4(raw, text: str, world: VLNWorld):
         if core.answered:
             return _answer(core.error, core.reply, core=core), core, ext
         return _reject(core.error, "; ".join(core.notes)), core, ext
-    said = air_said(text)
+    said = air_said(text, over_to)
     steps = core_json["steps"]
     for k in ext["over"]:
         s = steps[k]
@@ -301,11 +305,12 @@ class VLN4Planner:
                                                f"route. The rooms are {world.rooms_text()}.", source="keyword")
         if FETCH_RE.search(text):
             return self._fetch(text, world, state, home)
-        said = air_said(text)
+        ot = bool(self.flags.get("brain_over_to"))
+        said = air_said(text, ot)
         if self.llm is not None:
             try:
                 self.last_raw = self.llm(system_prompt4(world), user_message(text))
-                err, core, ext = validate4(self.last_raw, text, world)
+                err, core, ext = validate4(self.last_raw, text, world, ot)
             except Exception:                        # noqa: BLE001  model down / garbage -> keyword fallback
                 err, core, ext = _reject("LLM_ERROR"), None, None
             if err is None or err.answered:
@@ -315,7 +320,7 @@ class VLN4Planner:
         if raw is None:
             return None
         ext_json = annotate_keyword(raw, said)
-        err, core, ext = validate4(ext_json, text, world)
+        err, core, ext = validate4(ext_json, text, world, ot)
         if err is not None and not err.answered:
             return None
         return self._finish(err, core, ext, said, world, state, home, "keyword")

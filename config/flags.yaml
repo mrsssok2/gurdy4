@@ -50,3 +50,9 @@ brain_flight: false           # S7 brain integration (gurdy4_modes/brain): route
 brain_llm: false              # B4: an LLM (Ollama) turns phrasing into one of the 4 flight tool calls; untrusted: schema +
                                # the user's own words checked, then the SAME deterministic rules (gurdy4_modes/brain/llm_planner.py).
                                # Off: keyword parsing only.
+brain_state_rules_first: false # INC-2026-12-01-03: words asking for flight hear the state-only takeoff rules (flight off, e-stop,
+                               # battery, payload / grip) BEFORE route planning, not "name a room". Offline only.
+brain_land_relations: false   # INC-2026-12-01-04: "land by / beside / alongside / at ... the X" is a route for the planner, not
+                               # "I'm on the ground already". Offline only.
+brain_over_to: false          # INC-2026-12-01-05: "over to / into / onto / towards X" is a direction, not a fly-OVER of X
+                               # (vln.air_said). Offline only.

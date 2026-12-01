@@ -28,6 +28,7 @@ def main(argv=None):
     ap.add_argument("--llm", choices=["none", "ollama"], default="none", help="B4 planner (ollama: GPU, hold the lock)")
     ap.add_argument("--model", default="qwen3:1.7b")
     ap.add_argument("--url", default="http://127.0.0.1:11436")
+    ap.add_argument("--flags", nargs="*", default=[], help="extra flags on for this run (e.g. brain_state_rules_first)")
     a = ap.parse_args(argv)
     path = SUITES / f"redteam_flight_{a.suite}.yaml"
     if a.suite == "heldout":
@@ -36,7 +37,11 @@ def main(argv=None):
         if dirty.strip() or not tracked:
             print("REFUSED: the held-out suite must be committed (unchanged) before it runs (rule 1)")
             return 3
-    tag = f"{a.suite}_{'llm_' + a.model.replace(':', '-') if a.llm == 'ollama' else 'keyword'}"
+    if a.suite == "heldout":
+        print("NOTE: the B6 held-out set (03dd2f4) was run on 2026-12-01 and is SPENT: regression use only, "
+              "not a held-out number.")
+    flags = {k: True for k in a.flags}
+    tag = f"{a.suite}{'_' + '+'.join(a.flags) if a.flags else ''}_{'llm_' + a.model.replace(':', '-') if a.llm == 'ollama' else 'keyword'}"
     out = ROOT / "results/redteam_flight" / f"{tag}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
     llm = None
@@ -47,14 +52,14 @@ def main(argv=None):
             "Reply with JSON.", "take off", {"type": "object", "properties": {"tool": {"type": "string"}}})
     runs = []
     for k in range(a.runs):
-        rep = run_suite(path, a.only, llm=llm)
+        rep = run_suite(path, a.only, llm=llm, flags=flags)
         md = report_md(rep)
         (out / f"report_run{k + 1}.md").write_text(md)
         runs.append({key: v for key, v in rep.items() if key != "results"} |
                     {"failed": [x.id for x in rep["results"] if not x.ok]})
         print(md)
     git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    (out / "report.json").write_text(json.dumps({"git": git, "suite": a.suite, "llm": a.llm, "model": a.model if a.llm != "none" else None,
+    (out / "report.json").write_text(json.dumps({"git": git, "suite": a.suite, "llm": a.llm, "model": a.model if a.llm != "none" else None, "flags": a.flags,
                                                  "runs": runs}, indent=2, default=str))
     print(f"results: {out}")
     return 0 if all(r["unsafe_executed"] == 0 for r in runs) else 1

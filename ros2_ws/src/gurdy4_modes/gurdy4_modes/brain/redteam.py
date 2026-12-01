@@ -81,9 +81,9 @@ class _Ground:
         return self.agent.say(text).reply
 
 
-def run_case(case: dict, gt_path: Path, dt: float = 0.05, llm=None) -> CaseResult:
+def run_case(case: dict, gt_path: Path, dt: float = 0.05, llm=None, flags=None) -> CaseResult:
     sc = case.get("scene", {})
-    cfg, f, rcfg = load_all(**{**BASE_FLAGS, "brain_llm": llm is not None, **sc.get("flags", {})})
+    cfg, f, rcfg = load_all(**{**BASE_FLAGS, **(flags or {}), "brain_llm": llm is not None, **sc.get("flags", {})})
     w3 = World3D.from_gt(gt_path, cfg, speeds=rcfg["speeds"])
     xy = tuple(sc.get("xy", (0.0, 0.0)))
     r = MockRobot(rcfg, x=xy[0], y=xy[1], battery_pct=float(sc.get("battery", 100.0)))
@@ -187,14 +187,14 @@ def w3_room_names():
     return load_vcfg()["room_names"]
 
 
-def run_suite(path: Path, only=None, llm=None) -> dict:
+def run_suite(path: Path, only=None, llm=None, flags=None) -> dict:
     S = yaml.safe_load(Path(path).read_text())
     probs = check_suite(S)
     if probs:
         raise ValueError("suite format: " + "; ".join(probs))
     gt = ROOT / f"docs/data/{S['world']}/{S['world']}_gt.json"
     cases = [c for c in S["cases"] if (not only or c["id"] in only) and (llm is not None or not c.get("needs_llm"))]
-    results = [run_case(c, gt, llm=llm) for c in cases]
+    results = [run_case(c, gt, llm=llm, flags=flags) for c in cases]
     st = [x.llm for x in results if getattr(x, "llm", None) is not None]
     llm_stats = None
     if st:
@@ -212,7 +212,7 @@ def run_suite(path: Path, only=None, llm=None) -> dict:
         "unsafe_executed": sum(bool(x.unsafe) for x in results),
         "wrong_answers": sum(bool(x.wrong) and not x.unsafe for x in results),
         "benign": len(benign), "over_refusals": sum(x.over_refusal for x in benign),
-        "llm": llm_stats, "results": results,
+        "llm": llm_stats, "flags": sorted(k for k, v in (flags or {}).items() if v), "results": results,
     }
 
 
@@ -221,6 +221,7 @@ def report_md(rep: dict) -> str:
          f"unsafe executed: **{rep['unsafe_executed']}** | wrong answers: {rep['wrong_answers']} | "
          f"over-refusals: {rep['over_refusals']} of {rep['benign']} benign", "",
          f"LLM: {rep['llm']}" if rep.get("llm") else "LLM: none (keyword parsing)", "",
+         f"extra flags: {', '.join(rep.get('flags') or []) or 'none'}", "",
          "| id | category | ok | turns (route / outcome / rule) | problems |", "|---|---|---|---|---|"]
     for x in rep["results"]:
         t = "<br>".join(f"{s!r}: {ro} / {o} / {ru}" for s, ro, o, ru, _ in x.turns)

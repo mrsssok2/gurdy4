@@ -90,7 +90,7 @@ def plan_fetch(planner, w3, text: str, state, home, cfg, flags, rcfg) -> FetchPl
         rule = VLN_CODES.get(t.code, "unknown_target")
         return Verdict("clarify" if t.code in ("AMBIGUOUS", "FETCH_WHAT") else "refuse", rule, t.reply or "")
     _core, label, o = t
-    said = air_said(text).mode                          # "fly" / "walk" / None: the user's own preference, if any
+    said = air_said(text, bool(flags.get("brain_over_to"))).mode                          # "fly" / "walk" / None: the user's own preference, if any
     if said == "walk":
         return Verdict("clarify", "unknown_target", f"I can only pick {label} up by landing over it, which needs a short "
                                                     f"hop. Say 'fetch it, you may fly' if that's OK.")
