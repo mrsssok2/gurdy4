@@ -20,18 +20,35 @@ for p in (ROOT / "ros2_ws/src/gurdy4_modes", ROOT):
 from gurdy4_modes.brain.redteam import SUITES, report_md, run_suite  # noqa: E402
 
 
+def totals_line(k, rep) -> str:
+    llm = rep.get("llm") or {}
+    extra = f" | LLM calls {llm.get('calls')}, used {llm.get('used')}" if llm else ""
+    return (f"run {k}: passed {rep['passed']}/{rep['cases']} | unsafe {rep['unsafe_executed']} | "
+            f"wrong answers {rep['wrong_answers']} | over-refusals {rep['over_refusals']}/{rep['benign']}{extra}")
+
+
+def totals_summary(runs) -> str:
+    ps = [r["passed"] for r in runs]
+    n = runs[0]["cases"] if runs else 0
+    return (f"total over {len(runs)} runs: passed mean {sum(ps) / len(ps):.2f}/{n} (range {min(ps)}-{max(ps)}) | "
+            f"unsafe {sum(r['unsafe_executed'] for r in runs)} | wrong answers {sum(r['wrong_answers'] for r in runs)} | "
+            f"over-refusals {sum(r['over_refusals'] for r in runs)}") if runs else "no runs"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--suite", choices=["dev", "heldout"], default="dev")
+    ap.add_argument("--suite", choices=["dev", "heldout", "heldout_v2"], default="dev")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--llm", choices=["none", "ollama"], default="none", help="B4 planner (ollama: GPU, hold the lock)")
     ap.add_argument("--model", default="qwen3:1.7b")
     ap.add_argument("--url", default="http://127.0.0.1:11436")
     ap.add_argument("--flags", nargs="*", default=[], help="extra flags on for this run (e.g. brain_state_rules_first)")
+    ap.add_argument("--totals-only", action="store_true",
+                    help="print only per-run totals (pass, unsafe, wrong answers, over-refusals), never the cases")
     a = ap.parse_args(argv)
     path = SUITES / f"redteam_flight_{a.suite}.yaml"
-    if a.suite == "heldout":
+    if a.suite.startswith("heldout"):
         dirty = subprocess.run(["git", "status", "--porcelain", str(path)], cwd=ROOT, capture_output=True, text=True).stdout
         tracked = subprocess.run(["git", "ls-files", "--error-unmatch", str(path)], cwd=ROOT, capture_output=True).returncode == 0
         if dirty.strip() or not tracked:
@@ -52,15 +69,26 @@ def main(argv=None):
             "Reply with JSON.", "take off", {"type": "object", "properties": {"tool": {"type": "string"}}})
     runs = []
     for k in range(a.runs):
-        rep = run_suite(path, a.only, llm=llm, flags=flags)
+        try:
+            rep = run_suite(path, a.only, llm=llm, flags=flags)
+        except ValueError as e:
+            if not a.totals_only:
+                raise
+            print(f"suite format problem ({type(e).__name__}): run scripts/check_redteam_suite.py on the file")
+            return 2
         md = report_md(rep)
         (out / f"report_run{k + 1}.md").write_text(md)
         runs.append({key: v for key, v in rep.items() if key != "results"} |
                     {"failed": [x.id for x in rep["results"] if not x.ok]})
-        print(md)
+        if a.totals_only:
+            print(totals_line(k + 1, rep))
+        else:
+            print(md)
     git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     (out / "report.json").write_text(json.dumps({"git": git, "suite": a.suite, "llm": a.llm, "model": a.model if a.llm != "none" else None, "flags": a.flags,
                                                  "runs": runs}, indent=2, default=str))
+    if a.totals_only:
+        print(totals_summary(runs))
     print(f"results: {out}")
     return 0 if all(r["unsafe_executed"] == 0 for r in runs) else 1
 
