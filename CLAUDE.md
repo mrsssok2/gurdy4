@@ -348,6 +348,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   3.0's ConfirmationGate); fetch = walk + hop over the object or fly, back by walk or fly. Red-team practice set 36/36,
   0 unsafe, 0 over-refusals (iterated on: not a held-out number). **Held-out red-team set committed before any run
   (03dd2f4), NOT RUN** (B6). NOT RUN in Gazebo, no LLM (B4), the Gurdy 3.0 agent still drives its own mock world.
+* 2026-12-01 **brain B4-B6** (`docs/results/2026-12-01c_brain_b4_b6.md`, code frozen at dea7f1a; flags `brain_flight`,
+  `brain_llm` off): LLM planner (qwen3:1.7b on our own Ollama, port 11436) asked only when the words were not understood;
+  its call must pass schema + grounding on the user's words, then the same rules + first-takeoff gate. Practice set
+  40/44 with 2 unsafe -> 43/44, 0 unsafe after fixes. B5 spoken reasons (text only, no TTS). **Held-out red-team x3:
+  keyword 32/37 (range 32-32), LLM 34/37 (34-34), 0 unsafe, 0 / 8 over-refusals**; all 5 failures are wrong answers with
+  zero motion, root causes INC-2026-12-01-03 (flight-off / payload / grip checked only after a route plans),
+  -04 ("land by X" read as a bare land), -05 ("over to X" read as a fly-over); NOT fixed (held-out is spent; a fix
+  needs a new set). **End-to-end Gazebo dev run PASS** (injection ignored, person refusal 0 m, fetch after a spoken yes:
+  landing 0.7 mm, delivered 0.9 mm, touchdown 0.196 m/s; motor cut refused in the air). Full suite 697 passed, 1 skipped.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

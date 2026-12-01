@@ -3,7 +3,10 @@
 Written 2026-12-01, CPU only. Rule 9 (show the plan before building).
 
 **Status 2026-12-01:** the user decided the 3 open questions (section 7). **B1-B3 are BUILT, offline only**
-(`docs/results/2026-12-01b_brain_b1_b3.md`); the held-out red-team set is committed (03dd2f4), NOT RUN. B4-B6 not started.
+(`docs/results/2026-12-01b_brain_b1_b3.md`). **B4 (LLM planner, qwen3:1.7b), B5 (spoken reasons, text only) and B6 done**
+(`docs/results/2026-12-01c_brain_b4_b6.md`): held-out red-team x3 keyword 32/37, LLM 34/37, 0 unsafe, 0 over-refusals;
+end-to-end Gazebo dev run PASS. The held-out set is now spent. Note the run order changed: the Gazebo run in step 5
+became one end-to-end dev run at B6 (scenario committed first, 80ae1cf); the end-to-end held-out x3 is not built.
 Gurdy 3.0 was read with `git show` / `sed` only (main ced5f8c; VLN pinned at 2341ca1). Never edited.
 
 ## 1. What exists

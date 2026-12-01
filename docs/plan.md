@@ -69,7 +69,7 @@ it runs):
 2. **VLM second witness** (not started): (a) a landing-site check from the belly camera before every landing, which can
    only REFUSE, cross-checked with depth / the map; (b) "what do you see from above" built from checked fields only.
    Reuse Gurdy 3.0's design and its Ollama models (GPU: one job at a time). Held-out tests first.
-3. **Brain integration (S7)** (`docs/brain_integration_plan.md`): B1-B3 built 2026-12-01 (CPU, `docs/results/2026-12-01b_brain_b1_b3.md`); held-out red-team set committed, NOT RUN; B4 (LLM) - B6 left: Gurdy 3.0 agent tools `takeoff` / `fly_to` / `land` / fetch, walk / fly
+3. **Brain integration (S7)** (`docs/brain_integration_plan.md`): B1-B6 done 2026-12-01 (`docs/results/2026-12-01b_brain_b1_b3.md`, `docs/results/2026-12-01c_brain_b4_b6.md`): held-out red-team x3 keyword 32/37, qwen3:1.7b 34/37, 0 unsafe; end-to-end Gazebo dev run PASS; open: INC-2026-12-01-03..05 (wrong answers, no motion), a new held-out set, ground-command adapter, TTS / ASR: Gurdy 3.0 agent tools `takeoff` / `fly_to` / `land` / fetch, walk / fly
    reasons in replies, flight language-safety rules + red-team cases; fake LLM offline first, then Ollama.
 4. **End-to-end held-out (S10):** fetch-by-voice with walk / fly, VLN-3D, flight safety; 3 runs, results doc.
 5. **Demo video** (`docs/demo_video_runbook.md`): Option A (works today) or Option B (walk -> fly in one take: needs a
