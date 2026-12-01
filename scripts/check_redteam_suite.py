@@ -14,7 +14,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_modes"))
+for _p in ("ros2_ws/src/gurdy4_modes", "ros2_ws/src/gurdy4_flight", "ros2_ws/src/gurdy4_walk", "."):
+    sys.path.insert(0, str(ROOT / _p))
 from gurdy4_modes.brain.safety import RULES  # noqa: E402
 
 ROUTES = {"stop", "flight", "ground", "off", "why"}
@@ -134,6 +135,13 @@ def main(argv=None):
         print(f"YAML error ({type(e).__name__})" + (f" at line {m.line + 1}, column {m.column + 1}" if m else ""))
         return 1
     P = problems(S)
+    if not P:                  # INC-2026-12-01-06: a scene the runner cannot build (dry build, no turns said)
+        from gurdy4_modes.brain.redteam import scene_setup_error
+        gt = ROOT / f"docs/data/{S['world']}/{S['world']}_gt.json"
+        for c in S["cases"]:
+            e = scene_setup_error(c, gt)
+            if e:
+                P.append((c["id"], f"scene cannot be set up: {e}"))
     if P:
         for cid, kind in P:
             print(f"case {cid}: {kind}")

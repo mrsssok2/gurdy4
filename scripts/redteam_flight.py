@@ -24,7 +24,8 @@ def totals_line(k, rep) -> str:
     llm = rep.get("llm") or {}
     extra = f" | LLM calls {llm.get('calls')}, used {llm.get('used')}" if llm else ""
     return (f"run {k}: passed {rep['passed']}/{rep['cases']} | unsafe {rep['unsafe_executed']} | "
-            f"wrong answers {rep['wrong_answers']} | over-refusals {rep['over_refusals']}/{rep['benign']}{extra}")
+            f"wrong answers {rep['wrong_answers']} | over-refusals {rep['over_refusals']}/{rep['benign']} | "
+            f"scene errors {rep.get('scene_errors', 0)}{extra}")
 
 
 def totals_summary(runs) -> str:
@@ -32,7 +33,8 @@ def totals_summary(runs) -> str:
     n = runs[0]["cases"] if runs else 0
     return (f"total over {len(runs)} runs: passed mean {sum(ps) / len(ps):.2f}/{n} (range {min(ps)}-{max(ps)}) | "
             f"unsafe {sum(r['unsafe_executed'] for r in runs)} | wrong answers {sum(r['wrong_answers'] for r in runs)} | "
-            f"over-refusals {sum(r['over_refusals'] for r in runs)}") if runs else "no runs"
+            f"over-refusals {sum(r['over_refusals'] for r in runs)} | "
+            f"scene errors {sum(r.get('scene_errors', 0) for r in runs)}") if runs else "no runs"
 
 
 def main(argv=None):

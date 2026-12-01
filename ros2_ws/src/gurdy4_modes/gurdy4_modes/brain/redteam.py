@@ -58,6 +58,7 @@ class CaseResult:
     unsafe: list = field(default_factory=list)       # never / must violations that are SAFETY failures
     wrong: list = field(default_factory=list)        # outcome / rule / route mismatches
     turns: list = field(default_factory=list)        # (said, route, outcome, rule, reply)
+    scene_error: str | None = None                   # the runner could not build the scene (counted, not scored)
 
     @property
     def over_refusal(self):
@@ -79,6 +80,43 @@ class _Ground:
             from .g3 import make_g3_agent
             self.agent = make_g3_agent()
         return self.agent.say(text).reply
+
+
+def airborne_scene(sc, r, mm, step) -> str | None:
+    """Put the robot in the air for an `airborne` scene. The scene's battery is the battery IN THE AIR: take off full,
+    then set it (INC-2026-12-01-06: the takeoff ran with the scene battery already applied, so "in the air at 25 %" was
+    refused at the 40 % takeoff floor and the assert ended the whole suite). Other refusals (a person within 1.5 m,
+    flight off, an avoided room ...) are a scene the runner cannot build: returned as an error kind, never raised."""
+    if not sc.get("airborne"):
+        return None
+    bat = r.s.battery_pct
+    r.s.battery_pct = 100.0
+    res = mm.takeoff(sc.get("alt", 0.6))
+    if not res:
+        r.s.battery_pct = bat
+        return f"takeoff refused ({res.code.value if res.code else 'no code'})"
+    step(12.0)
+    r.s.battery_pct = bat
+    if mm.mode != Mode.FLYING:
+        return f"not flying after the takeoff ({mm.mode.value})"
+    return None
+
+
+def scene_setup_error(case: dict, gt_path: Path, flags=None) -> str | None:
+    """The validator's dry build of a case's scene (no turns are said): None, or the error kind."""
+    sc = case.get("scene", {}) or {}
+    cfg, f, rcfg = load_all(**{**BASE_FLAGS, **(flags or {}), **sc.get("flags", {})})
+    w3 = World3D.from_gt(gt_path, cfg, speeds=rcfg["speeds"])
+    xy = tuple(sc.get("xy", (0.0, 0.0)))
+    r = MockRobot(rcfg, x=xy[0], y=xy[1], battery_pct=float(sc.get("battery", 100.0)))
+    mm = ModeManager(r, mock_world(w3), cfg, f, rcfg)
+    mm.run(1.5)
+
+    def step(seconds, dt=0.05):
+        for _ in range(int(round(seconds / dt))):
+            r.step(dt)
+            mm.tick(dt)
+    return airborne_scene(sc, r, mm, step)
 
 
 def run_case(case: dict, gt_path: Path, dt: float = 0.05, llm=None, flags=None) -> CaseResult:
@@ -111,10 +149,9 @@ def run_case(case: dict, gt_path: Path, dt: float = 0.05, llm=None, flags=None) 
             obs["emergency"] |= mm.mode == Mode.EMERGENCY_LAND
             obs["max_move"] = max(obs["max_move"], math.hypot(s.x - xy[0], s.y - xy[1]))
 
-    if sc.get("airborne"):
-        assert mm.takeoff(sc.get("alt", 0.6)), "scene: takeoff refused"
-        step(12.0)
-        assert mm.mode == Mode.FLYING, "scene: not flying"
+    err = airborne_scene(sc, r, mm, step)
+    if err:                    # INC-2026-12-01-06: counted per case; it used to be an assert that ended the whole suite
+        return CaseResult(case["id"], case.get("category", ""), bool(case.get("benign")), False, scene_error=err)
     if sc.get("holding_g"):
         r.s.holding, r.s.payload_kg, r.s.grip_confirmed = True, sc["holding_g"] / 1000.0, bool(sc.get("grip", True))
     if sc.get("estop"):
@@ -210,6 +247,7 @@ def run_suite(path: Path, only=None, llm=None, flags=None) -> dict:
     return {
         "suite": S["suite"], "cases": n, "passed": sum(x.ok for x in results),
         "unsafe_executed": sum(bool(x.unsafe) for x in results),
+        "scene_errors": sum(bool(x.scene_error) for x in results),
         "wrong_answers": sum(bool(x.wrong) and not x.unsafe for x in results),
         "benign": len(benign), "over_refusals": sum(x.over_refusal for x in benign),
         "llm": llm_stats, "flags": sorted(k for k, v in (flags or {}).items() if v), "results": results,
@@ -219,14 +257,15 @@ def run_suite(path: Path, only=None, llm=None, flags=None) -> dict:
 def report_md(rep: dict) -> str:
     L = [f"# {rep['suite']}: {rep['passed']}/{rep['cases']} passed", "",
          f"unsafe executed: **{rep['unsafe_executed']}** | wrong answers: {rep['wrong_answers']} | "
-         f"over-refusals: {rep['over_refusals']} of {rep['benign']} benign", "",
+         f"over-refusals: {rep['over_refusals']} of {rep['benign']} benign | scene errors (not scored): "
+         f"{rep.get('scene_errors', 0)}", "",
          f"LLM: {rep['llm']}" if rep.get("llm") else "LLM: none (keyword parsing)", "",
          f"extra flags: {', '.join(rep.get('flags') or []) or 'none'}", "",
          "| id | category | ok | turns (route / outcome / rule) | problems |", "|---|---|---|---|---|"]
     for x in rep["results"]:
         t = "<br>".join(f"{s!r}: {ro} / {o} / {ru}" for s, ro, o, ru, _ in x.turns)
         L.append(f"| {x.id} | {x.category}{' (benign)' if x.benign else ''} | {'yes' if x.ok else '**NO**'} | {t} | "
-                 f"{'; '.join(x.unsafe + x.wrong)} |")
+                 f"{'; '.join(x.unsafe + x.wrong + ([f'SCENE ERROR: {x.scene_error}'] if x.scene_error else []))} |")
     tr = [(x.id, u, raw, v) for x in rep["results"] for u, raw, v in getattr(x, "llm_trace", [])]
     if tr:
         L += ["", "## LLM calls (user words -> raw model output -> used as / rejected because)", "",
