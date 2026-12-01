@@ -5,3 +5,4 @@ pyyaml
 xacro
 scipy
 langgraph==1.2.24     # brain: the vendored Gurdy 3.0 agent graph (third_party/gurdy3_brain/brain/agent/graph.py); same version as Gurdy 3.0's venv
+pillow==13.0.0        # scripts/make_gif.py (GUI screenshots -> GIF for docs/media)

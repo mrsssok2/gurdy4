@@ -367,6 +367,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   (`rl/v7_verdict.py`), results tarball; upload bundle `scripts/make_rl_v7_bundle.sh`). Flow tested on stubs only:
   **NOT RUN on a box**. The v7 reward and an MJX trainer are NOT designed / built: it trains `--reward v6` until
   they exist. Demo shot list: `docs/demo_video_plan.md` (nothing recorded yet).
+* 2026-12-01 user decision: **RL gait v7 postponed until the core is done** (`scripts/cloud_run_rl_v7.sh` kept). Demo
+  tools (CPU only, tests first): `scripts/view_walk.sh` (GUI walk on the robot's own legs, gentle25; NOT RUN in the GUI,
+  DRY passes), `scripts/brain_console.py` (typed commands to the brain on the offline numpy model with the claw + box;
+  `--robot mock` = the red-team fake robot, no claw), `scripts/make_gif.sh` (frames -> GIF, Pillow in the host venv).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -425,6 +429,8 @@ scripts/heldout_claw_v2.sh                    # held-out v2: 3 claw tries (all G
 scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GPU lock
 .venv/bin/python scripts/redteam_flight.py --suite dev   # brain red-team practice set (offline, seconds)
 .venv/bin/python scripts/redteam_flight.py --suite dev --flags brain_state_rules_first   # extra flags for one run
+.venv/bin/python scripts/brain_console.py                # type commands to the brain (offline, text only; :help)
+scripts/view_walk.sh / scripts/view_claw_mission.sh     # GUI viewers (lock); scripts/make_gif.sh <frames> <out.gif>
 scripts/wait_quiet.sh                         # quiet-machine gate for batches (lock free, no gurdy3 container, >= 3000 MB RAM, 10 min)
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
