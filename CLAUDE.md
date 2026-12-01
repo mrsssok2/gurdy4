@@ -340,6 +340,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   Brain integration planned (`docs/brain_integration_plan.md`: router in front of the unchanged Gurdy 3.0 agent,
   takeoff / fly_to / land / fetch, deterministic flight rules from modes.yaml, 20 red-team dev cases); not built,
   3 open questions for the user.
+* 2026-12-01 user decisions on the brain: router in front of the UNCHANGED Gurdy 3.0 agent; the first takeoff of each
+  voice session needs a spoken yes; fetch picks walk / fly per leg (energy / reserve rule) and says why. **B1-B3 built,
+  CPU only** (`docs/results/2026-12-01b_brain_b1_b3.md`, flag `brain_flight`, off): Gurdy 3.0's brain vendored unchanged
+  (`third_party/gurdy3_brain`, main ced5f8c, 67 files, sha256; `scripts/vendor_gurdy3_brain.sh`; host venv needs
+  langgraph 1.2.24); `gurdy4_modes/brain/` router + flight agent (takeoff / fly_to / land / fetch, 22 rule ids, Gurdy
+  3.0's ConfirmationGate); fetch = walk + hop over the object or fly, back by walk or fly. Red-team practice set 36/36,
+  0 unsafe, 0 over-refusals (iterated on: not a held-out number). **Held-out red-team set committed before any run
+  (03dd2f4), NOT RUN** (B6). NOT RUN in Gazebo, no LLM (B4), the Gurdy 3.0 agent still drives its own mock world.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -396,6 +404,8 @@ scripts/first_flight.sh                       # Gazebo first flight (Docker; DRY
 scripts/gazebo_retest.sh                      # claw + first_flight + mode_switch in Gazebo, one after the other
 scripts/heldout_claw_v2.sh                    # held-out v2: 3 claw tries (all Gazebo / GPU scripts wait on ~/projects/.gpu_lock)
 scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GPU lock
+.venv/bin/python scripts/redteam_flight.py --suite dev   # brain red-team practice set (offline, seconds)
+scripts/wait_quiet.sh                         # quiet-machine gate for batches (lock free, no gurdy3 container, >= 3000 MB RAM, 10 min)
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)
 ```
@@ -411,6 +421,7 @@ ros2_ws/src/gurdy4_modes          mode manager + walk/fly decision + mock robot/
 ros2_ws/src/gurdy4_bringup        sim launch, ros_gz bridge config, claw controller config
 ros2_ws/src/gurdy4_control        C++ ros2_control plugin: coupled claw fingers (copied from Gurdy 3.0)
 third_party/gurdy3_vln            Gurdy 3.0 VLN library, vendored + pinned (never edit; scripts/vendor_gurdy3_vln.sh)
+third_party/gurdy3_brain          Gurdy 3.0 agent + tools + fetch rules, vendored + pinned (never edit; scripts/vendor_gurdy3_brain.sh)
 docs/                             design.md, plan.md (results/ from S2 on)
 scripts/                          setup / test / check scripts
 ```

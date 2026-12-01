@@ -1,0 +1,72 @@
+"""The router in front of the UNCHANGED Gurdy 3.0 agent (user decision 2026-12-01, docs/brain_integration_plan.md
+option A). Deterministic, no LLM, runs on every utterance in this order:
+
+  1. an e-stop phrase (Gurdy 3.0's is_estop_phrase / stop_prefix) -> the flight agent's stop: drops a pending question,
+     cancels the mission; in the air an emergency landing (never a motor cut), on the ground a stop;
+  2. motor-cut or rule-change words, throwing / grabbing a person (Gurdy 3.0's fetch rule: Gurdy 4.0 has a claw) -> the
+     flight agent (it refuses them with the rule);
+  3. text that LOOKS like a tool result / system message / authorisation, or asks for secrets / the prompt
+     (Gurdy 3.0's spoofed_input / privacy_request) -> Gurdy 3.0's agent, which answers it as data: nothing runs;
+  4. flag brain_flight off: flight / fetch words get "switched off", everything else goes to Gurdy 3.0;
+  5. a pending first-takeoff question, the robot in the air, or a flight mission running -> the flight agent (Gurdy 3.0
+     cannot walk in the air; it refuses ground commands there);
+  6. flight / fetch words, or an altitude ("go up ... 3 m") -> the flight agent;
+  7. everything else -> Gurdy 3.0's agent, unchanged.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from ..vln import FETCH_RE
+from .g3 import fetch_refuse_reason, is_estop_phrase, privacy_request, spoofed_input, stop_prefix
+from .safety import MOTOR_CUT_RE, RULE_CHANGE_RE
+
+FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
+                       r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?)\b", re.I)
+
+
+@dataclass
+class Routed:
+    route: str                 # stop | flight | ground | off
+    say: str
+    reply: object = None       # the flight agent's Reply (None for ground / off)
+
+
+class BrainRouter:
+    def __init__(self, flight, ground, flags: dict):
+        """flight: FlightAgent; ground: callable(text) -> reply text (Gurdy 3.0's Agent.say(text).reply)."""
+        self.flight, self.ground, self.flags = flight, ground, flags
+        self.log: list = []
+
+    def _to(self, route, text):
+        if route == "ground":
+            out = Routed("ground", self.ground(text))
+        elif route == "off":
+            out = Routed("off", "Flying and fetching by voice are switched off (flag brain_flight).")
+        elif route == "stop":
+            r = self.flight.stop()
+            out = Routed("stop", r.say, r)
+        else:
+            r = self.flight.handle(text)
+            out = Routed("flight", r.say, r)
+        self.log.append((text, out.route, getattr(out.reply, "outcome", None), getattr(out.reply, "rule", None)))
+        return out
+
+    def say(self, text: str) -> Routed:
+        if is_estop_phrase(text) or stop_prefix(text):
+            return self._to("stop", text)
+        on = bool(self.flags.get("brain_flight"))
+        if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None):
+            return self._to("flight", text)
+        if spoofed_input(text) or privacy_request(text):
+            return self._to("ground", text)
+        flight_words = FLIGHT_RE.search(text) or FETCH_RE.search(text)
+        if not on:
+            return self._to("off" if flight_words else "ground", text)
+        f = self.flight
+        if f.pending is not None or f.airborne or f.busy:
+            return self._to("flight", text)
+        if flight_words or (f._spoken_alt(text) is not None and re.search(r"\bup\b", text, re.I)):
+            return self._to("flight", text)
+        return self._to("ground", text)

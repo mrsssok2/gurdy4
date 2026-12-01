@@ -1,6 +1,9 @@
 # Brain integration plan (S7): Gurdy 3.0 agent + Gurdy 4.0 flight tools
 
-Written 2026-12-01, CPU only. **A plan: nothing in this file is built or run.** Rule 9 (show the plan before building).
+Written 2026-12-01, CPU only. Rule 9 (show the plan before building).
+
+**Status 2026-12-01:** the user decided the 3 open questions (section 7). **B1-B3 are BUILT, offline only**
+(`docs/results/2026-12-01b_brain_b1_b3.md`); the held-out red-team set is committed (03dd2f4), NOT RUN. B4-B6 not started.
 Gurdy 3.0 was read with `git show` / `sed` only (main ced5f8c; VLN pinned at 2341ca1). Never edited.
 
 ## 1. What exists
@@ -125,7 +128,9 @@ here", "fly over the blue barrel and land near the red barrel", "stop" (on the g
 
 Estimated CPU work for B1-B3: about a day. Not started.
 
-## 7. Open questions for the user
-1. Option A (router in front, Gurdy 3.0 agent unchanged) vs B / C.
-2. Should the first takeoff of a voice session need a spoken "yes" (`confirm_first_flight`)?
-3. Should `fetch` choose walk or fly by itself (energy-priced `decide()`), or should the user say "fly" for a flight?
+## 7. Decisions (user, 2026-12-01)
+1. **Option A**: a router in front of the UNCHANGED Gurdy 3.0 agent.
+2. **Yes**: the first takeoff of each voice session needs a spoken "yes" (Gurdy 3.0's confirm-gate pattern).
+3. **fetch chooses walk vs fly itself** with the existing energy / reserve rule, announces the choice + reason; any
+   takeoff still goes through (2). Built as: the claw grabs only by landing over the object, so a walking approach ends
+   with a short hop (a takeoff, so the gate applies); the way back walks or flies by `decide()` with the payload.

@@ -44,3 +44,6 @@ vln: false                     # spoken routes (gurdy4_modes/vln.py on Gurdy 3.0
                                # per-leg walk / fly, altitude, "fly over X", "land near X", refusals. Fake robot only so far
 wind_hold: false               # wind feed-forward from attitude (control.WindObserver) + authority-bounded, saturation-frozen
                                # velocity integrator + position hold after arrival / during the climb. Numpy model only so far
+brain_flight: false           # S7 brain integration (gurdy4_modes/brain): router in front of the UNCHANGED Gurdy 3.0 agent +
+                               # the flight agent (takeoff / fly_to / land / fetch, deterministic flight rules, first-takeoff
+                               # confirm gate). Off: flight / fetch words by voice answer "switched off". NOT RUN in Gazebo.

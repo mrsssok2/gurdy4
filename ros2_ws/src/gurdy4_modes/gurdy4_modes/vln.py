@@ -334,8 +334,42 @@ class VLN4Planner:
         grounded by Gurdy 3.0's validator (one object the user named; not found / ambiguous answered). Refusals: claw flags
         off, not pickable / too big for the claw / over the 100 g flight limit / not on the floor, either flight refused
         by decide() (the return leg WITH the payload)."""
+        t = self.fetch_target(text, world)
+        if isinstance(t, VLN4Plan):
+            return t
+        core, label, o = t
+        rc = self.rcfg
+        home = tuple(home) if home is not None else (state.x, state.y)
+        oxy = (o["x"], o["y"])
+        st = replace(state)
+        blocks = []
+        for leg, (a, b, payload) in enumerate([((state.x, state.y), oxy, 0.0), (oxy, home, o["mass"])]):
+            info, _, fp = self.w3.leg(a, b, target=o["name"], user_pref="fly", home=home)
+            info.walk_length_m = None                   # the claw mission flies both legs (lands over / takes off with it)
+            # landing_clear from World3D with target = the object: it may sit under the body, nothing else may be near
+            st = replace(st, payload_kg=payload, grip_confirmed=payload > 0)
+            d = decide(info, st, self.cfg, self.flags, rc)
+            if d.mode != "fly":
+                why = "; ".join(d.fly_blockers)
+                return _answer("REFUSED", f"I can't {'fly to' if leg == 0 else 'fly back with'} {label}: {why}.")
+            blocks.append(Block("fly", [{"x": b[0], "y": b[1], "end": "ground", "label": label if leg == 0 else "home"}],
+                                alt_m=max(d.cruise_alt_m, fp.level if fp else 0.0), decision=d, info=info, forced_fly=True,
+                                battery_before_pct=st.battery_pct, battery_after_pct=d.battery_after_fly_pct,
+                                paths=[fp] if fp else []))
+            st = replace(st, battery_pct=d.battery_after_fly_pct)
+        alt = max(b.alt_m for b in blocks)
+        return VLN4Plan(True, blocks=blocks, core=core, source="keyword",
+                        summary=f"fetch {label}: fly at {alt:.2f} m, land over it, grab it, fly home "
+                                f"(battery {state.battery_pct:.0f} -> {blocks[-1].battery_after_pct:.0f} %)",
+                        fetch={"name": o["name"], "xy": oxy, "home": home, "alt_m": alt, "mass_kg": o["mass"],
+                               "height_m": o["top"] - o.get("z0", 0.0)})
+
+    def fetch_target(self, text, world):
+        """The ONE object the user named, grounded and checked for the claw (no motion, no leg decision):
+        -> (Gurdy 3.0 core plan, spoken label, ground-truth object) or an answered VLN4Plan (refusal / question).
+        Shared by the VLN fetch (always flies) and the brain's fetch tool (walk / fly per leg, gurdy4_modes/brain)."""
         from .missions import CLAW_MISSION_FLAGS
-        f, rc = self.cfg["flight"], self.rcfg
+        rc = self.rcfg
         off = [k for k in CLAW_MISSION_FLAGS if not self.flags.get(k)]
         if off:
             return _answer("CLAW_OFF", f"Picking things up is switched off (flags {', '.join(off)}).", source="keyword")
@@ -369,30 +403,7 @@ class VLN4Planner:
         if o["top"] - o.get("z0", 0.0) > S["max_object_height_m"] + 1e-9 or rad > S["max_object_radius_m"] + 1e-9:
             return _answer("TOO_TALL", f"{label} is {(o['top'] - o.get('z0', 0.0)) * 100:.1f} cm tall: I can only land over "
                                        f"and grab objects up to {S['max_object_height_m'] * 100:.1f} cm.")
-        home = tuple(home) if home is not None else (state.x, state.y)
-        oxy = (o["x"], o["y"])
-        st = replace(state)
-        blocks = []
-        for leg, (a, b, payload) in enumerate([((state.x, state.y), oxy, 0.0), (oxy, home, o["mass"])]):
-            info, _, fp = self.w3.leg(a, b, target=o["name"], user_pref="fly", home=home)
-            info.walk_length_m = None                   # the claw mission flies both legs (lands over / takes off with it)
-            # landing_clear from World3D with target = the object: it may sit under the body, nothing else may be near
-            st = replace(st, payload_kg=payload, grip_confirmed=payload > 0)
-            d = decide(info, st, self.cfg, self.flags, rc)
-            if d.mode != "fly":
-                why = "; ".join(d.fly_blockers)
-                return _answer("REFUSED", f"I can't {'fly to' if leg == 0 else 'fly back with'} {label}: {why}.")
-            blocks.append(Block("fly", [{"x": b[0], "y": b[1], "end": "ground", "label": label if leg == 0 else "home"}],
-                                alt_m=max(d.cruise_alt_m, fp.level if fp else 0.0), decision=d, info=info, forced_fly=True,
-                                battery_before_pct=st.battery_pct, battery_after_pct=d.battery_after_fly_pct,
-                                paths=[fp] if fp else []))
-            st = replace(st, battery_pct=d.battery_after_fly_pct)
-        alt = max(b.alt_m for b in blocks)
-        return VLN4Plan(True, blocks=blocks, core=core, source="keyword",
-                        summary=f"fetch {label}: fly at {alt:.2f} m, land over it, grab it, fly home "
-                                f"(battery {state.battery_pct:.0f} -> {blocks[-1].battery_after_pct:.0f} %)",
-                        fetch={"name": o["name"], "xy": oxy, "home": home, "alt_m": alt, "mass_kg": o["mass"],
-                               "height_m": o["top"] - o.get("z0", 0.0)})
+        return core, label, o
 
     # ---------------------------------------------------------------- air grounding + per-block decisions
     def ground(self, core, ext, world, state, home=None) -> VLN4Plan:

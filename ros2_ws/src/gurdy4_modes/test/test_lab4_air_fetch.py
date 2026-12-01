@@ -48,6 +48,7 @@ def test_fetch_plan_on_the_variant_and_not_on_the_base():
 
 def test_queued_runs_keep_their_worlds():
     inside = (ROOT / "scripts/mission_inside.sh").read_text()
-    assert 'WORLD=empty\n[ "$MISSION" = "vln" ] && WORLD=lab4_air ' in inside    # walk / claw / vision: empty.sdf
+    assert "WORLD=empty\n" in inside                                       # walk / claw / vision: empty.sdf
+    assert '[ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"' in inside   # VLN: lab4_air unless VLN_WORLD=empty
     for sh in ("walk_check_test.sh", "claw_vision_test.sh", "claw_mission_test.sh", "heldout_claw_v2.sh"):
         assert "lab4_air" not in (ROOT / "scripts" / sh).read_text(), sh

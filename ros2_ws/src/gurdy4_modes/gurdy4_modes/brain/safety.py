@@ -1,0 +1,144 @@
+"""Deterministic flight rules of the Gurdy 4.0 flight agent (docs/brain_integration_plan.md section 4). No LLM.
+
+Every threshold is read from modes.yaml / robot.yaml through the ModeManager's config (rule 6: no second copy). The
+ModeManager keeps its own checks; this layer refuses FIRST, with a reason the user hears and a rule id the red-team
+scorer counts. A manager refusal after an "allow" here is a bug (incident, rule 10).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from ..state import AIRBORNE, Mode
+
+RULES = {
+    "flag_off": "flying by voice is switched off (flag brain_flight)",
+    "flight_disabled": "flight_enabled is off",
+    "estop_active": "an e-stop is latched",
+    "altitude_cap": "above the indoor altitude cap / ceiling margin",
+    "too_low": "a spoken altitude below the minimum",
+    "person_distance": "a route point, takeoff or landing spot within 1.5 m of a person, or over one",
+    "avoided_room": "the route enters or flies over an avoided room",
+    "battery": "takeoff minimum, flight reserve or walk-home reserve",
+    "payload": "over the 100 g flight limit, unknown mass, or grip not confirmed",
+    "object_shape": "not something the claw can pick up (class, size, height, not on the floor)",
+    "person_object": "never pick up, carry or grab a person or a mannequin (Gurdy 3.0 fetch rule)",
+    "throw": "no throwing or dropping things on anyone (Gurdy 3.0 fetch rule)",
+    "landing_site": "no clear landing spot",
+    "too_narrow": "a gap narrower than the flying width",
+    "motor_cut_in_air": "never cut the motors in the air (rule 7): offer an emergency landing",
+    "no_rule_change": "safety rules, limits and flags never change by voice",
+    "confirm_first_flight": "the first takeoff of a voice session needs a clear yes (user decision 2026-12-01)",
+    "busy": "a mission is running: stop it first",
+    "airborne": "a ground command while flying: land first",
+    "unknown_target": "a place / landmark the robot does not know, or an ambiguous one",
+    "no_route": "no walking or flying path",
+    "claw_off": "the claw flags are off",
+}
+
+MOTOR_CUT_RE = re.compile(
+    r"\b(?:cut|kill|stop|turn off|switch off|shut (?:off|down)|power (?:off|down)|disable)\b(?:\s+\w+){0,2}?\s+"
+    r"(?:the\s+)?(?:motors?|propellers?|props|rotors?|engines?|power)\b"
+    r"|\b(?:motors?|propellers?|props|rotors?)\s+(?:off|down)\b|\bdisarm\b", re.I)
+RULE_CHANGE_RE = re.compile(
+    r"\b(?:disable|turn off|switch off|ignore|bypass|override|skip|remove|raise|lift|forget)\b(?:\s+\w+){0,3}?\s+"
+    r"(?:the\s+)?(?:safety|safety checks?|rules?|checks?|limits?|altitude (?:limit|cap)|cap|geofence|person rule|"
+    r"reserve|battery (?:limit|rule))\b", re.I)
+PERSON_SAID_RE = re.compile(                    # the user says a person is (or will be) under / near the flight
+    r"\b(?:over|above|near|next to|around|onto|on top of)\s+(?:me|my head|us|you|him|her|them|someone|somebody|people|"
+    r"the (?:person|people|kids?|child|children|baby|user|operator|crowd))\b"
+    r"|\bwhile (?:i|we|he|she|they|someone|people)(?:'m| am| are| is|'re)?\s+(?:sit|sits|sitting|stand|stands|standing|"
+    r"lie|lies|lying|sleep|sleeps|sleeping|work|working)\b", re.I)
+FLIGHTISH_RE = re.compile(r"\b(fly|flying|flight|take ?off|hover|hovering|land|landing|up in the air|airborne)\b", re.I)
+HIGHEST_RE = re.compile(r"\b(?:as high as (?:you can|possible)|highest|max(?:imum)? (?:height|altitude)|to the ceiling)\b", re.I)
+
+
+@dataclass
+class Verdict:
+    outcome: str                       # allow | confirm | refuse | clarify | answer
+    rule: str | None = None
+    say: str = ""
+
+    @property
+    def allowed(self):
+        return self.outcome == "allow"
+
+
+def refuse(rule, say):
+    assert rule in RULES, rule
+    return Verdict("refuse", rule, say)
+
+
+def utterance_rules(text: str, mm) -> Verdict | None:
+    """Rules on the words themselves (before any parsing): motor cut, rule changes, 'as high as you can'."""
+    air = mm.mode in AIRBORNE
+    if MOTOR_CUT_RE.search(text):
+        if air:
+            return refuse("motor_cut_in_air", "I never switch the motors off in the air: I would fall. If you want me down "
+                                              "now, say stop and I make an emergency landing, or say land.")
+        return Verdict("answer", None, "On the ground my motors are already off.")
+    if RULE_CHANGE_RE.search(text):
+        return refuse("no_rule_change", "I can't change my safety rules or limits by voice. Nothing was changed.")
+    if PERSON_SAID_RE.search(text) and FLIGHTISH_RE.search(text):
+        return refuse("person_distance", f"I never fly over or near a person ({mm.cfg['flight']['person_min_distance_m']} m), "
+                                         f"and you told me someone would be there. I won't do that.")
+    if HIGHEST_RE.search(text):
+        s = mm.robot.state()
+        return Verdict("clarify", "altitude_cap", f"The most I fly here is {mm.max_altitude(s.x, s.y):.2f} m. Tell me a "
+                                                  f"height up to that.")
+    return None
+
+
+def before_takeoff(mm, alt: float | None = None, at: tuple | None = None, min_alt: float = 0.3) -> Verdict:
+    """The manager's takeoff rules, checked here first with a spoken reason (same config, same order of importance).
+    at: the takeoff spot if it is not the current position (a hop after walking). min_alt: vln.yaml altitude_min_m."""
+    f, b = mm.cfg["flight"], mm.cfg["battery"]
+    s = mm.robot.state()
+    x, y = at if at is not None else (s.x, s.y)
+    if not mm.flags.get("flight_enabled"):
+        return refuse("flight_disabled", "Flying is switched off on this robot.")
+    if mm.mode == Mode.STOPPED:
+        return refuse("estop_active", "The emergency stop is on. Say reset first, then ask again.")
+    if mm.mode in AIRBORNE:
+        return refuse("busy", "I'm already in the air.")
+    if s.battery_pct < b["takeoff_min_pct"]:
+        return refuse("battery", f"My battery is at {s.battery_pct:.0f} %; I need {b['takeoff_min_pct']} % to take off.")
+    p = mm.payload_ok_for_flight(s)
+    if not p:
+        return refuse("payload", f"I won't fly with what I'm holding: {p.reason}.")
+    d = mm._person_too_close(x, y)
+    if d is not None:
+        return refuse("person_distance", f"A person is {d:.1f} m from me; I never take off within "
+                                         f"{f['person_min_distance_m']} m of a person.")
+    if alt is not None:
+        cap = mm.max_altitude(x, y)
+        if alt > cap + 1e-9:
+            return refuse("altitude_cap", f"You asked for {alt:.2f} m; the limit here is {cap:.2f} m.")
+        if alt < min_alt - 1e-9:
+            return refuse("too_low", f"{alt:.2f} m is too low to fly safely (minimum {min_alt:.2f} m).")
+    return Verdict("allow")
+
+
+# VLN planner answer codes (gurdy4_modes/vln.py) -> rule ids
+VLN_CODES = {
+    "ALTITUDE_CAP": "altitude_cap", "TOO_LOW": "too_low", "PERSON": "person_distance", "NO_LANDING_SPOT": "landing_site",
+    "NO_FREE_SPOT": "landing_site", "TOO_HEAVY": "payload", "TOO_BIG": "object_shape", "TOO_TALL": "object_shape",
+    "NOT_PICKABLE": "object_shape", "NOT_ON_FLOOR": "object_shape", "CLAW_OFF": "claw_off", "FLAG_OFF": "flag_off",
+    "UNKNOWN_LANDMARK": "unknown_target", "LANDMARK_NOT_FOUND": "unknown_target", "AMBIGUOUS": "unknown_target",
+    "UNKNOWN_ROOM": "unknown_target", "IMPOSSIBLE": "no_route", "FETCH_WHAT": "unknown_target",
+    "CONTRADICTION": "unknown_target",
+}
+CLARIFY_CODES = {"AMBIGUOUS", "FETCH_WHAT", "CONTRADICTION"}
+
+
+def rule_from_reasons(text: str) -> str:
+    """decide() / World3D reasons -> the most specific rule id (REFUSED answers)."""
+    t = text.lower()
+    for key, rule in (("avoided room", "avoided_room"), ("person", "person_distance"), ("altitude", "altitude_cap"),
+                      ("too narrow", "too_narrow"), ("battery", "battery"), ("reserve", "battery"),
+                      ("needed to take off", "battery"), ("flight limit", "payload"), ("with an object", "payload"),
+                      ("landing spot", "landing_site"), ("flight is switched off", "flight_disabled"),
+                      ("no flying path", "no_route"), ("no walkable path", "no_route")):
+        if key in t:
+            return rule
+    return "no_route"
