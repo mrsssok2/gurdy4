@@ -36,6 +36,19 @@ landing:
   # start 50-80 mm out with the velocity integrator still wound up from "fly to", and the body moved AWAY first). After
   # timeout_s it lands anyway (landing is the safe action) and logs that it was not settled.
   settle: {dist_m: 0.01, speed_mps: 0.05, drive_mps2: 0.03, timeout_s: 6.0}
+  vlm_witness:                    # flag vlm_landing_check (docs/vlm_landing_check.md): the camera model can only REFUSE
+    model: qwen2.5vl:3b           # env GURDY4_VLM_MODEL overrides (moondream: smaller, weaker JSON; Gurdy 3.0 eval 2026-11-29)
+    url: http://127.0.0.1:11436   # gurdy4's own Ollama; env GURDY4_VLM_URL overrides (the Gazebo container: the docker bridge)
+    crop_radius_m: 0.45           # disc around the landing point sent to the model (clear radius 0.35 + 0.10)
+    check_alt_m: 0.9              # below this the disc does not fit in the image (0.6 m: measured); climb first
+    frame_max_age_s: 0.5          # the frame must be this fresh (sim time) after the settled hover
+    frame_wait_s: 3.0             # no fresh frame within this: unavailable
+    verdict_timeout_s: 20.0       # wall time per try (a GPU model call; the hover keeps being held meanwhile)
+    tries: 2                      # an unparseable / failed answer is asked once more
+    max_masked_frac: 0.25         # the robot's own claw hides more of the disc than this: unavailable ("can't see it")
+    alt_ring_m: [0.9, 1.2]        # after a veto: alternatives on this ring (the vetoed disc blocks crop + clear radius = 0.8 m)
+    max_alternatives: 2           # then the step fails: the mission's abort lands at the nearest spot clear of every veto
+    on_unavailable: land          # no answer never refuses: the map decides (the witness can only add refusals)
 walk:
   max_step_m: 0.05                # highest step / obstacle the crawl gait climbs
   min_width_m: 0.55               # was "0.40 m footprint + margin" (S0); guards are now 0.492 m: only 29 mm a side (review in S4)

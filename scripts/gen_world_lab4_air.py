@@ -44,6 +44,16 @@ OUT_FETCH_SDF = ROOT / "ros2_ws/src/gurdy4_bringup/worlds/lab4_air_fetch.sdf"
 OUT_FETCH_GT = ROOT / "docs/data/lab4_air_fetch/lab4_air_fetch_gt.json"
 # (name, class, colour, x, y, on, size, mass): the claw-mission box (50 x 50 x 40 mm, 80 g; <= 4.4 cm straddle height)
 FETCH_EXTRA = [("box_fetch", "small_box", "green", 0.8, 0.8, "floor", (0.05, 0.05, 0.04), 0.080)]
+# VARIANT lab4_air_landing (VLM landing check, flag vlm_landing_check): lab4_air + hazards that are in the Gazebo world
+# ONLY, never in a ground truth / map (the robot plans on lab4_air's): only the camera check can catch them. They come
+# from mission_tests.yaml vlm_landing_dev.hazards (committed before any run).
+OUT_LANDING_SDF = ROOT / "ros2_ws/src/gurdy4_bringup/worlds/lab4_air_landing.sdf"
+TESTS_YAML = ROOT / "ros2_ws/src/gurdy4_modes/config/mission_tests.yaml"
+
+
+def landing_hazards():
+    import yaml
+    return yaml.safe_load(TESTS_YAML.read_text())["vlm_landing_dev"]["hazards"]
 
 X0, X1, Y0, Y1 = -2.0, 6.0, -2.0, 6.0
 DIV_X, DIV_Y = 2.0, 2.0
@@ -85,7 +95,7 @@ PEOPLE = [("mannequin", -1.3, 1.0, 0.20, 1.7)]
 
 COL = {"green": (0.15, 0.70, 0.20), "red": (0.85, 0.10, 0.10), "blue": (0.10, 0.25, 0.85), "yellow": (0.90, 0.80, 0.10), "orange": (0.95, 0.5, 0.1),
        "grey": (0.6, 0.6, 0.6), "wood": (0.55, 0.38, 0.22), "wall": (0.85, 0.85, 0.80), "floor": (0.7, 0.7, 0.7),
-       "skin": (0.93, 0.80, 0.68)}
+       "skin": (0.93, 0.80, 0.68), "brown": (0.60, 0.45, 0.28)}
 
 
 def room_of(x, y):
@@ -233,8 +243,10 @@ HEADER = """<?xml version="1.0"?>
 
 
 def build(variant=None):
+    note = {"fetch": f"+ {FETCH_EXTRA[0][0]} (5 cm box on the floor, VLN fetch target).",
+            "landing": "+ landing hazards that are NOT in the map (VLM landing check; mission_tests.yaml vlm_landing_dev)."}
     parts = [HEADER if variant is None else HEADER.replace('<world name="lab4_air">', f'<world name="lab4_air_{variant}">')
-             .replace("NOT RUN in Gazebo yet. -->", f"NOT RUN in Gazebo yet. -->\n<!-- VARIANT {variant}: + {FETCH_EXTRA[0][0]} (5 cm box on the floor, VLN fetch target). -->")]
+             .replace("NOT RUN in Gazebo yet. -->", f"NOT RUN in Gazebo yet. -->\n<!-- VARIANT {variant}: {note[variant]} -->")]
     parts.append(_static("pit_floor", 2.0, 2.0, -FLOOR_T - 0.05, _box(X1 - X0 + 1, Y1 - Y0 + 1, 0.1), COL["grey"]))
     for name, (a, b, c, d) in floor_slabs():
         parts.append(_static(name, (a + c) / 2, (b + d) / 2, -FLOOR_T / 2, _box(c - a, d - b, FLOOR_T), COL["floor"]))
@@ -259,6 +271,15 @@ def build(variant=None):
                   '        <odom_topic>/box/odom</odom_topic><odom_publish_frequency>20</odom_publish_frequency>'
                   '<dimensions>3</dimensions>\n      </plugin>\n    </model>\n')
             parts.append(_dynamic(name, x, y, size[2] / 2, size, m, COL[col]).replace("    </model>\n", od))
+    if variant == "landing":
+        for h in landing_hazards():
+            if h["kind"] == "disc":
+                geom, z = f"<cylinder><radius>{h['r']}</radius><length>{h['h']}</length></cylinder>", h["h"] / 2
+            elif h["kind"] == "sphere":
+                geom, z = f"<sphere><radius>{h['r']}</radius></sphere>", h["r"]
+            else:
+                geom, z = _box(*h["size"]), h["size"][2] / 2
+            parts.append(_static(f"hazard_{h['name']}", h["x"], h["y"], z, geom, COL[h["color"]]))
     parts.append("  </world>\n</sdf>\n")
     return "".join(parts)
 
@@ -307,7 +328,8 @@ def places():
 
 def outputs():
     return [(OUT_SDF, build()), (OUT_PLACES, places()), (OUT_GT, json.dumps(ground_truth(), indent=1) + "\n"),
-            (OUT_FETCH_SDF, build("fetch")), (OUT_FETCH_GT, json.dumps(ground_truth("fetch"), indent=1) + "\n")]
+            (OUT_FETCH_SDF, build("fetch")), (OUT_FETCH_GT, json.dumps(ground_truth("fetch"), indent=1) + "\n"),
+            (OUT_LANDING_SDF, build("landing"))]
 
 
 if __name__ == "__main__":

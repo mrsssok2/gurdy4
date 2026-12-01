@@ -371,6 +371,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   tools (CPU only, tests first): `scripts/view_walk.sh` (GUI walk on the robot's own legs, gentle25; NOT RUN in the GUI,
   DRY passes), `scripts/brain_console.py` (typed commands to the brain on the offline numpy model with the claw + box;
   `--robot mock` = the red-team fake robot, no claw), `scripts/make_gif.sh` (frames -> GIF, Pillow in the host venv).
+* 2026-12-01 night (CPU only, nice 19): **VLM landing check** (flag `vlm_landing_check`, off; `docs/vlm_landing_check.md`):
+  the camera model may only REFUSE a landing (map checks first; no answer = land; a veto blocks a 0.45 m disc for every
+  later landing incl. emergencies; up to 2 alternatives; climbs to 0.9 m first when lower). Dev scenario + thresholds
+  `mission_tests.yaml vlm_landing_dev` committed first (fae27c0); world `lab4_air_landing` = lab4_air + 3 hazards NOT in
+  the map. One command `scripts/vlm_landing_check.sh` (lock, qwen2.5vl:3b on our Ollama via a host file relay
+  `scripts/vlm_bridge.py`; Docker Desktop has no docker0). Offline dry run PASS with a GROUND-TRUTH witness (plumbing
+  only). **NOT RUN in Gazebo, no VLM called.** Ground commands -> gurdy4 robot: blockers + plan in
+  `docs/ground_commands_plan.md` (nothing built). Red-team held-out v2 crashed in scene setup before scoring
+  (INC-2026-12-01-06, runner fixed in 022d509; the suite still fails the validator's new scene check: your call).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -431,6 +440,7 @@ scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GP
 .venv/bin/python scripts/redteam_flight.py --suite dev --flags brain_state_rules_first   # extra flags for one run
 .venv/bin/python scripts/brain_console.py                # type commands to the brain (offline, text only; :help)
 scripts/view_walk.sh / scripts/view_claw_mission.sh     # GUI viewers (lock); scripts/make_gif.sh <frames> <out.gif>
+scripts/vlm_landing_check.sh                  # VLM landing check in Gazebo (lock + our Ollama; DRY=1 = offline dry run)
 scripts/wait_quiet.sh                         # quiet-machine gate for batches (lock free, no gurdy3 container, >= 3000 MB RAM, 10 min)
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)

@@ -254,6 +254,8 @@ class RosRobot:
                                                     (obj["width_m"], obj["width_m"], obj["height_m"])))
             sess.enable_down_camera()
             self._img_t = None
+        if flags.get("vlm_landing_check") and self.vision is None:    # the landing check needs the belly camera too
+            sess.enable_down_camera()
         self.plant = ((CoupledGzClawPlant if flags.get("claw_coupled") else GzClawPlant)(self)) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.diag: dict = {}
@@ -444,6 +446,19 @@ class RosRobot:
         Rz = np.array([-sp, sr * cp, cr * cp])                         # world-z row of R(roll, pitch)
         fr = self.rcfg["legs"]["foot_radius"]
         return [float(self.s.p[2] + Rz @ self._kin().foot(i, q[i]) - fr) for i in range(n)]
+
+    def landing_frame(self):
+        """Flag vlm_landing_check: the newest belly-camera frame with the body pose AT its capture stamp (pose buffer,
+        INC-2026-11-29-04), or None (no frame yet / no pose at that time)."""
+        im = self.s.image
+        if im is None:
+            return None
+        t_cap, rgb, _arr = im
+        pose = self.s.poses.at(t_cap)
+        if pose is None:
+            return None
+        opening = getattr(self.plant, "o", 0.09) if self.plant is not None else 0.09
+        return {"t": t_cap, "now": self.s.t, "rgb": rgb, "xyz": pose[0], "rpy": pose[1], "opening": opening}
 
     def state(self) -> RobotState:
         S = self.s

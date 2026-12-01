@@ -282,6 +282,20 @@ class NumpyRobot:
         r, p_, _ = m.euler()
         return (float(m.p[0]), float(m.p[1]), float(m.p[2])), (r, p_, self.yaw())
 
+    def landing_frame(self):
+        """Flag vlm_landing_check: a belly-camera frame NOW from the offline renderer (the object box if any; hazards
+        that only exist in Gazebo are not drawn: offline runs use a ground-truth witness, never a VLM)."""
+        from gurdy4_walk.box_vision_sim import render
+        o, m = self.obj, self.m
+        xyz, rpy = self._pose()
+        box = None
+        if o is not None:
+            bx, by = (float(m.p[0]), float(m.p[1])) if o.held else (o.x, o.y)
+            box = dict(x=bx, y=by, yaw=0.0, size=(o.width, o.width, o.height))
+        opening = getattr(getattr(self, "plant", None), "o", 0.09)
+        return {"t": self.t, "now": self.t, "rgb": render(self.cfg, xyz, rpy, box, opening=opening, noise=0.0),
+                "xyz": xyz, "rpy": rpy, "opening": opening}
+
     def _camera_frame(self):
         from gurdy4_walk.box_vision_sim import render
         o, m = self.obj, self.m
