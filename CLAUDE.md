@@ -362,6 +362,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   Offline keyword: practice 36/36; the **spent** B6 set (now regression only) 32/37 -> 37/37 with all three, 0 unsafe,
   0 over-refusals. LLM with the flags and the full suite NOT RUN (GPU lock held by Gurdy 3.0). Held-out v2 will come
   from an independent author. Open (no root cause): "fly to the dummy" is refused with the wrong reason (fly_declined).
+* 2026-12-01 prep (CPU only): `scripts/cloud_run_rl_v7.sh` (Vast CPU box, humanoid stage-2 pattern: setup, smoke,
+  stop 1, speed test + projected cost vs the shared Rs 1000 cap, stop 2, full run, DEV eval vs scripted gentle25
+  (`rl/v7_verdict.py`), results tarball; upload bundle `scripts/make_rl_v7_bundle.sh`). Flow tested on stubs only:
+  **NOT RUN on a box**. The v7 reward and an MJX trainer are NOT designed / built: it trains `--reward v6` until
+  they exist. Demo shot list: `docs/demo_video_plan.md` (nothing recorded yet).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
