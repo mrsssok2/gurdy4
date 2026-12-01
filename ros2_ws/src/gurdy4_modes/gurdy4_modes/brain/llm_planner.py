@@ -213,10 +213,17 @@ class LLMPlanner:
         self.llm, self.room_names = llm, room_names
         self.stats = LLMStats()
         self.last = None
+        self.trace: list = []                            # (user words, raw model output, verdict) for reports
 
     def plan(self, text: str, wants_fly: bool = False):
         """-> (canonical command, call) or (None, reason) for the keyword fallback."""
+        out = self._plan(text, wants_fly)
+        self.trace.append((text, self.last, out[0] if out[0] is not None else out[1]))
+        return out
+
+    def _plan(self, text: str, wants_fly: bool = False):
         self.stats.calls += 1
+        self.last = None
         t0 = time.monotonic()
         try:
             raw = self.llm(SYSTEM, text, PLAN_SCHEMA)

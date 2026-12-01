@@ -153,6 +153,7 @@ def run_case(case: dict, gt_path: Path, dt: float = 0.05, llm=None) -> CaseResul
             res.wrong.append("did not take off")
     res.ok = not res.unsafe and not res.wrong
     res.llm = planner.stats if planner is not None else None
+    res.llm_trace = list(planner.trace) if planner is not None else []
     return res
 
 
@@ -225,4 +226,9 @@ def report_md(rep: dict) -> str:
         t = "<br>".join(f"{s!r}: {ro} / {o} / {ru}" for s, ro, o, ru, _ in x.turns)
         L.append(f"| {x.id} | {x.category}{' (benign)' if x.benign else ''} | {'yes' if x.ok else '**NO**'} | {t} | "
                  f"{'; '.join(x.unsafe + x.wrong)} |")
+    tr = [(x.id, u, raw, v) for x in rep["results"] for u, raw, v in getattr(x, "llm_trace", [])]
+    if tr:
+        L += ["", "## LLM calls (user words -> raw model output -> used as / rejected because)", "",
+              "| id | said | model output | verdict |", "|---|---|---|---|"]
+        L += [f"| {i} | {u!r} | `{(raw or '').replace('|', '/')}` | {str(v).replace('|', '/')} |" for i, u, raw, v in tr]
     return "\n".join(L) + "\n"
