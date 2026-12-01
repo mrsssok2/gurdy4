@@ -63,12 +63,13 @@ learned policy.
 
 **Core, before 2026-12-10** (in this order; every Gazebo item is a dev run first, then a held-out set committed before
 it runs):
-1. **VLN in Gazebo:** `scripts/vln_dev_run.sh` (lab4_air, the vln node, walk / fly / land / fetch). NOT RUN so far.
+1. **VLN in Gazebo:** dev run **PASS** 2026-12-01 in the empty world and in lab4_air (`docs/results/2026-12-01_vln_dev_run.md`;
+   keyword parser, teleported walking). Left: a held-out VLN set (committed first) x3; VLN fetch in `lab4_air_fetch` NOT RUN.
    Then a held-out VLN set x3.
 2. **VLM second witness** (not started): (a) a landing-site check from the belly camera before every landing, which can
    only REFUSE, cross-checked with depth / the map; (b) "what do you see from above" built from checked fields only.
    Reuse Gurdy 3.0's design and its Ollama models (GPU: one job at a time). Held-out tests first.
-3. **Brain integration (S7)** (not started): Gurdy 3.0 agent tools `takeoff` / `fly_to` / `land` / fetch, walk / fly
+3. **Brain integration (S7)** (planned 2026-12-01, `docs/brain_integration_plan.md`; not built): Gurdy 3.0 agent tools `takeoff` / `fly_to` / `land` / fetch, walk / fly
    reasons in replies, flight language-safety rules + red-team cases; fake LLM offline first, then Ollama.
 4. **End-to-end held-out (S10):** fetch-by-voice with walk / fly, VLN-3D, flight safety; 3 runs, results doc.
 5. **Demo video** (`docs/demo_video_runbook.md`): Option A (works today) or Option B (walk -> fly in one take: needs a

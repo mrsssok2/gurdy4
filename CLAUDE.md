@@ -331,6 +331,15 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   claw dev PASS, **held-out v6 3/3 PASS** (landing 2.3 mm mean, 0.4-4.1; delivered 5.3 mm, 3.3-7.1; touchdown 0.171 m/s,
   0.169-0.175); re-centre within 3 mm every time (incl. a -6.7 deg crouch); refusals shown only offline. Watch: 5.6 mm
   box sink on the ground in v6 try 3 (pitch 2.6 deg), unexplained.
+* 2026-12-01 **VLN Gazebo dev run PASS** (first run; `docs/results/2026-12-01_vln_dev_run.md`): empty world first
+  (`VLN_WORLD=empty`: lab4_air map, no walls) then lab4_air: both refusals (altitude cap, person) moved 0 m, "fly over the
+  blue barrel and land near the red barrel" landed 0.9 / 3.4 mm from the plan's end at 1.20 m, "go into the hallway" ends
+  in room A (teleported walking); touchdown 0.134 / 0.120 m/s, tilt 12.2 / 12.3 deg (per axis; true 15.8 / 16.2 deg).
+  Keyword parser, no LLM. Two launcher root causes fixed first: the quiet gate ignored RAM (INC-2026-12-01-01,
+  `scripts/wait_quiet.sh` now needs >= 3000 MB) and lab4_air had never launched (bare file name, INC-2026-12-01-02).
+  Brain integration planned (`docs/brain_integration_plan.md`: router in front of the unchanged Gurdy 3.0 agent,
+  takeoff / fly_to / land / fetch, deterministic flight rules from modes.yaml, 20 red-team dev cases); not built,
+  3 open questions for the user.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
