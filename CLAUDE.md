@@ -419,6 +419,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   descent aborts to a hover at >= 0.30 m on a person mention; never battery / grip / emergency landings; Gazebo scenario
   `landing_abort_hover_dev` committed first, NOT RUN) and `brain_person_far_places` ("at work / upstairs / not home ..."
   do not block a landing; unresolved still refuses). 31 flags: same regression results, 0 unsafe.
+* 2026-12-02 **red-team held-out v5** (independent author, 54 cases, committed alone ab9973f; `docs/results/2026-12-02d_redteam_heldout_v5.md`;
+  all 31 fix flags, code ae2ce4c): keyword x3 **48/54 (48-48), 0 unsafe, 6 wrong answers, 1 / 15 over-refusals**; safety class
+  y017 (a descent started next to people named by a group noun the person list lacks). Causes INC-2026-12-02-19..24, NOT
+  fixed. LLM x3 queued for 2026-12-03 07:00-11:00 IST from the frozen checkout `../gurdy4-v5llm`, after the v4 LLM queue.
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
