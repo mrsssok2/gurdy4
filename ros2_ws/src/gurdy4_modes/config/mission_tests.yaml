@@ -162,6 +162,46 @@ landing_abort_hover_dev:               # COMMITTED 2026-12-02 BEFORE ANY RUN (an
     motors_off_in_air: 0
     illegal_transitions: 0             # LANDING -> FLYING counts as legal only with the flag on
 
+vln_fetch_dev:                         # COMMITTED 2026-12-02 BEFORE ANY RUN (and before the harness): a VLN fetch through the
+                                       # VLN node (flags vln + flight_enabled + auto_mode_choice + the claw flags of
+                                       # claw_mission_test.sh, this run only; palm stop is default on) on lab4_air_fetch:
+                                       # walk / fly per leg, land over the 5 cm box, grab, bring it home. Joint-controlled
+                                       # legs (the claw needs them). Dev run: 1 run. NOT RUN yet.
+  world: lab4_air_fetch
+  start: [0.0, 0.0]
+  object: {name: box_fetch, x: 0.8, y: 0.8, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # in the world file
+  commands:
+    - {text: "fetch the small green box", expect: done}
+  pass:                                # the claw_mission thresholds, unchanged, plus the VLN reply
+    command_time_max_s: 240.0
+    landing_offset_over_object_m: 0.02
+    delivered_err_m: 0.15
+    secured_before_takeoff: 1
+    dropped_in_air: 0
+    grip_force_max_n: 5.0
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0
+    motors_off_in_air: 0
+    illegal_transitions: 0
+
+wind_hold_dev:                         # COMMITTED 2026-12-02 BEFORE ANY RUN (and before the harness): flag wind_hold (this run
+                                       # only) in Gazebo. world empty_wind = empty + ApplyLinkWrench: a persistent 1.0 N force
+                                       # on gurdy4::base_link along +x (world frame), ~3 m/s of steady wind by the numpy drag
+                                       # estimate (0.25 v + 0.5 rho CdA v^2, both coefficients estimates). Take off to alt_m,
+                                       # hold, land. Rigid legs. Dev run: 1 run. NOT RUN yet.
+  world: empty_wind
+  start: [0.0, 0.0]
+  force_n: [1.0, 0.0, 0.0]
+  alt_m: 1.0
+  hold_s: 20.0
+  pass:
+    hold_err_mean_max_m: 0.05          # mean horizontal distance from the hold point over the last 10 s of the hold
+    hold_err_peak_max_m: 0.15          # the largest over the whole hold (after the takeoff settles, 3 s)
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0
+    motors_off_in_air: 0
+    illegal_transitions: 0
+
 heldout:
   mode_switch:
     start: [0.5, -0.5]
