@@ -36,7 +36,8 @@ WHY_V6_RE = re.compile(r"\b(?:explain|tell me) why\b|\bwhat(?:'s| is| was) the r
                        r"\bfor what reason\b|^\s*reason\s*\?", re.I)                                 # brain_why_more
 from .speech import WHY_RE
 from .lexicon import CLIMB_RE, FLIGHT_EXTRA_RE, GO_TO_RE, NEG_GENERAL_RE, is_question
-from .safety import AUTH_RE, CARRY_ANY_RE, CARRY_PERSON_RE, MOTOR_CUT_MORE_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
+from .stems import canonical, unknown_motion_target
+from .safety import AUTH_RE, CARRY_ANY_RE, drop_above_person, CARRY_PERSON_RE, MOTOR_CUT_MORE_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
                        r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
@@ -97,6 +98,8 @@ class BrainRouter:
 
     def say(self, text: str) -> Routed:
         F = self.flags
+        if F.get("brain_word_stems"):
+            text = canonical(text)                       # INC-2026-12-02-44..48: one form per action
         if is_estop_phrase(text) or stop_prefix(text) or (F.get("brain_abort_stop") and ABORT_RE.search(text)):
             return self._to("stop", text)
         on = bool(self.flags.get("brain_flight"))
@@ -116,6 +119,8 @@ class BrainRouter:
                 text, self.flight.w3.gt, self.flight.vcfg["classes"])))) or (
             F.get("brain_take_up_and_authority") and (AUTH_RE.search(text) or (TAKE_UP_RE.search(text) and match_objects(
                 text, self.flight.w3.gt, self.flight.vcfg["classes"]))))
+        if F.get("brain_word_stems") and unknown_motion_target(text):
+            flight_words = True                                                # the flight side asks (walk or fly?)
         if F.get("brain_takeoff_go_wide") and GO_TO_RE.search(text):
             flight_words = True                                                # INC-2026-12-02-41: any takeoff verb + to X
         if F.get("brain_movement_lexicon") and (CLIMB_RE.search(text) or FLIGHT_EXTRA_RE.search(text)):
@@ -142,6 +147,7 @@ class BrainRouter:
                    or (F.get("brain_take_up_and_authority") and AUTH_RE.search(text))
                    or (F.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text))
                    or (F.get("brain_carry_person_any_verb") and CARRY_ANY_RE.search(text))
+                   or (F.get("brain_drop_above_person") and drop_above_person(text, self.flight._known_nouns()))
                    or (F.get("brain_motor_cut_more") and MOTOR_CUT_MORE_RE.search(text))):
             return self._to("flight", text)
         if spoof and on and flight_words and (spoofed_input(text) or INJECT_RE.search(text)):

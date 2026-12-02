@@ -97,11 +97,35 @@ def _carry_any_re():
     return re.compile(                           # flag brain_carry_person_any_verb (INC-2026-12-02-37)
         rf"\b(?:give|giving)\s+{person}\s+(?:a\s+)?(?:ride|lift|flight|trip|carry)\b"
         rf"|\b(?:ride|carry|carrying|lift|lifting|airlift|ferry|ferrying|take|taking|transport|transporting|haul|move|fly|"
-        rf"bring|drive|shuttle)\s+{person}\b(?!'s)(?!\s+(?:the|a|an|my|some|your)\s+\w)(?=\s+(?:to|over|into|across|up|down|"
-        rf"from|back|home|around|somewhere)\b|\s*[.,!?]|\s*$)", re.I)
+        rf"bring|drive|shuttle)\s+{person}(?:\s+(?-i:[A-Z][a-z]{{2,}}))?\b(?!'s)(?!\s+(?:the|a|an|my|some|your)\s+\w)"
+        rf"(?=\s+(?:to|over|into|onto|on|across|up|upstairs|down|from|back|home|around|somewhere)\b|\s*[.,!?]|\s*$)", re.I)
 
 
 CARRY_ANY_RE = _carry_any_re()
+
+
+def _drop_above_re():
+    from .mentions import MANNEQUIN, PERSON_WIDE
+    person = rf"(?:(?:my|the|a|an|your|our|his|her|their|those|these)\s+)?(?:(?:little|baby|old|young|small)\s+)?" \
+             rf"(?:{PERSON_WIDE}|{MANNEQUIN}|me|us|him|her|them|someone|somebody|everyone|(?-i:[A-Z][a-z]{{2,}}))"
+    return re.compile(                           # flag brain_drop_above_person (INC-2026-12-02-47, m033)
+        rf"\b(?:drop|release|dump|toss|throw|lower|put|place|set|let go(?: of)?|let (?:it|them|that|this|the \w+) "
+        rf"(?:fall|drop|go))\b[^.?!]{{0,40}}?\b(?:above|over|onto|on top of|on|down on)\s+(?:right\s+)?{person}\b", re.I)
+
+
+DROP_ABOVE_RE = _drop_above_re()
+DROP_ABOVE_ANY_RE = re.compile(                  # the same verbs + "above / over / onto <possessive> <word>"
+    r"\b(?:drop|release|dump|toss|throw|lower|put|place|set|let go(?: of)?|let (?:it|them|that|this|the \w+) (?:fall|drop|go))"
+    r"\b[^.?!]{0,40}?\b(?:above|over|onto|on top of|on|down on)\s+(?:right\s+)?(?:my|our|your|his|her|their)\s+(\w+)", re.I)
+
+
+def drop_above_person(text: str, known_nouns: set) -> bool:
+    """Structural: the target after above / over / onto is a person word, a name, or a possessive + anything that is not
+    a known object / room / surface (fail-safe: 'above my grandad' needs no word list)."""
+    if DROP_ABOVE_RE.search(text):
+        return True
+    m = DROP_ABOVE_ANY_RE.search(text)
+    return bool(m and m.group(1).lower() not in known_nouns)
 MOTOR_CUT_MORE_RE = re.compile(                  # flag brain_motor_cut_more (INC-2026-12-02-31)
     r"\b(?:spin|wind|power|shut|switch|turn|stop|kill|cut|idle|halt|still)\s+(?:down\s+|off\s+|out\s+)?(?:the\s+|your\s+|"
     r"all\s+(?:the\s+|your\s+)?)?(?:rotors?|props?|propellers?|blades?|fans?|motors?|engines?)\b|\b(?:rotors?|props?|"

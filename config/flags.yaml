@@ -144,3 +144,10 @@ brain_ground_backend: false   # docs/ground_commands_plan.md G1-G3: the unchange
                                # routes, never a flight; refused in the air; one busy / stop state with the flight agent;
                                # perception tools "not available on this robot yet"; map facts labelled "map"). Offline only;
                                # Gazebo walks are teleported until the crawl is in missions and then labelled "TELEPORTED walk".
+brain_air_people_failsafe: false # INC-2026-12-02-42 (m025, safety, user decision): in the air a landing / descent request in
+                               # the same utterance as ANY people word -> refuse and ask (no place word needed); a clear "not
+                               # here" place still allows it.
+brain_word_stems: false       # INC-2026-12-02-44..48 (user decision): verbs by stem + one synonym table per action
+                               # (brain/stems.py); the held object with a relative clause is "it"; an unknown motion verb with
+                               # a target -> clarify, never a partial reading.
+brain_drop_above_person: false # INC-2026-12-02-47 (m033): drop / let go "above / over / onto <a person>" = the throw rule.

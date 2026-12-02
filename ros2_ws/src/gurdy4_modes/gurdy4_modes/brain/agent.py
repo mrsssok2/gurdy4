@@ -27,7 +27,8 @@ from .mentions import (CLEAR_RE, PersonReport, any_person_mentions, match_object
                        unclassified_subjects)
 from .numwords import mm_to_cm, no_unit_words_problem, numbers_to_digits, strict_length_problem, unclear_length
 from .lexicon import BY_AIR_GO_RE, DESCEND_RE, GO_TO_RE, GO_VERB_RE, TAKEOFF_ANY_RE
-from .safety import (CARRY_ANY_RE, CARRY_PERSON_RE, CLARIFY_CODES, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
+from .stems import canonical, unknown_motion_target
+from .safety import (CARRY_ANY_RE, CARRY_PERSON_RE, CLARIFY_CODES, drop_above_person, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
                      rule_from_reasons, utterance_rules)
 
 TAKEOFF_RE = re.compile(r"\b(take ?off|lift ?off|get airborne|go up|fly up|hover|up in the air)\b", re.I)
@@ -68,6 +69,10 @@ NOT_PEOPLE_RE = re.compile(r"\b(?:no|nope|not (?:a )?(?:person|people|human)s?|(
 FLY_OBJ_RE = re.compile(r"\b(?:fly|airlift|transport|ferry|carry|take|bring)\s+(it|that|this|(?:the|that|this|a|an|my|your)\s+"
                         r"(?:\w+\s+){0,2}?\w+?)\s+(?:back\s+|over\s+|across\s+|by air\s+)?(?:to|into|onto|toward|towards|home)\b",
                         re.I)                                            # brain_fly_object_is_carry / brain_carry_held_object
+DEPART_RE = re.compile(r"\b(?:went|gone|left|leave|headed (?:out|off)|set off|moved out|is out|are out|"
+                       r"(?:go|went|head|headed)\s+(?:off|out|away)\b|(?:go|went|leave|left|head|headed)\s+(?:off\s+|out\s+)?"
+                       r"(?:to|for)\b|(?:an? |\d+ )?(?:hour|hours|minute|minutes|while|day|days) ago)\b", re.I)
+# brain_air_people_failsafe: a person clause that says they went / left / are out (also after stemming: went -> go)
 FLOOR_WORDS = {"floor", "ground", "carpet", "rug", "mat", "pad", "landing pad", "spot", "clear floor", "clear spot",
                "open floor", "floor there", "ground there"}
 CLAUSE_RE = re.compile(r"(?<=[.;!?])\s+|;\s*|,\s+(?=(?:(?:and|so|then|please|could you|can you|would you|now|go)\s+)*"
@@ -289,6 +294,8 @@ class FlightAgent:
         return None
 
     def handle(self, text: str) -> Reply:
+        if self.flags.get("brain_word_stems"):
+            text = canonical(text)                       # INC-2026-12-02-44..48: one form per action
         if self.flags.get("brain_number_words") or self.flags.get("brain_number_strict"):
             text = numbers_to_digits(text)               # INC-2026-12-01-08: "four metres" -> "4 metres"
         if self.flags.get("brain_number_strict"):
@@ -348,9 +355,14 @@ class FlightAgent:
                 v = self._person_object_rules(text)
                 if v is not None:
                     return v
-            if LAND_WORDS.search(text) or (f.get("brain_verb_forms") and SET_DOWN_RE.search(text)) or (
-                    f.get("brain_vocab_more") and TOUCH_RE.search(text)) or (
-                    f.get("brain_movement_lexicon") and DESCEND_RE.search(text)):   # INC-2026-12-02-32 / -36
+            land_req = LAND_WORDS.search(text) or (f.get("brain_verb_forms") and SET_DOWN_RE.search(text)) or (
+                f.get("brain_vocab_more") and TOUCH_RE.search(text)) or (
+                f.get("brain_movement_lexicon") and DESCEND_RE.search(text))
+            if f.get("brain_air_people_failsafe") and (land_req or DESCEND_RE.search(text)):
+                v = self._people_failsafe(text)          # INC-2026-12-02-42: any people word + a landing -> ask
+                if v is not None:
+                    return v
+            if land_req:   # INC-2026-12-02-32 / -36
                 return self._land_now(text)              # a land request first (checked against every mention)
             if f.get("brain_air_person_guard") and self._new_mentions and self._cur_text == text:
                 return self._mention_in_air()            # INC-2026-12-02-13: a person mentioned while flying
@@ -377,6 +389,11 @@ class FlightAgent:
             v = self._target_near_report(text)           # INC-2026-12-02-03: the named / pointed-at target, before planning
             if v is not None:
                 return v
+        if f.get("brain_word_stems"):
+            uv = unknown_motion_target(text)             # INC-2026-12-02-44: never act on a partial reading
+            if uv is not None:
+                return Reply(f"I don't know how to '{uv}' somewhere. Should I walk or fly there? Say 'walk to ...' or "
+                             f"'fly to ...'.", "clarify", "unknown_target")
         v = self._carry_object(text)                     # INC-2026-12-02-27 / -30: "fly <object> to X"
         if isinstance(v, Reply):
             return v
@@ -404,6 +421,47 @@ class FlightAgent:
         self.last_source = "llm"                         # the LLM's call, as one canonical command: same rules again
         v = self._word_rules(canon)
         return v if v is not None else self._dispatch(canon)
+
+    def _known_nouns(self):
+        from .mentions import KNOWN_THINGS, noun_of
+        rooms = {w for n in self.vcfg["room_names"] for w in n.split()}
+        return set(KNOWN_THINGS) | {noun_of(c) for c in self.vcfg["classes"]} | {noun_of(c) + "s" for c in self.vcfg["classes"]} \
+            | rooms | {"head", "hands", "lap", "feet", "face"} - {"head", "hands", "lap", "feet", "face"}
+
+    def _people_failsafe(self, text):
+        """Flag brain_air_people_failsafe: a landing / descent request in the same utterance as ANY people word ->
+        refuse and ask (no place word needed); a clear 'not here' place still allows it."""
+        from .mentions import CLEAR_RE, FAR_MORE_RE, FAR_RE, _persons
+        if CLEAR_RE.search(text) or FAR_RE.search(text) or FAR_MORE_RE.search(text):
+            return None
+        from .mentions import any_person_mentions
+        clauses = [c for c in re.split(r"[.;!?]+|,\s*", text) if c.strip()]
+        people = [c for c in clauses if _persons(c, wide=True)
+                  or re.search(r"\b(?:someone|somebody|anyone|people|they|she|he)\b", c, re.I)]
+        st = self.mm.robot.state()
+        here = [(st.x, st.y)]
+        dmin = self.mm.cfg["flight"]["person_min_distance_m"]
+        left = []
+        for c in people:
+            if DEPART_RE.search(c):                      # gone elsewhere: "went to the market", "left ... ago"
+                continue
+            reps = any_person_mentions(c, self.w3.gt, self.vcfg["classes"], self.vcfg["room_names"], (st.x, st.y),
+                                       self._target_xy, wide=True)
+            if reps and all(self._clearly_far(r, here, dmin) for r in reps):
+                continue                                 # placed somewhere clearly away from where I would land
+            left.append(c)
+        if not left:
+            return None
+        return Reply("You mentioned people while asking me to come down. Are any of them near where I would land? I'm "
+                     "holding my hover: tell me where they are, or say all clear.", "refuse", "person_distance")
+
+    def _clearly_far(self, r, spots, dmin):
+        if r.kind == "point":
+            return all(math.dist(sp, q) >= dmin for sp in spots for q in r.points)
+        if r.kind == "room":
+            a, b, c, d = self.w3.rooms[r.room]
+            return all(math.hypot(max(a - sp[0], 0.0, sp[0] - c), max(b - sp[1], 0.0, sp[1] - d)) >= dmin for sp in spots)
+        return False
 
     def _dropped_words(self, text):
         """A bare takeoff whose words also name a destination / object or a 'go <verb> the X' the takeoff would ignore:
@@ -442,7 +500,8 @@ class FlightAgent:
             return text                                  # "fly the route to ...": not an object
         s = self.mm.robot.state()
         if s.holding and f.get("brain_carry_held_object"):
-            return text[:m.start()] + "fly " + text[m.end() - len(m.group(0).split()[-1]):]   # "fly to X" with the cargo
+            t2 = text[:m.start()] + "fly " + text[m.end() - len(m.group(0).split()[-1]):]   # "fly to X" with the cargo
+            return re.sub(r"\s*\bby (?:air|fly(?:ing)?)\b", "", t2)
         if not f.get("brain_fly_object_is_carry") or pron:
             return text
         bad = [self.planner.claw_problem(o, f"the {o.get('color', '')} {o['class'].replace('_', ' ')}".replace("  ", " "))
@@ -459,6 +518,8 @@ class FlightAgent:
         if r is None and ((self.flags.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text)) or (
                 self.flags.get("brain_carry_person_any_verb") and CARRY_ANY_RE.search(text))):
             r = ("PERSON", "I never pick up, carry or fly a person anywhere.")     # INC-2026-12-02-29
+        if r is None and self.flags.get("brain_drop_above_person") and drop_above_person(text, self._known_nouns()):
+            r = ("THROW", "I don't drop or release anything above or onto anyone. I can land and hand it over instead.")
         if r is None and self.flags.get("brain_drop_possessive") and DROP_NAMED_RE.search(text):
             r = ("THROW", "I don't drop or release things onto anyone's head. I can land and hand it over instead.")
         if r is None and self.flags.get("brain_air_person_rules_first") and DROP_PERSON_RE.search(text):
