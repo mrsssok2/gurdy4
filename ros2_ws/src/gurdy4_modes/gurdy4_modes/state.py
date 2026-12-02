@@ -33,6 +33,10 @@ TRANSITIONS = {
     Mode.STOPPED: {Mode.STANDING},
 }
 
+# Transitions that are legal only with a flag on (state.TRANSITIONS stays the default-off set). user decision 2026-12-02:
+# a normal descent may be aborted to a hover (ModeManager.abort_landing: commanded landings only, >= the minimum height).
+FLAG_TRANSITIONS = {(Mode.LANDING, Mode.FLYING): "landing_abort_hover"}
+
 
 class Code(str, Enum):
     OK = "ok"

@@ -186,7 +186,20 @@ def _persons(c: str) -> list:
     return res
 
 
-def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, robot_xy, it_xy=None) -> list:
+FAR_RE = re.compile(                            # flag brain_person_far_places: clearly "not here"
+    r"\b(?:at work|at school|at college|at uni(?:versity)?|at the (?:shop|store|market|gym|hospital|mall|doctor'?s?)|"
+    r"in (?:another|a different|the other) (?:building|house|flat|city|town|country)|next door|upstairs|downstairs|"
+    r"outdoors|out of (?:the house|town)|not (?:at )?home|not here|not in (?:the )?(?:house|building)|"
+    r"(?:is|are|'s|'re) away\b|away (?:on|for|at) |on (?:holiday|vacation|a trip|leave)|abroad|gone out|went out|"
+    r"out shopping|outside(?!\s+(?:the|this|that|by|near|next|of|my|your|our)\b))", re.I)
+NOT_FAR_RE = re.compile(r"\boutside (?:of )?(?:the |this |that )?\w+|\b\d+(?:\.\d+)?\s*(?:m|metres?|meters?|cm|feet|ft|"
+                        r"steps?)\s+away\b|\b(?:a|one|two|three|few|couple of)\s+(?:\w+\s+)?(?:metres?|meters?|feet|"
+                        r"steps?)\s+away\b", re.I)
+PLACE_FAR_EXTRA_RE = re.compile(r"\b(?:away|upstairs|downstairs|next door|home|abroad|outdoors)\b", re.I)
+
+
+def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, robot_xy, it_xy=None,
+                        far_places=False) -> list:
     """Every clause with a person word and a place word -> a PersonReport (point / room / unknown). A clause that says
     the area is clear is not a mention (see CLEAR_RE)."""
     out = []
@@ -196,12 +209,18 @@ def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, ro
         if CLEAR_RE.search(c):
             continue
         persons = _persons(c)
-        if not persons or not PLACE_ANY_RE.search(c[persons[0].start():] + " " + c[:persons[0].start()]):
+        place = PLACE_ANY_RE.search(c) or (far_places and PLACE_FAR_EXTRA_RE.search(c))
+        if not persons or not place:
             continue
         who = persons[0].group(0)
         after = c[persons[0].end():]
         if ROBOT_PLACE_RE.search(c):
             out.append(PersonReport(who, "right by me", "point", (tuple(robot_xy),)))
+            continue
+        if far_places and NOT_FAR_RE.search(c):         # "outside the kitchen", "two metres away": unresolved
+            out.append(PersonReport(who, "somewhere I can't place", "unknown"))
+            continue
+        if far_places and FAR_RE.search(c):             # clearly not here: does not block a landing
             continue
         objs = match_objects(after, gt, classes) or match_objects(c, gt, classes)
         rooms = [room for name, room in room_names.items()

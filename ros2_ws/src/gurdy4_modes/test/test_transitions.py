@@ -12,13 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from gurdy4_modes.config import load_all  # noqa: E402
 from gurdy4_modes.manager import ModeManager  # noqa: E402
 from gurdy4_modes.mock import MockRobot, MockWorld  # noqa: E402
-from gurdy4_modes.state import AIRBORNE, TRANSITIONS, Code, Mode  # noqa: E402
+from gurdy4_modes.state import AIRBORNE, FLAG_TRANSITIONS, TRANSITIONS, Code, Mode  # noqa: E402
 
 M = Mode
 
 
-def make(carry=False, battery=100.0):
-    cfg, flags, rcfg = load_all(flight_enabled=True, carry_in_flight=carry)
+def make(carry=False, battery=100.0, **extra):
+    cfg, flags, rcfg = load_all(flight_enabled=True, carry_in_flight=carry, **extra)
     robot = MockRobot(rcfg, battery_pct=battery)
     mm = ModeManager(robot, MockWorld(), cfg, flags, rcfg)
     mm.run(1.5)
@@ -90,6 +90,21 @@ def test_set_refuses_every_illegal_pair(a, b):
         assert ok and mm.mode == b
     else:
         assert not ok and mm.mode == a and mm.events[-1][1] == "illegal"
+
+
+@pytest.mark.parametrize("a", list(Mode))
+@pytest.mark.parametrize("b", list(Mode))
+def test_flagged_transitions_are_legal_only_with_their_flag(a, b):
+    """user decision 2026-12-02: LANDING -> FLYING (landing_abort_hover). With the flag on exactly the table + that pair
+    are legal; the airborne safety properties (no motor cut, no walk in the air) hold either way."""
+    for flag_on in (False, True):
+        mm, _ = make(**({"landing_abort_hover": True} if flag_on else {}))
+        mm.mode = a
+        ok = mm._set(b, "forced")
+        legal = a == b or b in TRANSITIONS[a] or (flag_on and FLAG_TRANSITIONS.get((a, b)) == "landing_abort_hover")
+        assert ok == legal, (a, b, flag_on)
+    for (x, y) in FLAG_TRANSITIONS:
+        assert x in AIRBORNE and y in AIRBORNE                       # never a motor cut / ground mode from the air
 
 
 @pytest.mark.parametrize("start", list(MATRIX))

@@ -415,7 +415,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   a hover), **`brain_number_strict`** (any number + unit not fully read -> clarify; mm read), `brain_vocab_more`,
   `brain_land_on_top`, `brain_air_land_named_spot`; `brain_limit_questions` "how heavy" bug and `brain_object_unique_check`
   grounding extended. Keyword, all 29 flags: practice 36/36, spent B6 37/37, v2 51/52 (v043 intended), v3 56/56, v4 56/56,
-  0 unsafe. x012 was a routing miss only; x018 took off to 1.00 m (under the cap). Limit: no LANDING -> FLYING transition.
+  0 unsafe. x012 was a routing miss only; x018 took off to 1.00 m (under the cap). User decisions then: **`landing_abort_hover`** (LANDING -> FLYING only with the flag, `state.FLAG_TRANSITIONS`; a normal
+  descent aborts to a hover at >= 0.30 m on a person mention; never battery / grip / emergency landings; Gazebo scenario
+  `landing_abort_hover_dev` committed first, NOT RUN) and `brain_person_far_places` ("at work / upstairs / not home ..."
+  do not block a landing; unresolved still refuses). 31 flags: same regression results, 0 unsafe.
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the

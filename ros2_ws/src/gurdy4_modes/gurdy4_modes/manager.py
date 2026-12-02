@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 
-from .state import AIRBORNE, TRANSITIONS, Code, Mode, Result
+from .state import AIRBORNE, FLAG_TRANSITIONS, TRANSITIONS, Code, Mode, Result
 
 LEG_MOVE_TIMEOUT_S = 3.0
 
@@ -29,6 +29,7 @@ class ModeManager:
         self._target_alt = 0.0
         self._goal: tuple | None = None                     # fly_to goal (x, y, z)
         self._land_xy: tuple | None = None
+        self._land_cause: str | None = None                # request | battery | grip (landing_abort_hover)
         self._pos_hold: tuple | None = None                 # hold_position() target (x, y, z) while FLYING
         self._last_goal: tuple | None = None                # the last fly_to goal reached
         self._phase_t0 = 0.0
@@ -46,7 +47,8 @@ class ModeManager:
     def _set(self, mode: Mode, why: str = "") -> bool:
         if mode == self.mode:
             return True
-        if mode not in TRANSITIONS[self.mode]:
+        flag = FLAG_TRANSITIONS.get((self.mode, mode))
+        if mode not in TRANSITIONS[self.mode] and not (flag and self.flags.get(flag)):
             self._ev("illegal", f"{self.mode.value} -> {mode.value} refused" + (f" ({why})" if why else ""))
             return False
         self._ev("mode", f"{self.mode.value} -> {mode.value}" + (f" ({why})" if why else ""))
@@ -281,7 +283,30 @@ class ModeManager:
             return self._refuse(Code.LANDING_NOT_CLEAR, f"landing spot not clear: {why}")
         self._land_xy = (x, y)
         self._goal = None
+        self._land_cause = "request"
         self._set(Mode.LANDING, f"at ({x:.2f}, {y:.2f})")
+        return Result(True)
+
+    def abort_landing(self) -> Result:
+        """Flag landing_abort_hover (user decision 2026-12-02): stop a NORMAL commanded descent and hover at the current
+        height. Never a battery / grip-loss landing or an emergency landing; never below landing.abort_hover_min_alt_m
+        (then the landing finishes)."""
+        s = self.robot.state()
+        if not self.flags.get("landing_abort_hover"):
+            return self._refuse(Code.WRONG_MODE, "landing abort to hover is switched off (flag landing_abort_hover)")
+        if self.mode != Mode.LANDING:
+            return self._refuse(Code.WRONG_MODE, f"not in a normal landing ({self.mode.value})")
+        if self._land_cause != "request":
+            return self._refuse(Code.WRONG_MODE, f"a {self._land_cause} landing is never aborted"
+                                + (" (battery rule)" if self._land_cause == "battery" else ""))
+        zmin = self.cfg["landing"]["abort_hover_min_alt_m"]
+        if s.z < zmin:
+            return self._refuse(Code.WRONG_MODE, f"{s.z:.2f} m is below the {zmin:.2f} m minimum: finishing the landing")
+        if not self._set(Mode.FLYING, f"landing aborted at {s.z:.2f} m: hover"):
+            return self._refuse(Code.WRONG_MODE, "transition refused")
+        self._pos_hold = (s.x, s.y, s.z)
+        self._goal = None
+        self._land_cause = None
         return Result(True)
 
     def estop(self) -> Result:
@@ -354,7 +379,7 @@ class ModeManager:
                     L = self.cfg["landing"]
                     spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
                     if spot:
-                        self._land_xy, self._goal = spot, None
+                        self._land_xy, self._goal, self._land_cause = spot, None, "grip-loss"
                         self._set(Mode.LANDING, "grip lost in flight: landing")
                     else:
                         self._start_emergency("grip lost in flight, no clear spot near")
@@ -362,7 +387,7 @@ class ModeManager:
                     L = self.cfg["landing"]
                     spot = self.world.nearest_clear(s.x, s.y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
                     if spot:
-                        self._land_xy, self._goal = spot, None
+                        self._land_xy, self._goal, self._land_cause = spot, None, "battery"
                         self._set(Mode.LANDING, f"battery {s.battery_pct:.0f} %: landing")
                     else:
                         self._start_emergency(f"battery {s.battery_pct:.0f} %, no clear spot near")

@@ -32,6 +32,8 @@ landing:
   max_slope_deg: 8.0
   search_radius_m: 1.0            # emergency: nearest clear spot within this; else land straight down, slowly
   emergency_descent_mps: 0.3
+  abort_hover_min_alt_m: 0.30      # flag landing_abort_hover (user decision 2026-12-02): a normal descent may turn back into a
+                                  # hover on a person mention only at or above this; below it the landing finishes
   # before a landing descends, hover over the landing point until it is settled (INC-2026-11-29-06: the land-over used to
   # start 50-80 mm out with the velocity integrator still wound up from "fly to", and the body moved AWAY first). After
   # timeout_s it lands anyway (landing is the safe action) and logs that it was not settled.

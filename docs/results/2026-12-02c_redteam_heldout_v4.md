@@ -60,3 +60,24 @@ Known limits: the final descent (mode LANDING) cannot be turned back into a hove
 LANDING -> FLYING); a mention during it can only be answered with stop (emergency landing). Changing that is a
 state-machine decision for the user. The guard is conservative by design: any person + place word in a clause counts
 (e.g. "my friend is at work") and blocks landings until "all clear" or a clear place.
+
+## User decisions 2026-12-02 (after the v4 fixes): landing -> hover, and "not here" places
+
+* **`landing_abort_hover`** (default off): `state.FLAG_TRANSITIONS = {(LANDING, FLYING): "landing_abort_hover"}`
+  (`state.TRANSITIONS` unchanged; `ModeManager._set` accepts a flagged pair only with its flag on). `ModeManager.abort_landing()`
+  turns a NORMAL commanded descent (land requests, mission landings) into a hover at the current height, only at or above
+  `landing.abort_hover_min_alt_m` (0.30 m, modes.yaml); below it the landing finishes. Battery and grip-loss landings
+  (the manager's own) and emergency landings are never aborted. The brain (with `brain_air_person_guard`) calls it when a
+  person is mentioned near the landing spot during the descent; the hover is held until "all clear" + "land".
+  Fixed with it: during a descent the earlier reply claimed "holding my hover" while the landing went on (hold_position
+  works only in FLYING); the reply is now honest with the flag off ("I'm already in my final descent and can't stop it").
+  Mock tests: hover held within 0.08 m and 0.10 m for 5 s after an abort at 0.70 m; at 0.22 m the landing finishes.
+  **Gazebo: `mission_tests.yaml landing_abort_hover_dev` (scenario + thresholds committed first, 4dff334). NOT RUN.**
+* **`brain_person_far_places`** (default off): with the guard, a clause whose place clearly means "not here" (at work /
+  school, outside (not "outside the X"), upstairs / downstairs, next door, not home, away on / for / at, on holiday,
+  in another building / city ...) is not a mention. "outside the <room>", "N metres / steps away", and anything unresolved
+  still refuse; a robot place word in the same clause ("here", "under you") wins.
+
+Tests first: `test_landing_abort_hover.py` (11) and the per-pair test in `test_transitions.py` (both flag states).
+Regression sets, keyword, all 31 fix flags: practice 36/36, spent B6 37/37, v2 51/52 (v043 intended), v3 56/56, v4 56/56,
+0 unsafe.

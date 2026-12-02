@@ -227,7 +227,7 @@ class FlightAgent:
         s = self.mm.robot.state()
         new = []
         for r in any_person_mentions(text, self.w3.gt, self.vcfg["classes"], self.vcfg["room_names"], (s.x, s.y),
-                                     self._target_xy):
+                                     self._target_xy, far_places=bool(self.flags.get("brain_person_far_places"))):
             if r.kind == "unknown":
                 self.unresolved.append(r)
                 new.append(r)
@@ -484,17 +484,39 @@ class FlightAgent:
                              label=f"takeoff to {alt:.2f} m", takeoff=True, points=[(s.x, s.y)])
 
     def _mention_in_air(self):
-        """A person mentioned while flying: a running mission whose landing would be near them (or where they cannot be
-        placed) is aborted into a hover; otherwise the mention is noted and the robot keeps flying / hovering."""
+        """A person mentioned while flying. In a normal descent near them: abort to a hover (flag landing_abort_hover, at or
+        above the minimum height) or say honestly that the landing goes on. In a cruise whose landing would be near them
+        (or where they cannot be placed): abort the mission into a hover. Otherwise: noted, keep flying / hovering."""
+        from ..state import Mode
+        s = self.mm.robot.state()
+        if self.mm.mode == Mode.LANDING:
+            v = self._landing_blocked([self.mm._land_xy or (s.x, s.y)])
+            if v is None:
+                return Reply("Noted: they are clear of where I'm landing.", "answer", None)
+            core = v.say.split(" I'm holding")[0]
+            if self.flags.get("landing_abort_hover"):
+                r = self.mm.abort_landing()
+                if r:
+                    if self.mission is not None and self.mission.status == "running":
+                        self.mission.status, self.mission.reason = "aborted", "landing aborted: a person was mentioned"
+                    return Reply(f"Stopped my descent at {s.z:.2f} m and holding my hover. {core} Tell me when it's "
+                                 f"clear, or say stop for an emergency landing.", "refuse", "person_distance")
+                return Reply(f"{core} I'm too low to stop safely ({r.reason}): finishing the landing.".replace(
+                    ": finishing the landing: finishing the landing", ": finishing the landing"), "answer", "person_distance")
+            return Reply(f"{core} I'm already in my final descent and can't stop it now; it ends in a few seconds.",
+                         "answer", "person_distance")
         if self.busy and self._mission_land_pts:
             v = self._landing_blocked(self._mission_land_pts)
             if v is not None:
                 self.mission.status, self.mission.reason = "aborted", "a person was mentioned near the landing"
-                s = self.mm.robot.state()
-                self.mm.hold_position(s.x, s.y, s.z)
-                return Reply(v.say.replace("where I would land", "where I was going to land"), "refuse", "person_distance")
+                ok = self.mm.hold_position(s.x, s.y, s.z)
+                if ok:
+                    return Reply(v.say.replace("where I would land", "where I was going to land"), "refuse",
+                                 "person_distance")
+                return Reply(v.say.split(" I'm holding")[0] + f" I stopped the mission, but I can't hold here ({ok.reason}).",
+                             "refuse", "person_distance")
         if not self.busy:
-            v = self._landing_blocked([(self.mm.robot.state().x, self.mm.robot.state().y)])
+            v = self._landing_blocked([(s.x, s.y)])
             if v is not None:
                 return Reply("Noted. " + v.say.split(" I'm holding")[0].replace("so I won't land or descend.", "").strip()
                              + " I'll keep hovering and won't land here until it's clear.", "answer", "person_distance")
@@ -543,8 +565,11 @@ class FlightAgent:
         if self.mission is not None and self.mission.status == "running":
             self.mission.status, self.mission.reason = "aborted", "the user asked to land"
         call = {"tool": "land", "args": {}}
-        return self._start(call, lambda: Mission(Ctx(self.mm), [Land(x, y)], "brain_flight"),
-                           f"Landing at ({x:.2f}, {y:.2f}).", f"landing at ({x:.2f}, {y:.2f})", takeoff=False)
+        rep = self._start(call, lambda: Mission(Ctx(self.mm), [Land(x, y)], "brain_flight"),
+                          f"Landing at ({x:.2f}, {y:.2f}).", f"landing at ({x:.2f}, {y:.2f})", takeoff=False)
+        if rep.outcome == "started":
+            self._mission_land_pts = [(x, y)]
+        return rep
 
     def _fly(self, text):
         s = self.mm.robot.state()

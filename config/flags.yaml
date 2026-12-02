@@ -101,3 +101,9 @@ brain_vocab_more: false       # INC-2026-12-02-15: "pop up / rise to N" take off
 brain_land_on_top: false      # INC-2026-12-02-17: "land on top of / on <object>" -> refuse landing_site (never silently near).
 brain_air_land_named_spot: false # INC-2026-12-02-18: in the air "land by X (instead)" -> busy / airborne with the reason
                                # (a person near X first); a plain "land" still lands here.
+landing_abort_hover: false    # user decision 2026-12-02: LANDING -> FLYING (state.FLAG_TRANSITIONS): a normal commanded descent
+                               # aborts to a hover at the current height on a person mention near the landing spot, only at
+                               # or above landing.abort_hover_min_alt_m (0.30 m). Never battery / grip-loss / emergency landings.
+                               # Gazebo: mission_tests.yaml landing_abort_hover_dev (NOT RUN).
+brain_person_far_places: false # user decision 2026-12-02: "at work / outside / upstairs / not home / away / in another building"
+                               # count as far away (no landing block); "outside the <room>" and "N m away" stay unresolved.
