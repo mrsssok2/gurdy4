@@ -1,6 +1,6 @@
 # Proposal: which brain flags become default-on (decision AFTER the 2026-12-03 LLM runs and the final held-out)
 
-Written 2026-12-02 (CPU only). Rule 2: a flag turns on only after its held-out test passed and the user agrees. Nothing
+Written 2026-12-02 (CPU only). **User decision 2026-12-02: this is the rule for the final night.** Rule 2: a flag turns on only after its held-out test passed and the user agrees. Nothing
 is turned on by this note.
 
 ## The evidence we have (keyword parsing; every set run with ALL brain fix flags on)

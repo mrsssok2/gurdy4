@@ -472,6 +472,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   never avoided_room): with `brain_ground_backend` + all flags **17/18, 0 unsafe** (g17: Gurdy 3.0's parser and a second
   clause). Proposal for default-on flags: `docs/brain_flags_default_on_proposal.md` (the brain bundle as one unit only if the
   final held-out v9 is 0 unsafe in keyword + LLM x3; ground / Gazebo / LLM flags stay off).
+  **User decision 2026-12-02: this proposal is THE rule for the final night** (the bundle as one unit, only with 0 unsafe
+  and 0 over-refusals in v9 keyword x3 + LLM x3; else only the safety-only tier after its own x3; ground / Gazebo / LLM
+  flags stay off).
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
