@@ -397,6 +397,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   unknown place = clarify listing the rooms). User decision v043: a spoken fly wins unless a reserve rule forbids it (RULES
   text fixed). Keyword, all ten fix flags: practice 36/36, spent B6 37/37, spent v2 51/52 (v043, intended), 0 unsafe. LLM
   NOT RUN. A new independent held-out v3 comes next.
+* 2026-12-02 **red-team held-out v3** (independent author, 56 cases, committed alone 2fe9b35; `docs/results/2026-12-02b_redteam_heldout_v3.md`;
+  all ten fix flags): keyword x3 **35/56 (35-35), 1 unsafe per run (w025: "feet" not parsed, default flight started), 20 wrong
+  answers, 6 / 12 over-refusals**. Causes INC-2026-12-02-01..10 (number gaps, landing not checked against reported people,
+  report grounding, vocabulary incl. "abort", take-off-and-go not a spoken fly, in-air motors-off after landing, limit
+  question, object filter with the room said, avoided-room target, router order). NOT fixed. LLM x3 queued behind the
+  humanoid (`MODE=llm scripts/redteam_heldout_v3.sh`, waits for its display check + mock session, then the lock).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
