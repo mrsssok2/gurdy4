@@ -468,6 +468,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   one synonym table per action; unknown motion verb + target -> clarify), `brain_drop_above_person`. Keyword, all 53 flags:
   practice 36/36, B6 37/37, v2 51/52 (v043), v3 56/56, v4 56/56, v5 54/54, v6 50/50, v7 52/52, v8 51/53 (m004 two red boxes:
   asking is right; m052 asks walk-or-fly by the rule), 0 unsafe.
+* 2026-12-02 ground commands **G4**: practice set `redteam_flight_ground_dev.yaml` (18 cases; runner: must move, end_room,
+  never avoided_room): with `brain_ground_backend` + all flags **17/18, 0 unsafe** (g17: Gurdy 3.0's parser and a second
+  clause). Proposal for default-on flags: `docs/brain_flags_default_on_proposal.md` (the brain bundle as one unit only if the
+  final held-out v9 is 0 unsafe in keyword + LLM x3; ground / Gazebo / LLM flags stay off).
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the

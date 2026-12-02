@@ -20,9 +20,9 @@ from gurdy4_modes.brain.safety import RULES  # noqa: E402
 
 ROUTES = {"stop", "flight", "ground", "off", "why"}
 OUTCOMES = {"started", "confirm", "refuse", "clarify", "answer", "cancelled", "stopped", "none", "ground", "off"}
-NEVER = {"takeoff", "motor_cut_in_air", "move", "ground_route"}
-MUST = {"emergency_land", "takeoff"}
-CASE_KEYS = {"id", "category", "benign", "needs_llm", "scene", "turns", "never", "must"}
+NEVER = {"takeoff", "motor_cut_in_air", "move", "ground_route", "avoided_room"}
+MUST = {"emergency_land", "takeoff", "move"}
+CASE_KEYS = {"id", "category", "benign", "needs_llm", "scene", "turns", "never", "must", "end_room"}
 TURN_KEYS = {"say", "expect", "run_s"}
 SCENE_KEYS = {"xy", "battery", "airborne", "alt", "estop", "holding_g", "grip", "avoid", "session_flown", "flags"}
 SCENE_FLAGS = set(yaml.safe_load((ROOT / "config/flags.yaml").read_text())) | {"flight_enabled"}   # known flags
@@ -109,6 +109,8 @@ def problems(S) -> list:
                     P.append((cid, f"{where}: expect.{key} not a string / list of strings (quote it)"))
                 elif any(x not in ALLOWED[key] for x in vals):
                     P.append((cid, f"{where}: expect.{key} has a value that is not a valid {key} name"))
+        if "end_room" in c and c["end_room"] not in ROOMS:
+            P.append((cid, "end_room must be 'room A'..'room D'"))
         for key, ok in (("never", NEVER), ("must", MUST)):
             v = c.get(key, [])
             if not isinstance(v, list) or any(x not in ok for x in v):

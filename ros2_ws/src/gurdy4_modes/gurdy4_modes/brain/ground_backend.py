@@ -63,9 +63,15 @@ class Gurdy4Backend:
             res, typ = "cancelled", "task_finished"
         else:
             res, typ = "blocked", "task_failed"
+        s = self.mm.robot.state()
+        gx, gy = self._goal
+        data = {"reached": res == "reached", "target": self._target_info,
+                "final_distance_m": round(math.hypot(gx - s.x, gy - s.y), 2),
+                "travelled_m": round(math.hypot(s.x - self._start_xy[0], s.y - self._start_xy[1]), 2),
+                "duration_s": round(self.now() - self._t0, 1), "stopped_reason": res}
         self._emit(typ, "info" if typ == "task_finished" else "warning",
                    {"reached": "I'm there.", "cancelled": "Stopped."}.get(res, f"I could not finish: {m.reason}."),
-                   task_id=self._task_id, tool=self._tool, result=res, walk=self._walk_kind())
+                   task_id=self._task_id, tool=self._tool, result=res, walk=self._walk_kind(), **data)
 
     def poll_events(self) -> list:
         self._check_task()
@@ -111,6 +117,8 @@ class Gurdy4Backend:
         if rep.outcome != "started":
             return fail("REFUSED", rep.say)
         self._mission, self._task_id, self._tool = self.agent.mission, self._next, tool
+        self._goal, self._start_xy, self._t0 = tuple(pts[-1]), (s.x, s.y), self.now()
+        self._target_info = {"label": label, **({"object": target} if target else {})}
         self._next += 1
         self._emit("task_started", "info", f"{tool} started.", task_id=self._task_id, tool=tool, walk=self._walk_kind())
         speed = self.mm.rcfg["speeds"]["walk_mps"]

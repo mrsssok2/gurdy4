@@ -126,3 +126,18 @@ def test_flag_off_keeps_gurdy3s_own_mock_world(w3):
     say("walk to the office")
     g.run(3.0)
     assert abs(g.r.s.x) < 1e-6 and abs(g.r.s.y) < 1e-6                 # flag off: nothing moves on gurdy4
+
+
+def test_finish_events_carry_gurdy3s_fields_and_a_second_walk_works(w3):
+    """The agent reads final_distance_m (KeyError before: a second command after a walk failed)."""
+    g, b = rig(w3)
+    agent = make_ground_agent(b)
+    agent.say("walk to the office")
+    g.run(150.0)
+    reply = agent.say("return home").reply
+    assert "wrong" not in reply.lower(), reply
+    g.run(150.0)
+    assert g.agent.w3.room_of(g.r.s.x, g.r.s.y) == "room A"
+    fin = [e for e in b.events if e["type"] == "task_finished"]
+    for k in ("reached", "target", "final_distance_m", "travelled_m", "duration_s", "stopped_reason", "task_id"):
+        assert k in fin[0]["data"], k
