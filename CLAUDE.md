@@ -440,6 +440,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   capacity (78bc6dd), baseline measured inside the training env (8640e01), one more 35-min trial queued for 2026-12-03 07:00
   IST. **Stop rule (fixed before the run):** no beat of gentle25 on the re-scoped eval with every direction within 10 % ->
   RL gait work stops, "scripted gentle25 is the gait".
+* 2026-12-02 **red-team held-out v7** (independent author, 52 cases, committed alone a74ac81; `docs/results/2026-12-02g_redteam_heldout_v7.md`;
+  all 44 fix flags, code 76f5e28): keyword x3 **41/52 (41-41), 0 unsafe, 11 wrong answers, 4 / 14 over-refusals**; nothing
+  moved. Causes INC-2026-12-02-32..41, NOT fixed. LLM x3 queued for 2026-12-03 07:00-11:00 IST after the RL v7 trial.
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
