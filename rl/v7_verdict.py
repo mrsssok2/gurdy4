@@ -49,7 +49,12 @@ def gentle25_score() -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", required=True)
+    ap.add_argument("--grid", default=None, help="re-scoped DEV eval (rl/dev_eval.py): the same scenarios as eval.py --grid")
     a = ap.parse_args(argv)
+    if a.grid:
+        import eval as E
+        from dev_eval import grid_scenarios
+        E.SCENARIOS = grid_scenarios(json.load(open(a.grid)))
     rd = os.path.join(HERE, "runs", a.run)
     ev = json.load(open(os.path.join(rd, "eval.json")))
     best = {k: ev["pick"][0][k] for k in ("ckpt", "mean_norm_err", "falls_per_min_sum", "per_scenario") if k in ev["pick"][0]}

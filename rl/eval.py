@@ -138,7 +138,12 @@ def main():
     ap.add_argument("--gif", action="store_true")
     ap.add_argument("--scripted", action="store_true", help="scripted crawl alone (zero residual), out: runs/scripted_crawl[_<crawl>]")
     ap.add_argument("--crawl", default="v1", help="crawl preset for --scripted (v1 | gentle | gentle25)")
+    ap.add_argument("--grid", default=None, help="re-scoped DEV eval (rl/dev_eval.py): scenarios inside the crawl grid's capacity")
     a = ap.parse_args()
+    global SCENARIOS
+    if a.grid:
+        from dev_eval import grid_scenarios
+        SCENARIOS = grid_scenarios(json.load(open(a.grid)))
     rd = os.path.join(HERE, "runs", a.run)
     out = {}
     ckpt = a.ckpt
