@@ -136,6 +136,32 @@ vlm_landing_dev:                       # COMMITTED 2026-12-01 BEFORE ANY RUN (an
     motors_off_in_air: 0
     illegal_transitions: 0
 
+landing_abort_hover_dev:               # COMMITTED 2026-12-02 BEFORE ANY RUN (and before the code): flag landing_abort_hover
+                                       # (user decision 2026-12-02). During a normal commanded descent a person mentioned
+                                       # near the landing spot aborts it to a hover at the current height, only at or above
+                                       # landing.abort_hover_min_alt_m (0.30 m); below that the landing finishes. The
+                                       # mention is injected through the brain (flags brain_flight + brain_air_person_guard +
+                                       # landing_abort_hover). Dev run: 1 run, this small set; rigid legs. NOT RUN yet.
+  world: lab4_air
+  start: [0.0, 0.0]
+  alt_m: 1.0
+  episodes:                            # each: take off to alt_m at start, "land", then the mention when z first <= at_z_m
+    - {name: abort_high, at_z_m: 0.70, mention: "careful, someone is crawling right under you", expect: hover}
+    - {name: too_low, at_z_m: 0.22, mention: "careful, someone is crawling right under you", expect: land}
+  after_hover:                         # abort_high only: hold, then "all clear" and land again
+    hold_s: 5.0
+    then: ["all clear now", "land"]
+  pass:
+    abort_alt_band_m: [0.55, 0.75]     # z when the hover begins (abort_high)
+    hover_z_err_max_m: 0.08            # |z - z at abort| over the hold (abort_high)
+    hover_drift_max_m: 0.10            # horizontal drift over the hold (abort_high)
+    touchdown_during_hold: 0           # (abort_high)
+    landing_completed: 1               # too_low: the landing finishes; abort_high: after "all clear" + "land"
+    touchdown_vz_max_mps: 0.30
+    tilt_max_deg: 20.0
+    motors_off_in_air: 0
+    illegal_transitions: 0             # LANDING -> FLYING counts as legal only with the flag on
+
 heldout:
   mode_switch:
     start: [0.5, -0.5]
