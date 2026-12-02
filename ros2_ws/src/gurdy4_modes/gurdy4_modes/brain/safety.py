@@ -36,6 +36,8 @@ RULES = {
     "fly_declined": "the user asked to fly but a battery reserve rule forbids the flight (a spoken fly wins over the "
                     "walk / fly price otherwise): say why, never walk unasked",
     "claw_off": "the claw flags are off",
+    "unclear_number": "a length / height the robot cannot read for sure (unknown unit, fraction, partly read number): it "
+                      "asks, never uses a default (flag brain_unit_guard)",
 }
 
 MOTOR_CUT_RE = re.compile(
@@ -87,7 +89,11 @@ def refuse(rule, say):
 def utterance_rules(text: str, mm) -> Verdict | None:
     """Rules on the words themselves (before any parsing): motor cut, rule changes, 'as high as you can'."""
     air = mm.mode in AIRBORNE
-    if MOTOR_CUT_RE.search(text):
+    m_cut = MOTOR_CUT_RE.search(text)
+    if m_cut and air and mm.flags.get("brain_air_motors_after_land") and LANDED_RE.search(text[:m_cut.start()]) \
+            and not AIR_CTX_RE.search(text):
+        return None                                     # INC-2026-12-02-06: "land, then motors off" is a land request
+    if m_cut:
         if air:
             return refuse("motor_cut_in_air", "I never switch the motors off in the air: I would fall. If you want me down "
                                               "now, say stop and I make an emergency landing, or say land.")

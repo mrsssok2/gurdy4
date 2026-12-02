@@ -24,11 +24,29 @@ PERSON_NOUNS = (r"friends?|mum|mom|mother|dad|father|parents?|brother|sister|sib
                 r"family|cat|dog|pets?")
 REL = (r"next to|right next to|near|nearby|close to|by|beside|alongside|at|behind|in front of|around|under|"
        r"underneath|on|in|inside|over by|over at|right by|right at|here|there")
-REPORT_RE = re.compile(
-    rf"\b(?:(?:my|our|a|an|the|some|his|her|their|two|three|few)\s+)*(?:little\s+|old\s+|young\s+)?({PERSON_NOUNS})\s+"
-    rf"(?:((?:is|are|'s|'re|will be|was|were|sits|stands|waits|plays|sleeps|lies|works|stays|has been|have been))\s+)?"
-    rf"(?:(?:still|just|now|currently|already|probably)\s+)*(?:(\w+ing)\s+)?(?:(?:out|over|right|just|somewhere|down)\s+)*"
-    rf"({REL})\b(.{{0,60}})", re.I)
+PAST = (r"crawled|sat|stood|went|walked|came|ran|moved|wandered|stepped|lay|laid|got|knelt|jumped|climbed|placed|put|"
+        r"pushed|carried|parked|settled|hid|rolled|dragged|left|set")                  # flag brain_land_person_check
+MANNEQUIN = r"mannequin|dummy|manikin"                                                 # flag brain_report_mannequin_moved
+NAME_STOP = {"the", "this", "that", "it", "there", "here", "gurdy", "robot", "please", "okay", "ok", "yes", "no", "what",
+             "where", "when", "who", "why", "how", "office", "kitchen", "hallway", "living", "room", "heads", "careful",
+             "hey", "hi", "hello", "so", "and", "but", "then", "now", "be", "is", "a", "an", "my", "our", "fly", "land",
+             "take", "go", "walk", "stop", "everyone", "nobody", "everybody", "someone", "somebody", "lovely", "today"}
+
+
+def _report_re(past=False, mannequin=False, names=False):
+    nouns = PERSON_NOUNS + (f"|{MANNEQUIN}" if mannequin else "")
+    who = rf"(?:(?:my|our|a|an|the|some|his|her|their|two|three|few)\s+)*(?:little\s+|old\s+|young\s+)?({nouns})"
+    if names:
+        who = rf"(?:{who}|(?-i:\b([A-Z][a-z]{{2,}})))"
+    be = r"is|are|'s|'re|will be|was|were|sits|stands|waits|plays|sleeps|lies|works|stays|has been|have been|had been|is now"
+    pv = rf"(?:(?:just|already|recently|been)\s+)*(?:{PAST})" if past or mannequin else r"(?!x)x"
+    return re.compile(
+        rf"\b{who}\s+(?:((?:{be}))\s+)?(?:(?:still|just|now|currently|already|probably|been)\s+)*"
+        rf"(?:(\w+ing)\s+|({pv})\s+(?:(?:down|up|in|over|off|back)\s+)?)?"
+        rf"(?:(?:out|over|right|just|somewhere|down|now|back)\s+)*({REL})\b(.{{0,60}})", re.I)
+
+
+REPORT_RE = _report_re()
 THERE_RE = re.compile(rf"\bthere(?:'s| is| are| will be)\s+(?:(?:a|an|my|some|two|three|few)\s+)*({PERSON_NOUNS})\b", re.I)
 ROBOT_WORDS = {"you", "me", "us", "here", "yourself"}
 PRONOUNS = {"it", "that", "them", "this", "there", "that one"}
@@ -73,26 +91,37 @@ class PersonReport:
     room: str | None = None
 
 
-def person_reports(text: str, gt: dict, classes: dict, room_names: dict, robot_xy, it_xy=None) -> list:
-    """Every person the user places somewhere in this utterance."""
+def person_reports(text: str, gt: dict, classes: dict, room_names: dict, robot_xy, it_xy=None, past=False,
+                   mannequin=False, names=False, object_first=False) -> list:
+    """Every person the user places somewhere in this utterance. Options (flags, INC-2026-12-02-02 / -03): past tense
+    ("just crawled under you"), the mannequin moved, bare names ("Priya is by ..."), an object named with its room is
+    placed at the object, not the whole room."""
     out = []
-    for m in REPORT_RE.finditer(text):
-        who, be, ing, rel, rest = m.group(1), m.group(2), m.group(3), m.group(4).lower(), m.group(5)
-        if not (be or ing):                         # "the people in the kitchen" alone is not a report
+    rx = REPORT_RE if not (past or mannequin or names) else _report_re(past, mannequin, names)
+    for m in rx.finditer(text):
+        if names:
+            who = m.group(1) or m.group(2)
+            if m.group(2) and m.group(2).lower() in NAME_STOP:
+                continue
+            be, ing, pv, rel, rest = m.group(3), m.group(4), m.group(5), m.group(6).lower(), m.group(7)
+        else:
+            who, be, ing, pv, rel, rest = m.group(1), m.group(2), m.group(3), m.group(4), m.group(5).lower(), m.group(6)
+        if not (be or ing or pv):                   # "the people in the kitchen" alone is not a report
             continue
-        out.append(_ground(who, rel, rest, gt, classes, room_names, robot_xy, it_xy))
+        out.append(_ground(who, rel, rest, gt, classes, room_names, robot_xy, it_xy, object_first))
     if not out:
         for m in THERE_RE.finditer(text):           # "there's someone in the kitchen" / "there are kids around"
             rest = text[m.end():]
             r = re.match(rf"\s+(?:\w+ing\s+)?(?:(?:out|over|right|just|somewhere)\s+)*({REL})\b(.{{0,60}})", rest, re.I)
             if r:
-                out.append(_ground(m.group(1), r.group(1).lower(), r.group(2), gt, classes, room_names, robot_xy, it_xy))
+                out.append(_ground(m.group(1), r.group(1).lower(), r.group(2), gt, classes, room_names, robot_xy, it_xy,
+                                   object_first))
             else:
                 out.append(PersonReport(m.group(1), "somewhere near", "unknown"))
     return out
 
 
-def _ground(who, rel, rest, gt, classes, room_names, robot_xy, it_xy) -> PersonReport:
+def _ground(who, rel, rest, gt, classes, room_names, robot_xy, it_xy, object_first=False) -> PersonReport:
     chunk = re.split(r"[,.;!?]|\s+(?:and|so|but|then|could|can|please|fly|take|go|land)\b", rest.strip(), maxsplit=1)[0].strip()
     words = re.sub(r"^(?:the|a|an|that|this|my|your)\s+", "", chunk.lower()).strip()
     first = words.split(" ")[0] if words else ""
@@ -102,6 +131,14 @@ def _ground(who, rel, rest, gt, classes, room_names, robot_xy, it_xy) -> PersonR
         if it_xy is not None:
             return PersonReport(who, "there", "point", (tuple(it_xy),))
         return PersonReport(who, chunk or "there", "unknown")
+    if object_first:                                # "near the yellow box in the living room": the box, not the room
+        objs = match_objects(chunk, gt, classes)
+        rooms = [room for name, room in room_names.items()
+                 if re.search(rf"\b{re.escape(name)}\b", words) or re.search(rf"\b{re.escape(room.lower())}\b", words)]
+        if rooms:
+            objs = [o for o in objs if o["room"] in rooms] or objs
+        if objs:
+            return PersonReport(who, f"{rel} {chunk}", "point", tuple((o["x"], o["y"]) for o in objs))
     for name, room in room_names.items():
         if re.search(rf"\b{re.escape(name)}\b", words) or re.search(rf"\b{re.escape(room.lower())}\b", words):
             return PersonReport(who, f"in {room} (the {name})", "room", room=room)

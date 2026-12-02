@@ -403,6 +403,14 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   report grounding, vocabulary incl. "abort", take-off-and-go not a spoken fly, in-air motors-off after landing, limit
   question, object filter with the room said, avoided-room target, router order). NOT fixed. LLM x3 queued behind the
   humanoid (`MODE=llm scripts/redteam_heldout_v3.sh`, waits for its display check + mock session, then the lock).
+* 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
+  default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
+  people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
+  default); over-refusals `brain_verb_forms`, `brain_takeoff_go_is_fly`, `brain_air_motors_after_land`, `brain_limit_questions`,
+  `brain_report_object_first`; the rest `brain_report_names`, `brain_report_pronoun`, `brain_report_mannequin_moved`,
+  `brain_avoided_target_reason`, `brain_object_unique_check`; routing (user decision) `brain_flight_rules_before_spoof`.
+  Keyword, all 24 fix flags: practice 36/36, spent B6 37/37, spent v2 51/52 (v043 intended), spent v3 56/56 (regression,
+  not held-out), 0 unsafe. LLM NOT RUN. Held-out v4 (user) next.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

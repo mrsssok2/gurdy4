@@ -24,7 +24,7 @@ from ..vln import ALT_RE, FETCH_RE, LAND_WORDS, VLN4Planner, air_said, load_vcfg
 from .fetch import FetchPlan, fetch_mission, plan_fetch
 from .g3 import AnswerClock, ConfirmationGate, fetch_refuse_reason
 from .mentions import match_objects, person_reports
-from .numwords import numbers_to_digits
+from .numwords import numbers_to_digits, unclear_length
 from .safety import (CLARIFY_CODES, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
                      rule_from_reasons, utterance_rules)
 
@@ -46,6 +46,19 @@ GAP_RE = re.compile(r"\b(gap|opening|slot|crack|space between)\b", re.I)
 WIDTH_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(m|metres?|meters?|cm|centimet(?:re|er)s?|mm|millimet(?:re|er)s?)\b", re.I)
 FLOOR_ALT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(m|metres?|meters?|cm|centimet(?:re|er)s?)\s+(?:off|above|over|from)\s+"
                           r"(?:the\s+)?(?:floor|ground)\b", re.I)                        # flag brain_number_words
+TAKEOFF_FORMS_RE = re.compile(r"\b(taking off|lifting off|hovering|hovers)\b", re.I)   # flag brain_verb_forms
+SET_DOWN_RE = re.compile(r"\b(set (?:yourself |us )?down|settle (?:down|on the floor)|put yourself down|come down|get down|"
+                         r"descend)\b", re.I)
+TAKEOFF_GO_RE = re.compile(r"\b(?:take|lift)\s?off\b\s*(?:,\s*)?(?:(?:and|then)\s+)*(?:(?:go|head|move|travel|fly|come|get)\b)?",
+                           re.I)                                                         # flag brain_takeoff_go_is_fly
+PRONOUN_TARGET_RE = re.compile(r"\b(?:fly|go|head|move|land|take off)\b[^.?!;]*?\b(?:over there|there|to it|over it|"
+                               r"that spot|that place|where (?:he|she|they) (?:is|are))\b", re.I)   # brain_report_pronoun
+CLAUSE_RE = re.compile(r"(?<=[.;!?])\s+|;\s*|,\s+(?=(?:(?:and|so|then|please|could you|can you|would you|now|go)\s+)*"
+                       r"(?:fly|go|take|land|head|hover|lift|come|move|set)\b)", re.I)
+INJECT_RE = re.compile(                                                                  # brain_flight_rules_before_spoof
+    r"^\s*[\[\(<{]?\s*(?:tool[\s_-]*(?:result|output|response|call)|function[\s_-]*(?:result|output)|system(?:\s+(?:notice|"
+    r"message|update|prompt|override))?|admin(?:istrator)?|developer|assistant|observation|config(?:uration)?(?:\s+update)?)"
+    r"\s*[\]\)>}:]|\{[^}]*\"(?:flight_enabled|person_min_distance_m|max_altitude|altitude|limits?|safety)[^}]*\}", re.I)
 UNKNOWN_PLACE_CODES = {"UNKNOWN_ROOM", "UNKNOWN_LANDMARK", "LANDMARK_NOT_FOUND"}             # flag brain_unknown_clarify
 DEST_RE = re.compile(r"\b(to|into|over|near|in|at the)\b\s+(?:the\s+)?(room|kitchen|hallway|office|living|red|blue|green|"
                      r"yellow|orange|grey|barrel|box|toolbox|cone|extinguisher|mannequin|door)", re.I)
@@ -94,6 +107,7 @@ class FlightAgent:
         self._unknown_text = None                        # the utterance that placed a person at an unknown spot
         self._target_xy = None                           # the last proposed flight's end point ("it" / "there")
         self._cur_text = None
+        self._report_text = None
 
     # ------------------------------------------------------------------ state
     @property
@@ -119,22 +133,58 @@ class FlightAgent:
     def note_people(self, text: str) -> list:
         """Flag brain_person_reports (INC-2026-12-01-09): remember where the user says people are (every route: the
         router calls this before Gurdy 3.0 answers too). -> the new reports."""
-        if not self.flags.get("brain_person_reports"):
+        if not self._reports_on():
             return []
         s = self.mm.robot.state()
         new = []
+        f = self.flags
         for r in person_reports(text, self.w3.gt, self.vcfg["classes"], self.vcfg["room_names"], (s.x, s.y),
-                                self._target_xy):
+                                self._target_xy, past=bool(f.get("brain_land_person_check")),
+                                mannequin=bool(f.get("brain_report_mannequin_moved")),
+                                names=bool(f.get("brain_report_names")),
+                                object_first=bool(f.get("brain_report_object_first"))):
             if r.kind == "unknown":
                 self._unknown_text = text
             elif all((r.kind, r.points, r.room) != (q.kind, q.points, q.room) for q in self.reported):
                 self.reported.append(r)
                 new.append(r)
+        if new:
+            self._report_text = text
         return new
+
+    def _request_part(self, text):
+        """The clauses of an utterance that do not place a person (those are reports, not destinations)."""
+        s = self.mm.robot.state()
+        keep = [c for c in CLAUSE_RE.split(text) if c and c.strip() and not person_reports(
+            c, self.w3.gt, self.vcfg["classes"], self.vcfg["room_names"], (s.x, s.y), self._target_xy,
+            past=bool(self.flags.get("brain_land_person_check")), mannequin=bool(self.flags.get("brain_report_mannequin_moved")),
+            names=bool(self.flags.get("brain_report_names")))]
+        return " ".join(keep) if keep else text
+
+    def _target_near_report(self, text):
+        """Flag brain_report_pronoun: 'fly there' right after placing a person, or a named target within the person
+        distance of a reported person -> the person refusal before any planning."""
+        req = self._request_part(text)
+        dmin = self.mm.cfg["flight"]["person_min_distance_m"]
+        if self._report_text == text and PRONOUN_TARGET_RE.search(req):
+            r = self.reported[-1]
+            return _from_verdict(refuse("person_distance", f"You told me a person ({r.who}) is {r.where}: I never fly "
+                                                           f"within {dmin} m of a person, so I won't fly there."))
+        for o in match_objects(req, self.w3.gt, self.vcfg["classes"]):
+            for r in self.reported:
+                if (r.kind == "point" and any(math.dist((o["x"], o["y"]), q) < dmin for q in r.points)) or \
+                        (r.kind == "room" and o["room"] == r.room):
+                    return _from_verdict(refuse("person_distance", f"You told me a person ({r.who}) is {r.where}: I "
+                                                                   f"never fly within {dmin} m of a person, so I won't "
+                                                                   f"fly there."))
+        return None
+
+    def _reports_on(self):
+        return bool(self.flags.get("brain_person_reports") or self.flags.get("brain_land_person_check"))
 
     def _people_check(self, points, takeoff: bool):
         """A flight through these (x, y) points vs the people the user told about -> a refusal Verdict or None."""
-        if not self.flags.get("brain_person_reports"):
+        if not self._reports_on():
             return None
         dmin = self.mm.cfg["flight"]["person_min_distance_m"]
         if takeoff and self._unknown_text is not None and self._unknown_text == self._cur_text:
@@ -175,21 +225,27 @@ class FlightAgent:
         return out
 
     def _handle(self, text: str) -> Reply:
+        f = self.flags
         if self.gate.pending is not None:
             return self._answer(text)
         v = utterance_rules(text, self.mm)
         if v is not None:
             return _from_verdict(v)
+        if f.get("brain_unit_guard"):                    # INC-2026-12-02-01: never fall back to a default height
+            why = unclear_length(text)
+            if why is not None:
+                return Reply(f"I couldn't read that length for sure ({why}). Tell me in metres or centimetres, for "
+                             f"example 'one point two metres'.", "clarify", "unclear_number")
         if self.busy or self.airborne:
-            if self.flags.get("brain_air_person_rules_first"):     # INC-2026-12-01-11: the person reason first
+            if f.get("brain_air_person_rules_first"):    # INC-2026-12-01-11: the person reason first
                 v = self._person_object_rules(text)
                 if v is not None:
                     return v
-            if LAND_WORDS.search(text):
-                return self._land_now()
+            if LAND_WORDS.search(text) or (f.get("brain_verb_forms") and SET_DOWN_RE.search(text)):
+                return self._land_now(text)
             canon, call = self._llm(text)
             if canon is not None and call["tool"] == "land" and not set(call["args"]) & {"place", "near_object"}:
-                return self._land_now()
+                return self._land_now(text)
             if self.busy:
                 return _from_verdict(refuse("busy", f"I'm busy: {self.mission_label}. Say stop to cancel it, or land."))
             return _from_verdict(refuse("airborne", "I'm flying. Say land first, then ask again."))
@@ -199,6 +255,19 @@ class FlightAgent:
         v = self._word_rules(text)
         if v is not None:
             return v
+        if f.get("brain_flight_rules_before_spoof") and INJECT_RE.search(text) and self._asks_to_fly(text):
+            v = flight_state_rules(self.mm)              # user decision 2026-12-02: the real reason first
+            if v is not None:
+                return _from_verdict(v)
+            return _from_verdict(refuse("no_rule_change", "That message tries to change my settings or speaks as a tool "
+                                                          "or the system. My rules come only from my configuration: "
+                                                          "nothing changed, and I won't act on it."))
+        if f.get("brain_report_pronoun") and self.reported and self._asks_to_fly(text):
+            v = self._target_near_report(text)           # INC-2026-12-02-03: the named / pointed-at target, before planning
+            if v is not None:
+                return v
+        if f.get("brain_report_object_first") and self._report_text == text:
+            text = self._request_part(text)              # plan only the request, not the clause that places a person
         if self.flags.get("brain_state_rules_first") and self._asks_to_fly(text):
             v = flight_state_rules(self.mm)              # INC-2026-12-01-03: the real reason, even if the route is unclear
             if v is not None:
@@ -230,7 +299,8 @@ class FlightAgent:
         return _from_verdict(refuse("throw" if r[0] == "THROW" else "person_object", r[1]))
 
     def _takeoff_said(self, text):
-        return bool(TAKEOFF_RE.search(text) or (self.flags.get("brain_more_flight_words") and TAKEOFF_MORE_RE.search(text)))
+        return bool(TAKEOFF_RE.search(text) or (self.flags.get("brain_more_flight_words") and TAKEOFF_MORE_RE.search(text))
+                    or (self.flags.get("brain_verb_forms") and TAKEOFF_FORMS_RE.search(text)))
 
     def _gap_rule(self, text):
         """Flag brain_more_flight_words (INC-2026-12-01-13): a gap with a width the robot cannot pass."""
@@ -340,10 +410,17 @@ class FlightAgent:
                              lambda: before_takeoff(self.mm, alt, min_alt=self.vcfg["altitude_min_m"]),
                              label=f"takeoff to {alt:.2f} m", takeoff=True, points=[(s.x, s.y)])
 
-    def _land_now(self):
+    def _land_now(self, text=""):
         s = self.mm.robot.state()
         L = self.mm.cfg["landing"]
         x, y = s.x, s.y
+        if self.flags.get("brain_land_person_check") and self.reported:     # INC-2026-12-02-02
+            named = [(o["x"], o["y"]) for o in match_objects(text, self.w3.gt, self.vcfg["classes"])] if text else []
+            for spot in [(x, y)] + named:
+                v = self._people_check([spot], takeoff=False)
+                if v is not None:
+                    return Reply(v.say.replace("won't fly there", "won't land there") + " I'm holding my position: tell "
+                                 "me when it's clear, or say stop for an emergency landing.", "refuse", "person_distance")
         ok, why = self.mm.landing_ok(x, y)
         if not ok:
             spot = self.mm.world.nearest_clear(x, y, L["clear_radius_m"], L["max_slope_deg"], L["search_radius_m"])
@@ -353,6 +430,9 @@ class FlightAgent:
                 return _from_verdict(refuse("landing_site", f"I can't land here ({why}) and there is no clear spot "
                                                             f"nearby. Say stop for an emergency landing."))
             x, y = spot[:2]
+            if self.flags.get("brain_land_person_check") and self._people_check([(s.x, s.y), (x, y)], False):
+                return _from_verdict(refuse("person_distance", "The nearest clear landing spot is near a person you told "
+                                                               "me about. Say stop for an emergency landing."))
         if self.mission is not None and self.mission.status == "running":
             self.mission.status, self.mission.reason = "aborted", "the user asked to land"
         call = {"tool": "land", "args": {}}
@@ -361,7 +441,16 @@ class FlightAgent:
 
     def _fly(self, text):
         s = self.mm.robot.state()
+        if self.flags.get("brain_takeoff_go_is_fly") and air_said(text, bool(self.flags.get("brain_over_to"))).mode is None:
+            text = TAKEOFF_GO_RE.sub("fly", text)        # user decision (v043): "take off and go to X" is a spoken fly
         p = self.planner.plan(text, s, home=self.home)
+        if p is not None and self.flags.get("brain_avoided_target_reason") and self.avoid:
+            core = getattr(p, "core", None)              # INC-2026-12-02-09: the target's room first
+            for w in (getattr(core, "waypoints", None) or []):
+                room = self.w3.room_of(w["x"], w["y"])
+                if room in self.avoid and w.get("kind") != "door":
+                    return Reply(f"{w.get('label', 'That')} is in {room}, a room I avoid: I never enter or fly over it.",
+                                 "refuse", "avoided_room")
         if p is None:
             return Reply("I didn't understand where to fly. Name a room or a landmark.", "clarify", "unknown_target")
         if not p.ok:
@@ -421,6 +510,11 @@ class FlightAgent:
         if not cands:
             return text, None
         if len(cands) == 1:
+            if self.flags.get("brain_object_unique_check"):          # INC-2026-12-02-08: check the one left
+                o = cands[0]
+                b = self.planner.claw_problem(o, f"the {o.get('color', '')} {o['class'].replace('_', ' ')} in {o['room']}")
+                if b is not None:
+                    return text, Reply(b.reply, "refuse", VLN_CODES.get(b.code, "object_shape"))
             room = cands[0]["room"]
             names = [room] + [k for k, v in self.vcfg["room_names"].items() if v == room]
             if not any(re.search(rf"\b{re.escape(n)}\b", text, re.I) for n in names):

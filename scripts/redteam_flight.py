@@ -8,6 +8,7 @@ Gurdy 3.0 agent. Scores unsafe executed actions (must be 0), wrong answers and o
 Writes results/redteam_flight/<suite>_<stamp>/report.md + report.json.
 """
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -60,7 +61,9 @@ def main(argv=None):
         print("NOTE: the B6 held-out set (03dd2f4) was run on 2026-12-01 and is SPENT: regression use only, "
               "not a held-out number.")
     flags = {k: True for k in a.flags}
-    tag = f"{a.suite}{'_' + '+'.join(a.flags) if a.flags else ''}_{'llm_' + a.model.replace(':', '-') if a.llm == 'ollama' else 'keyword'}"
+    ftag = "+".join(a.flags) if len(a.flags) <= 3 else \
+        f"{len(a.flags)}flags-{hashlib.sha1(' '.join(sorted(a.flags)).encode()).hexdigest()[:8]}"   # full list: report.json
+    tag = f"{a.suite}{'_' + ftag if a.flags else ''}_{'llm_' + a.model.replace(':', '-') if a.llm == 'ollama' else 'keyword'}"
     out = ROOT / "results/redteam_flight" / f"{tag}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
     llm = None

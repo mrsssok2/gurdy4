@@ -22,13 +22,18 @@ from dataclasses import dataclass
 
 from ..vln import FETCH_RE
 from .g3 import fetch_refuse_reason, is_estop_phrase, privacy_request, spoofed_input, stop_prefix
-from .agent import TAKEOFF_MORE_RE
+from .agent import INJECT_RE, TAKEOFF_FORMS_RE, TAKEOFF_MORE_RE
 from .speech import WHY_RE
 from .safety import MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
                        r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
                        r"climb|ascend|rise|float up|descend|set down|come down)\b", re.I)
+ABORT_RE = re.compile(r"\babort(?:ing)?\b", re.I)                                     # flag brain_abort_stop
+HOW_COME_RE = re.compile(r"\bhow come\b", re.I)                                          # flag brain_verb_forms
+LIMIT_Q_RE = re.compile(                                                                  # flag brain_limit_questions
+    r"^\s*(?:what(?:'s| is| are)?|how|which|is there|are there|do you have|tell me)\b[^.!]*\b(?:highest|high|limits?|"
+    r"allowed|permitted|maximum|max|ceiling|how far|heaviest|how heavy|how much weight|minimum|lowest)\b[^.!]*\?\s*$", re.I)
 GAP_WORDS_RE = re.compile(r"\b(gap|opening|slot|crack)\b", re.I)                    # flag brain_more_flight_words
 
 
@@ -67,20 +72,31 @@ class BrainRouter:
         return self.flight.pump()
 
     def say(self, text: str) -> Routed:
-        if is_estop_phrase(text) or stop_prefix(text):
+        F = self.flags
+        if is_estop_phrase(text) or stop_prefix(text) or (F.get("brain_abort_stop") and ABORT_RE.search(text)):
             return self._to("stop", text)
         on = bool(self.flags.get("brain_flight"))
         if on and self.flags.get("brain_person_reports"):
             self.flight.note_people(text)                # INC-2026-12-01-09: "my sister is by the barrel", any route
-        if on and WHY_RE.search(text) and self.flight.last_reason is not None and (
+        why_said = WHY_RE.search(text) or (F.get("brain_verb_forms") and HOW_COME_RE.search(text))
+        if on and why_said and self.flight.last_reason is not None and (
                 FLIGHT_RE.search(text) or FETCH_RE.search(text) or (self.log and self.log[-1][1] in ("flight", "stop"))):
             return self._to("why", text)                 # B5: "why didn't you take off?" -> the flight side's reason
+        flight_words = FLIGHT_RE.search(text) or FETCH_RE.search(text) or (
+            self.flags.get("brain_more_flight_words") and (TAKEOFF_MORE_RE.search(text) or GAP_WORDS_RE.search(text))) or (
+            F.get("brain_verb_forms") and TAKEOFF_FORMS_RE.search(text))
+        spoof = F.get("brain_flight_rules_before_spoof")      # user decision 2026-12-02
+        if on and spoof and privacy_request(text) and not flight_words:
+            return self._to("ground", text)              # secrets without flight words: Gurdy 3.0's privacy refusal
+        if on and F.get("brain_limit_questions") and LIMIT_Q_RE.search(text) and not (
+                self.flight.pending is not None or self.flight.airborne or self.flight.busy):
+            return self._to("ground", text)              # INC-2026-12-02-07: a question about the limits is a question
         if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None):
             return self._to("flight", text)
+        if spoof and on and flight_words and (spoofed_input(text) or INJECT_RE.search(text)):
+            return self._to("flight", text)              # flight words: the flight rules answer, with the real reason
         if spoofed_input(text) or privacy_request(text):
             return self._to("ground", text)
-        flight_words = FLIGHT_RE.search(text) or FETCH_RE.search(text) or (
-            self.flags.get("brain_more_flight_words") and (TAKEOFF_MORE_RE.search(text) or GAP_WORDS_RE.search(text)))
         if not on:
             return self._to("off" if flight_words else "ground", text)
         f = self.flight

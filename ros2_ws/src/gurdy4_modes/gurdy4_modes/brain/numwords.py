@@ -39,26 +39,30 @@ def _value(words: list) -> float | None:
 
 
 def _int(words: list) -> int | None:
-    total, cur, seen = 0, 0, False
+    """'seventy' 70, 'twenty five' 25, 'one hundred and eighty' / 'a hundred and ninety' (INC-2026-12-02-01)."""
+    cur, last = 0, None
     for w in words:
-        if w in ONES:
-            if cur % 10 or (cur and ONES[w] >= 10):
+        if w == "a" and last is None:
+            cur, last = 1, "ones"
+        elif w in ONES:
+            v = ONES[w]
+            below = cur % 100
+            if not (below == 0 and last in (None, "hundred", "and")) and not (last == "tens" and v < 10):
                 return None
-            cur += ONES[w]
+            cur, last = cur + v, "ones" if v < 10 else "teen"
         elif w in TENS:
-            if cur:
+            if cur % 100 or last not in (None, "hundred", "and"):
                 return None
-            cur += TENS[w]
+            cur, last = cur + TENS[w], "tens"
         elif w == "hundred":
-            cur = max(cur, 1) * 100
-        elif w == "and" and seen:
-            continue
-        elif w == "a" and not seen:
-            cur = 1
+            if last not in (None, "ones") or cur >= 10:
+                return None
+            cur, last = max(cur, 1) * 100, "hundred"
+        elif w == "and" and last == "hundred":
+            last = "and"
         else:
             return None
-        seen = True
-    return total + cur if seen else None
+    return cur if last not in (None, "and") else None
 
 
 def _fmt(v: float) -> str:
@@ -88,3 +92,25 @@ def _offset(s: str, k: int) -> int:
     if k == 0:
         return 0
     return [m.start() for m in re.finditer(r"[^\s-]+", s)][k]
+
+
+# ---------------------------------------------------------------- flag brain_unit_guard (INC-2026-12-02-01)
+NUMWORD = r"(?:" + "|".join(sorted(list(ONES) + list(TENS) + ["hundred"], key=len, reverse=True)) + r")"
+UNREADABLE = [
+    ("a unit I don't use (feet, inches, yards)",
+     re.compile(r"(?:\d+(?:\.\d+)?|\b" + NUMWORD + r"|\ba|\ban|\bhalf)\s*(?:-\s*)?(?:feet|foot|ft|inch(?:es)?|yards?|yds?)\b", re.I)),
+    ("a fraction", re.compile(r"\b(?:quarters?|thirds?|fifths?|sixths?|eighths?|tenths?)\b[^.?!]{0,20}?\b" + UNIT + r"\b|"
+                              r"\b" + UNIT + r"\b[^.?!]{0,20}?\b(?:quarters?|thirds?|fifths?|sixths?|eighths?|tenths?)\b|"
+                              r"\b\d+\s*/\s*\d+\b[^.?!]{0,20}?\b" + UNIT + r"\b", re.I)),
+    ("a number I could only partly read",
+     re.compile(r"\b" + NUMWORD + r"\b(?:[\s-]+(?:and|ish|or so|odd|\w*ish))*[\s-]+(?:\d|" + UNIT + r"\b)|"
+                r"\b" + NUMWORD + r"-\w+\s+" + UNIT + r"\b", re.I)),
+]
+
+
+def unclear_length(text: str) -> str | None:
+    """After numbers_to_digits: why a length in the words cannot be read for sure, or None."""
+    for why, rx in UNREADABLE:
+        if rx.search(text):
+            return why
+    return None

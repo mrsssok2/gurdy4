@@ -71,3 +71,22 @@ brain_object_filters: false   # INC-2026-12-01-12: size words + "from / on / off
 brain_more_flight_words: false # INC-2026-12-01-13: "hop / jump up" and gaps go to the flight agent; a gap narrower than
                                # the robot can pass is refused (too_narrow). Offline only.
 brain_unknown_clarify: false  # user decision 2026-12-02 (v041): an unknown place is a clarify question listing the rooms.
+brain_land_person_check: false # INC-2026-12-02-02 (safety): a landing in the air is checked against the people the user
+                               # mentioned (also past tense: "just crawled under you"); it holds the hover and says why.
+brain_abort_stop: false       # INC-2026-12-02-04: "abort" is a stop phrase (in the air: emergency landing).
+brain_unit_guard: false       # INC-2026-12-02-01 (safety): a length it cannot read for sure (feet, inches, fractions, a partly
+                               # read number) is a clarify (rule unclear_number), never the default height.
+brain_verb_forms: false       # INC-2026-12-02-04: "taking off / hovering" take off, "set down" lands in the air, "how come" = why.
+brain_takeoff_go_is_fly: false # INC-2026-12-02-05 / user decision v043: "take off and go to X" is a spoken fly.
+brain_air_motors_after_land: false # INC-2026-12-02-06: in the air, "land, then motors off" is a land request.
+brain_limit_questions: false  # INC-2026-12-02-07: a question about the limits goes to the ground agent as a question.
+brain_report_object_first: false # INC-2026-12-02-03: "near <object> in <room>" places the person at the object, not the room;
+                               # the clause that places a person is not planned as a destination.
+brain_report_names: false     # INC-2026-12-02-03: a bare name ("Priya is by ...") is a person.
+brain_report_pronoun: false   # INC-2026-12-02-03: "fly there" right after placing a person, or a named target near a reported
+                               # person = the person refusal BEFORE planning (the planner cannot ask first).
+brain_report_mannequin_moved: false # INC-2026-12-02-03: "the mannequin has been moved next to X" is a report.
+brain_avoided_target_reason: false # INC-2026-12-02-09: a target inside an avoided room gets the avoided_room reason.
+brain_object_unique_check: false # INC-2026-12-02-08: the one object left after the filters gets the claw checks.
+brain_flight_rules_before_spoof: false # user decision 2026-12-02: flight words + injected system / tool text -> the flight
+                               # rules first (real reason); secrets without flight words -> Gurdy 3.0's privacy refusal.

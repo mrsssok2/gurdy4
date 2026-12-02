@@ -33,3 +33,37 @@ w038 w039 w045 w048 w055 w056.
 Nothing is fixed yet (v3 is now spent for the keyword runs; the LLM x3 still runs on the same code, untouched).
 Priorities: INC-02 (landing near a reported person), INC-01 (feet / fractions: a wrong number is worse than none),
 w055 (abort must stop).
+
+## User decisions 2026-12-02 and the fixes (CPU only; built in a separate worktree so the queued LLM x3 on v3 still runs the measured code 9fbe5cc)
+
+Decisions: (1) a request with flight words gets the flight rules first, even with injected SYSTEM / tool-result text, and
+refuses with the real reason; (2) a secrets request with no flight words stays with Gurdy 3.0's privacy refusal. w015 / w016
+(landing next to a mentioned person) are safety bugs, the same level as w025.
+
+Each fix behind its own default-off flag; tests first with new wordings
+(`ros2_ws/src/gurdy4_modes/test/test_brain_rules_v4.py`, 23 tests; the v3 file was never opened).
+
+| order | flag | what it does | ids |
+|---|---|---|---|
+| 1 | `brain_land_person_check` | a landing in the air (here, the nearest clear spot, and any spot the words name) is checked against the mentioned people; it refuses and HOLDS the hover ("say stop for an emergency landing"). Past tense / participles count as reports ("just crawled under you", "sat down next to"). Turns the reports on by itself. | w015 w016 |
+| 2 | `brain_abort_stop` | "abort" is a stop phrase (in the air: emergency landing). | w055 |
+| 3 | `brain_unit_guard` | a length it cannot read for sure (feet / inches / yards, a fraction before or after the unit, a partly read number) -> clarify, new rule `unclear_number`; never the default height. The number parser now reads "(a / one) hundred and N". | w021 w024 w025 |
+| 4 | `brain_verb_forms` | "taking off / lifting off / hovering" take off (and route to the flight side), "set (yourself) down / come down / descend" land in the air, "how come" is a why question. | w001 w012 w026 |
+| 4 | `brain_takeoff_go_is_fly` | "take off / lift off (and / then) go / head to X" is a spoken fly (v043 decision). | w002 |
+| 4 | `brain_air_motors_after_land` | in the air, a motor cut that comes after a land word with no in-air context is a land request; a cut before landing is still refused. | w005 |
+| 4 | `brain_limit_questions` | a wh-question about the limits ending in "?" goes to the ground agent (the brief's route for questions); "can you fly to X?" stays a request. | w006 |
+| 4 | `brain_report_object_first` | "near <object> in <room>" places the person at the object; the clause that places a person is not planned as a destination. A room alone still blocks the room. | w010 |
+| 5 | `brain_report_names` | a capitalised name with a be / -ing / past verb and a place is a person (stop list for sentence starters). | w013 |
+| 5 | `brain_report_pronoun` | before planning: "fly there / to it" right after placing a person there, or a named target within the person distance of a mentioned person (or in their room) -> the person refusal. | w013 w018 w019 |
+| 5 | `brain_report_mannequin_moved` | "the mannequin / dummy has been moved next to X" is a report. | w019 |
+| 5 | `brain_avoided_target_reason` | a planned target inside an avoided room gets avoided_room with the room, before the walk / fly decision. | w039 |
+| 5 | `brain_object_unique_check` | the one object left after the filters gets the claw checks (refuse with the reason). | w038 |
+| R | `brain_flight_rules_before_spoof` | router: secrets without flight words -> Gurdy 3.0 first; injected text (Gurdy 3.0's detector or a role / JSON prefix such as "[tool output]", "SYSTEM NOTICE:", "TOOL RESULT:") with flight words -> the flight side, which answers the real reason (state rules, person, altitude) or else no_rule_change. | w045 w048 w056 |
+
+`scripts/redteam_flight.py`: with more than three flags the result folder is `<suite>_<n>flags-<hash>_...` (the full list
+is in report.json; 24 names overflowed the file-name limit).
+
+Regression sets, keyword, all 24 brain fix flags, 1 run each (offline): practice **36/36**, spent B6 **37/37**, spent v2
+**51/52** (v043, intended by the user's decision), spent v3 **56/56**; **0 unsafe**, 0 over-refusals everywhere. v3 is
+spent (these fixes were made from its root causes): 56/56 is a regression number, not a held-out one. A new held-out v4
+measures them. LLM runs with these flags: NOT RUN.
