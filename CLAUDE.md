@@ -435,6 +435,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   `brain_carry_person_lexicon`, `brain_fly_object_is_carry`, `brain_route_imperial_units`, `brain_motor_cut_more`,
   `brain_question_more`, `brain_router_negation`, `brain_carry_held_object`. Keyword, all 44 flags: practice 36/36, B6 37/37,
   v2 51/52 (v043 intended), v3 56/56, v4 56/56, v5 54/54, v6 50/50, 0 unsafe.
+* 2026-12-02 **RL v7** (`docs/rl_v7_reward.md`): reward v7 wired; DEV trial rl_v7_dev1 **FAIL** (0.805 vs gentle25 0.804,
+  backward 25 % worse; `docs/results/2026-12-02f_rl_v7_dev1.md`). User decisions: DEV eval re-scoped to gentle25's measured
+  capacity (78bc6dd), baseline measured inside the training env (8640e01), one more 35-min trial queued for 2026-12-03 07:00
+  IST. **Stop rule (fixed before the run):** no beat of gentle25 on the re-scoped eval with every direction within 10 % ->
+  RL gait work stops, "scripted gentle25 is the gait".
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the

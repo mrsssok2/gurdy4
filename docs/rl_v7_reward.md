@@ -38,3 +38,16 @@ Weights (`W7`): beat_base +4.0, torque_hinge -2.0, peak_graded -1.0, residual_co
 * The ceiling may be the gait itself: the torque study found a speed-independent hip-yaw floor (27.5 %), so a residual
   may not be able to beat a well-tuned crawl at all. v7 makes "do nothing" the zero point, so a run that cannot beat
   the crawl will show ~0 reward and fail the verdict instead of looking like progress.
+
+## After rl_v7_dev1 (user decisions 2026-12-02, fixed BEFORE the second trial)
+
+* **Re-scoped DEV eval** (78bc6dd): one scenario per direction at 0.8 x gentle25's measured capacity + standing
+  (`rl/dev_eval.py`, `eval.py / v7_verdict.py --grid`). Reason: training a residual on 0.10-0.15 m/s stretches the gait
+  and blows the torque budget (v5); the yardstick is what the crawl can physically do. gentle and gentle25 are re-scored
+  on it first (`rl/rescore_crawls.py`). Earlier DEV numbers are on the old eval and not comparable.
+* **Baseline measured inside the training env** (8640e01): `rl/v7_grid.py --in-env`, the env's own per-cycle error with
+  the command-change resets of training, so a zero residual earns ~0.
+* **Second trial**: `scripts/rl_v7_trial.sh` (35 min, under the lock), queued for 2026-12-03 07:00 IST after the LLM runs
+  (`scripts/rl_v7_trial_queue.sh`), must end by 11:00 IST.
+* **STOP RULE**: if the best checkpoint does not beat gentle25 on the re-scoped DEV eval with every direction within
+  10 %, RL gait work stops and **"scripted gentle25 is the gait"** is recorded as the honest result.
