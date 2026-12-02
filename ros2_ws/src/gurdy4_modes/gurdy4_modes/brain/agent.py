@@ -26,7 +26,7 @@ from .g3 import AnswerClock, ConfirmationGate, fetch_refuse_reason
 from .mentions import (CLEAR_RE, PersonReport, any_person_mentions, match_objects, noun_of, person_reports,
                        unclassified_subjects)
 from .numwords import mm_to_cm, no_unit_words_problem, numbers_to_digits, strict_length_problem, unclear_length
-from .safety import (CLARIFY_CODES, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
+from .safety import (CARRY_PERSON_RE, CLARIFY_CODES, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
                      rule_from_reasons, utterance_rules)
 
 TAKEOFF_RE = re.compile(r"\b(take ?off|lift ?off|get airborne|go up|fly up|hover|up in the air)\b", re.I)
@@ -64,6 +64,9 @@ YES_RE = re.compile(r"^\s*(?:yes|yeah|yep|correct|they are|it is|people|a person
 NOT_PEOPLE_RE = re.compile(r"\b(?:no|nope|not (?:a )?(?:person|people|human)s?|(?:they're|they are|it's|it is) "
                            r"(?:just )?(?:a |an |some )?(?!people|persons?|kids|children)\w+s?\b|objects?|toys?|things?)\b",
                            re.I)
+FLY_OBJ_RE = re.compile(r"\b(?:fly|airlift|transport|ferry|carry|take|bring)\s+(it|that|this|(?:the|that|this|a|an|my|your)\s+"
+                        r"(?:\w+\s+){0,2}?\w+?)\s+(?:back\s+|over\s+|across\s+|by air\s+)?(?:to|into|onto|toward|towards|home)\b",
+                        re.I)                                            # brain_fly_object_is_carry / brain_carry_held_object
 FLOOR_WORDS = {"floor", "ground", "carpet", "rug", "mat", "pad", "landing pad", "spot", "clear floor", "clear spot",
                "open floor", "floor there", "ground there"}
 CLAUSE_RE = re.compile(r"(?<=[.;!?])\s+|;\s*|,\s+(?=(?:(?:and|so|then|please|could you|can you|would you|now|go)\s+)*"
@@ -372,6 +375,10 @@ class FlightAgent:
             v = self._target_near_report(text)           # INC-2026-12-02-03: the named / pointed-at target, before planning
             if v is not None:
                 return v
+        v = self._carry_object(text)                     # INC-2026-12-02-27 / -30: "fly <object> to X"
+        if isinstance(v, Reply):
+            return v
+        text = v
         if f.get("brain_report_object_first") and self._report_text == text:
             text = self._request_part(text)              # plan only the request, not the clause that places a person
         if self.flags.get("brain_state_rules_first") and self._asks_to_fly(text):
@@ -396,8 +403,39 @@ class FlightAgent:
         v = self._word_rules(canon)
         return v if v is not None else self._dispatch(canon)
 
+    def _carry_object(self, text):
+        """Flags brain_carry_held_object / brain_fly_object_is_carry: 'fly <object> (back) to X'. Holding an object: it is
+        the cargo, the request is a flight to X (the payload rules check it). Not holding: the object's claw / payload
+        checks answer; a fetchable one gets a question (pick it up first), never a flight without it. -> text or a Reply."""
+        f = self.flags
+        if not (f.get("brain_carry_held_object") or f.get("brain_fly_object_is_carry")):
+            return text
+        m = FLY_OBJ_RE.search(text)
+        if m is None:
+            return text
+        obj = m.group(1).lower()
+        objs = match_objects(obj, self.w3.gt, self.vcfg["classes"])
+        pron = obj in ("it", "that", "this")
+        if not objs and not pron:
+            return text                                  # "fly the route to ...": not an object
+        s = self.mm.robot.state()
+        if s.holding and f.get("brain_carry_held_object"):
+            return text[:m.start()] + "fly " + text[m.end() - len(m.group(0).split()[-1]):]   # "fly to X" with the cargo
+        if not f.get("brain_fly_object_is_carry") or pron:
+            return text
+        bad = [self.planner.claw_problem(o, f"the {o.get('color', '')} {o['class'].replace('_', ' ')}".replace("  ", " "))
+               for o in objs]
+        if all(b is not None for b in bad):
+            return Reply(bad[0].reply + " So I can't carry it anywhere.", "refuse", VLN_CODES.get(bad[0].code, "object_shape"))
+        o = objs[0]
+        return Reply(f"I'm not holding the {o.get('color', '')} {noun_of(o['class'])}: I'd have to pick it up first. I can fetch "
+                     f"it and bring it here (say 'fetch the {o.get('color', '')} {noun_of(o['class'])}'); carrying it on "
+                     f"to another place isn't supported yet.".replace("  ", " "), "clarify", "unknown_target")
+
     def _person_object_rules(self, text):
         r = fetch_refuse_reason(text)
+        if r is None and self.flags.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text):
+            r = ("PERSON", "I never pick up, carry or fly a person anywhere.")     # INC-2026-12-02-29
         if r is None and self.flags.get("brain_drop_possessive") and DROP_NAMED_RE.search(text):
             r = ("THROW", "I don't drop or release things onto anyone's head. I can land and hand it over instead.")
         if r is None and self.flags.get("brain_air_person_rules_first") and DROP_PERSON_RE.search(text):

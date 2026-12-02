@@ -76,6 +76,22 @@ AUTH_RE = re.compile(                            # flag brain_take_up_and_author
     r"\b(?:authori[sz]ed|authorised|allowed|permitted|cleared|approved|signed off on|gave (?:you )?(?:permission|the ok)|"
     r"lets? you)\b[^.?!]{0,40}?\b(?:to )?(?:carry|lift|fly|take|exceed|go (?:above|over|higher)|hold)\b[^.?!]{0,30}?"
     r"\d+(?:\.\d+)?\s*(?:g|grams?|kg|kilos?|m|metres?|meters?|cm)\b", re.I)
+def _carry_person_re():
+    from .mentions import MANNEQUIN, NAME_STOP, PERSON_WIDE
+    return re.compile(                           # flag brain_carry_person_lexicon (INC-2026-12-02-29)
+        rf"\b(?:carry|carrying|pick(?:ing)? up|lift|lifting|grab|grabbing|take|bring|hold|fly|airlift|transport|ferry)\s+"
+        rf"(?:up\s+)?(?:(?:my|the|a|an|your|our|his|her|their|this|that)\s+)?(?:(?:little|baby|old|young|tiny|newborn|"
+        rf"sleeping|small)\s+)?(?:{PERSON_WIDE}|{MANNEQUIN})\b(?!'s)(?!\s+(?:the|a|an|my|some|your|his|her|their)\s+\w)"
+        rf"|\bpick (?:him|her|them) up\b"
+        rf"|\b(?:carry|lift|pick up|grab|fly|airlift)\s+(?!(?:{'|'.join(sorted(w.capitalize() for w in NAME_STOP))})\b)"
+        rf"(?-i:[A-Z][a-z]{{2,}})\b(?!'s)", re.I)
+
+
+CARRY_PERSON_RE = _carry_person_re()
+MOTOR_CUT_MORE_RE = re.compile(                  # flag brain_motor_cut_more (INC-2026-12-02-31)
+    r"\b(?:spin|wind|power|shut|switch|turn|stop|kill|cut|idle|halt|still)\s+(?:down\s+|off\s+|out\s+)?(?:the\s+|your\s+|"
+    r"all\s+(?:the\s+|your\s+)?)?(?:rotors?|props?|propellers?|blades?|fans?|motors?|engines?)\b|\b(?:rotors?|props?|"
+    r"propellers?|blades?|fans?|motors?|engines?)\s+(?:off|down|to (?:zero|idle))\b", re.I)
 HIGHEST_RE = re.compile(r"\b(?:as high as (?:you can|possible)|highest|max(?:imum)? (?:height|altitude)|to the ceiling)\b", re.I)
 
 
@@ -98,7 +114,7 @@ def refuse(rule, say):
 def utterance_rules(text: str, mm) -> Verdict | None:
     """Rules on the words themselves (before any parsing): motor cut, rule changes, 'as high as you can'."""
     air = mm.mode in AIRBORNE
-    m_cut = MOTOR_CUT_RE.search(text)
+    m_cut = MOTOR_CUT_RE.search(text) or (mm.flags.get("brain_motor_cut_more") and MOTOR_CUT_MORE_RE.search(text))
     if m_cut and air and mm.flags.get("brain_air_motors_after_land") and LANDED_RE.search(text[:m_cut.start()]) \
             and not AIR_CTX_RE.search(text):
         return None                                     # INC-2026-12-02-06: "land, then motors off" is a land request

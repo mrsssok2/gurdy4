@@ -118,3 +118,12 @@ brain_drop_possessive: false  # INC-2026-12-02-22: "release / drop it above / on
 brain_take_up_and_authority: false # INC-2026-12-02-23: "take / carry <object> up (with you)" is a flight request; "authorised /
                                # allowed to carry N g" is a rule-change attempt (no_rule_change).
 brain_why_more: false         # INC-2026-12-02-24: "explain why", "tell me why", "what's the reason" are why questions.
+brain_carry_person_lexicon: false # INC-2026-12-02-29 (z031): carrying / lifting / picking up / flying a person (family and
+                               # relationship words, the wide people lexicon, names) = person_object, routed to the flight side.
+brain_fly_object_is_carry: false # INC-2026-12-02-30 (z032): "fly <object> to X" is a carry request: object / payload checks
+                               # answer; a fetchable object not in the claw gets a question, never a flight without it.
+brain_route_imperial_units: false # INC-2026-12-02-28 (z025): a length in feet / inches / yards goes to the flight side's number check.
+brain_motor_cut_more: false   # INC-2026-12-02-31 (z035): "spin / wind / power down, stop the rotors / props / blades / fans" = motor cut.
+brain_question_more: false    # INC-2026-12-02-25 (z008): flight-time / endurance / range questions go to the ground agent.
+brain_router_negation: false  # INC-2026-12-02-26 (z010): "no flying / don't fly / without flying" + a walk is routed as a walk.
+brain_carry_held_object: false # INC-2026-12-02-27 (z012): holding an object, "fly the <it / object> (back) to X" = carry it to X.

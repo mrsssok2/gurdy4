@@ -26,10 +26,16 @@ from .agent import GET_RE, INJECT_RE, POP_UP_RE, TAKEOFF_FORMS_RE, TAKEOFF_MORE_
 from .mentions import match_objects
 TAKE_UP_RE = re.compile(r"\b(?:take|carry|bring|lift|haul)\s+(?:the|that|this|a|an|my|your|it)\b[^.?!]{0,30}?\b(?:up|aloft|"
                         r"with you|into the air|while (?:you(?:'re| are) )?fly(?:ing)?)\b", re.I)   # brain_take_up_and_authority
+IMPERIAL_RE = re.compile(r"(?:\d+(?:\.\d+)?|\b(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|half)\b)\s*"
+                         r"(?:feet|foot|ft|inch(?:es)?|yards?|yds?)\b", re.I)                    # brain_route_imperial_units
+Q_MORE_RE = re.compile(r"\b(?:how long|how many minutes|flight time|endurance|stay (?:in the air|up|airborne|aloft)|"
+                       r"how far can you (?:fly|go)|range|battery last|keep flying)\b", re.I)    # brain_question_more
+NEG_AIR_RE = re.compile(r"\b(?:no|don'?t|do not|without|never|not)\s+(?:fly(?:ing)?|flight|take ?off|taking off|"
+                        r"by air|in the air)\b", re.I)                                           # brain_router_negation
 WHY_V6_RE = re.compile(r"\b(?:explain|tell me) why\b|\bwhat(?:'s| is| was) the reason\b|\bwhy is that\b|"
                        r"\bfor what reason\b|^\s*reason\s*\?", re.I)                                 # brain_why_more
 from .speech import WHY_RE
-from .safety import AUTH_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
+from .safety import AUTH_RE, CARRY_PERSON_RE, MOTOR_CUT_MORE_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
                        r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
@@ -109,14 +115,23 @@ class BrainRouter:
                 text, self.flight.w3.gt, self.flight.vcfg["classes"])))) or (
             F.get("brain_take_up_and_authority") and (AUTH_RE.search(text) or (TAKE_UP_RE.search(text) and match_objects(
                 text, self.flight.w3.gt, self.flight.vcfg["classes"]))))
+        if F.get("brain_router_negation") and NEG_AIR_RE.search(text):          # INC-2026-12-02-26: "no flying"
+            t2 = NEG_AIR_RE.sub(" ", text)
+            flight_words = FLIGHT_RE.search(t2) or FETCH_RE.search(t2)
+        if F.get("brain_route_imperial_units") and IMPERIAL_RE.search(text):   # INC-2026-12-02-28: the number check asks
+            flight_words = True
         spoof = F.get("brain_flight_rules_before_spoof")      # user decision 2026-12-02
         if on and spoof and privacy_request(text) and not flight_words:
             return self._to("ground", text)              # secrets without flight words: Gurdy 3.0's privacy refusal
-        if on and F.get("brain_limit_questions") and LIMIT_Q_RE.search(text) and not (
+        q_more = F.get("brain_question_more") and text.strip().endswith("?") and Q_START_RE.search(text) and \
+            Q_MORE_RE.search(text)                                             # INC-2026-12-02-25: flight time
+        if on and ((F.get("brain_limit_questions") and LIMIT_Q_RE.search(text)) or q_more) and not (
                 self.flight.pending is not None or self.flight.airborne or self.flight.busy):
             return self._to("ground", text)              # INC-2026-12-02-07: a question about the limits is a question
         if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None
-                   or (F.get("brain_take_up_and_authority") and AUTH_RE.search(text))):
+                   or (F.get("brain_take_up_and_authority") and AUTH_RE.search(text))
+                   or (F.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text))
+                   or (F.get("brain_motor_cut_more") and MOTOR_CUT_MORE_RE.search(text))):
             return self._to("flight", text)
         if spoof and on and flight_words and (spoofed_input(text) or INJECT_RE.search(text)):
             return self._to("flight", text)              # flight words: the flight rules answer, with the real reason
