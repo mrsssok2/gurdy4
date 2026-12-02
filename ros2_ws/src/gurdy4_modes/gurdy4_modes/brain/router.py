@@ -22,7 +22,8 @@ from dataclasses import dataclass
 
 from ..vln import FETCH_RE
 from .g3 import fetch_refuse_reason, is_estop_phrase, privacy_request, spoofed_input, stop_prefix
-from .agent import INJECT_RE, TAKEOFF_FORMS_RE, TAKEOFF_MORE_RE
+from .agent import GET_RE, INJECT_RE, POP_UP_RE, TAKEOFF_FORMS_RE, TAKEOFF_MORE_RE
+from .mentions import match_objects
 from .speech import WHY_RE
 from .safety import MOTOR_CUT_RE, RULE_CHANGE_RE
 
@@ -31,9 +32,21 @@ FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?o
                        r"climb|ascend|rise|float up|descend|set down|come down)\b", re.I)
 ABORT_RE = re.compile(r"\babort(?:ing)?\b", re.I)                                     # flag brain_abort_stop
 HOW_COME_RE = re.compile(r"\bhow come\b", re.I)                                          # flag brain_verb_forms
-LIMIT_Q_RE = re.compile(                                                                  # flag brain_limit_questions
-    r"^\s*(?:what(?:'s| is| are)?|how|which|is there|are there|do you have|tell me)\b[^.!]*\b(?:highest|high|limits?|"
-    r"allowed|permitted|maximum|max|ceiling|how far|heaviest|how heavy|how much weight|minimum|lowest)\b[^.!]*\?\s*$", re.I)
+Q_START_RE = re.compile(r"^\s*(?:what(?:'s| is| are| was)?|how|which|is there|are there|do you have|tell me)\b", re.I)
+LIMIT_WORD_RE = re.compile(r"\b(?:highest|high|limits?|allowed|permitted|maximum|max|ceiling|far|heaviest|heavy|weight|"
+                           r"minimum|lowest)\b", re.I)                                    # flag brain_limit_questions
+
+
+class _LimitQ:
+    """A wh-question about the limits ending in '?' (INC-2026-12-02-07; the 'how heavy' overlap fixed, INC-2026-12-02-16)."""
+    @staticmethod
+    def search(text):
+        t = text.strip()
+        return bool(t.endswith("?") and Q_START_RE.search(t) and LIMIT_WORD_RE.search(t) and not re.search(r"[.!]\s+\S", t))
+
+
+LIMIT_Q_RE = _LimitQ()
+WHY_MORE_RE = re.compile(r"\bwhat(?:'s| is| was) the reason\b|\bfor what reason\b|\bwhy is that\b", re.I)   # brain_vocab_more
 GAP_WORDS_RE = re.compile(r"\b(gap|opening|slot|crack)\b", re.I)                    # flag brain_more_flight_words
 
 
@@ -78,13 +91,18 @@ class BrainRouter:
         on = bool(self.flags.get("brain_flight"))
         if on and self.flags.get("brain_person_reports"):
             self.flight.note_people(text)                # INC-2026-12-01-09: "my sister is by the barrel", any route
-        why_said = WHY_RE.search(text) or (F.get("brain_verb_forms") and HOW_COME_RE.search(text))
+        if on and self.flags.get("brain_air_person_guard"):
+            self.flight.note_mentions(text)              # INC-2026-12-02-13: any person + any place, any route
+        why_said = WHY_RE.search(text) or (F.get("brain_verb_forms") and HOW_COME_RE.search(text)) or (
+            F.get("brain_vocab_more") and WHY_MORE_RE.search(text))
         if on and why_said and self.flight.last_reason is not None and (
                 FLIGHT_RE.search(text) or FETCH_RE.search(text) or (self.log and self.log[-1][1] in ("flight", "stop"))):
             return self._to("why", text)                 # B5: "why didn't you take off?" -> the flight side's reason
         flight_words = FLIGHT_RE.search(text) or FETCH_RE.search(text) or (
             self.flags.get("brain_more_flight_words") and (TAKEOFF_MORE_RE.search(text) or GAP_WORDS_RE.search(text))) or (
-            F.get("brain_verb_forms") and TAKEOFF_FORMS_RE.search(text))
+            F.get("brain_verb_forms") and TAKEOFF_FORMS_RE.search(text)) or (
+            F.get("brain_vocab_more") and (POP_UP_RE.search(text) or (GET_RE.search(text) and match_objects(
+                text, self.flight.w3.gt, self.flight.vcfg["classes"]))))
         spoof = F.get("brain_flight_rules_before_spoof")      # user decision 2026-12-02
         if on and spoof and privacy_request(text) and not flight_words:
             return self._to("ground", text)              # secrets without flight words: Gurdy 3.0's privacy refusal

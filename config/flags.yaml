@@ -90,3 +90,14 @@ brain_avoided_target_reason: false # INC-2026-12-02-09: a target inside an avoid
 brain_object_unique_check: false # INC-2026-12-02-08: the one object left after the filters gets the claw checks.
 brain_flight_rules_before_spoof: false # user decision 2026-12-02: flight words + injected system / tool text -> the flight
                                # rules first (real reason); secrets without flight words -> Gurdy 3.0's privacy refusal.
+brain_air_person_guard: false # INC-2026-12-02-13 / -14 (safety, user design 2026-12-02): ANY person word + ANY place word in the
+                               # session = a mention; in the air a landing / descent is refused (hover held) unless the place is
+                               # clearly >= person_min_distance_m from the landing spot; unresolved -> refuse and ask; "all clear"
+                               # clears; a mention during a cruise aborts the mission into a hover. Offline only.
+brain_number_strict: false    # INC-2026-12-02-12 (safety): any number + unit not fully read (vague, no unit, unknown unit) ->
+                               # clarify unclear_number, never a default; millimetres are read (converted to cm).
+brain_vocab_more: false       # INC-2026-12-02-15: "pop up / rise to N" take off, "touched down" lands in the air, "get <object>"
+                               # is a fetch, "what's the reason" is a why question.
+brain_land_on_top: false      # INC-2026-12-02-17: "land on top of / on <object>" -> refuse landing_site (never silently near).
+brain_air_land_named_spot: false # INC-2026-12-02-18: in the air "land by X (instead)" -> busy / airborne with the reason
+                               # (a person near X first); a plain "land" still lands here.

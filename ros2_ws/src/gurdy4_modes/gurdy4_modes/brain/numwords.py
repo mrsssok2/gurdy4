@@ -114,3 +114,44 @@ def unclear_length(text: str) -> str | None:
         if rx.search(text):
             return why
     return None
+
+
+# ---------------------------------------------------------------- flag brain_number_strict (INC-2026-12-02-12)
+MM_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:mm|millimet(?:re|er)s?)\b", re.I)
+KNOWN_UNIT = r"(?:m|metres?|meters?|cm|centimet(?:re|er)s?)"
+ANY_UNIT = (r"(?:m|metres?|meters?|cm|centimet(?:re|er)s?|mm|millimet(?:re|er)s?|feet|foot|ft|inch(?:es)?|yards?|yds?|"
+            r"kilomet(?:re|er)s?|km)")
+CLEAN_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*" + KNOWN_UNIT + r"\b", re.I)
+VAGUE_AFTER_RE = re.compile(KNOWN_UNIT + r"\b\s*(?:and a (?:bit|little|half-?ish|tad|smidge)|or so|or more|or less|"
+                            r"-?ish\b|plus\b|odd\b|and change|and something|give or take|at least|at most)", re.I)
+VAGUE_BEFORE_RE = re.compile(r"\b(?:a few|few|a couple(?: of)?|couple of|some|several|many|a bunch of|a little|"
+                             r"\w+-ish|\d+-ish|\d+\s*or\s*\d+|\d+\s*-\s*\d+|\d+\s*to\s*\d+)\s+(?:more\s+)?" + ANY_UNIT + r"\b",
+                             re.I)
+HEIGHT_CTX_RE = re.compile(r"\b(?:take ?off|lift ?off|hover|go up|fly up|climb|rise|ascend|altitude|height|high|up|pop up)\b",
+                           re.I)
+NO_UNIT_RE = re.compile(r"\b(?:to|at|of|up|by)\s+(\d+(?:\.\d+)?)(?![\d.])(?!\s*(?:%|percent|" + ANY_UNIT + r"\b|o'?clock|st\b|nd\b|"
+                        r"rd\b|th\b|seconds?|secs?|minutes?|mins?|times?|degrees?))", re.I)
+
+
+def mm_to_cm(text: str) -> str:
+    """'120 millimetres' -> '12 cm' (the altitude parsers read m and cm only)."""
+    return MM_RE.sub(lambda m: f"{float(m.group(1)) / 10:g} cm", text)
+
+
+def strict_length_problem(text: str) -> str | None:
+    """After numbers_to_digits + mm_to_cm: why the lengths in the words cannot be read for sure, or None. Every unit
+    must be a clean '<digits> <m | cm>' with nothing vague after it; a height request must carry a unit."""
+    why = unclear_length(text)
+    if why:
+        return why
+    if VAGUE_BEFORE_RE.search(text) or VAGUE_AFTER_RE.search(text):
+        return "a vague amount"
+    clean = {m.end() for m in CLEAN_RE.finditer(text)}
+    for m in re.finditer(r"(?<![\w.])" + ANY_UNIT + r"\b", text, re.I):
+        if not any(e == m.end() for e in clean):
+            before = text[:m.start()].rstrip()
+            if re.search(r"(?:\d|\b(?:a|an|one|half|few|couple|some|several|of)\b)$", before, re.I) or not before:
+                return "a length I could not read"
+    if HEIGHT_CTX_RE.search(text) and NO_UNIT_RE.search(text):
+        return "a number without a unit"
+    return None

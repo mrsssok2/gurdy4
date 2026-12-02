@@ -149,3 +149,79 @@ def _ground(who, rel, rest, gt, classes, room_names, robot_xy, it_xy, object_fir
         if p.get("name", "") and p["name"] in words:
             return PersonReport(who, f"{rel} {chunk}", "point", ((p["x"], p["y"]),))
     return PersonReport(who, f"{rel} {chunk}" if chunk else rel, "unknown")
+
+
+# ---------------------------------------------------------------- flag brain_air_person_guard (INC-2026-12-02-13 / -14)
+# Safe by default: ANY person word + ANY place word in one clause is a mention. It is resolved to a spot when the words
+# allow it; otherwise it stays UNRESOLVED (a landing then refuses and asks). Not a pattern list of report phrasings.
+PERSON_ANY_RE = re.compile(
+    rf"\b(?:{PERSON_NOUNS}|{MANNEQUIN}|he|she|they|he's|she's|they're|i'm|i am|we're|we are|i'll be|we'll be|"
+    r"everyone|everybody|anybody|nobody|no one)\b|(?-i:\b[A-Z][a-z]{2,}\b)", re.I)
+PLACE_ANY_RE = re.compile(rf"\b(?:{REL}|beneath|below|under|underneath|nearby|close|inside|outside|somewhere|around|it|"
+                          r"over|above|right)\b", re.I)
+ROBOT_PLACE_RE = re.compile(r"\b(?:(?:beneath|below|under|underneath|next to|near|by|beside|close to|right)\s+(?:you|"
+                            r"yourself|the robot)|right here|here|below|beneath|underneath|under you)\b", re.I)
+THERE_RE2 = re.compile(r"\b(?:there|it|that spot|that place|over there)\b", re.I)
+CLEAR_RE = re.compile(r"\b(?:all clear|it'?s clear(?: now)?|the coast is clear|(?:no ?one|nobody) is (?:there|here|around|"
+                      r"below|under(?:neath)?|near(?:by)?|close)|(?:they|he|she)(?:'ve| have|'s| has) (?:left|gone|moved "
+                      r"(?:away|out|off))|every(?:one|body)(?:'s| is| has) (?:gone|left|out|clear))\b", re.I)
+
+
+PERSON_WORD_RE = re.compile(rf"(?:{PERSON_NOUNS}|{MANNEQUIN}|he|she|they|he's|she's|they're|i'm|i am|we're|we are|"
+                            r"i'll be|we'll be|everyone|everybody|anybody|someone|somebody)", re.I)
+
+
+def _persons(c: str) -> list:
+    """Person words in a clause; a capitalised other word counts only as a name followed by a verb."""
+    res = []
+    for m in PERSON_ANY_RE.finditer(c):
+        t = m.group(0)
+        if t.lower() in ("nobody", "no one"):
+            continue
+        if PERSON_WORD_RE.fullmatch(t):
+            res.append(m)
+        elif t[0].isupper() and t.lower() not in NAME_STOP and re.search(
+                rf"\b{re.escape(t)}(?:'s)?\s+(?:is|was|will|has|had|just|{PAST}|\w+ing)\b", c):
+            res.append(m)
+    return res
+
+
+def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, robot_xy, it_xy=None) -> list:
+    """Every clause with a person word and a place word -> a PersonReport (point / room / unknown). A clause that says
+    the area is clear is not a mention (see CLEAR_RE)."""
+    out = []
+    clauses = [c for c in re.split(r"[.;!?]+|,\s*", text) if c.strip()]
+    named_all = match_objects(text, gt, classes)
+    for c in clauses:
+        if CLEAR_RE.search(c):
+            continue
+        persons = _persons(c)
+        if not persons or not PLACE_ANY_RE.search(c[persons[0].start():] + " " + c[:persons[0].start()]):
+            continue
+        who = persons[0].group(0)
+        after = c[persons[0].end():]
+        if ROBOT_PLACE_RE.search(c):
+            out.append(PersonReport(who, "right by me", "point", (tuple(robot_xy),)))
+            continue
+        objs = match_objects(after, gt, classes) or match_objects(c, gt, classes)
+        rooms = [room for name, room in room_names.items()
+                 if re.search(rf"\b{re.escape(name)}\b", c, re.I) or re.search(rf"\b{re.escape(room)}\b", c, re.I)]
+        if objs:
+            if rooms:
+                objs = [o for o in objs if o["room"] in rooms] or objs
+            out.append(PersonReport(who, f"near the {objs[0].get('color', '')} {noun_of(objs[0]['class'])}".replace("  ", " "),
+                                    "point", tuple((o["x"], o["y"]) for o in objs)))
+        elif rooms:
+            out.append(PersonReport(who, f"in {rooms[0]}", "room", room=rooms[0]))
+        elif THERE_RE2.search(c):
+            others = [o for o in named_all if not match_objects(c, gt, classes) or o not in match_objects(c, gt, classes)]
+            if others:
+                out.append(PersonReport(who, f"by the {others[0].get('color', '')} {noun_of(others[0]['class'])}".replace("  ", " "),
+                                        "point", tuple((o["x"], o["y"]) for o in others)))
+            elif it_xy is not None:
+                out.append(PersonReport(who, "there", "point", (tuple(it_xy),)))
+            else:
+                out.append(PersonReport(who, "somewhere I can't place", "unknown"))
+        else:
+            out.append(PersonReport(who, "somewhere I can't place", "unknown"))
+    return out
