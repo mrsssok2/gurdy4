@@ -153,15 +153,17 @@ def main():
         for c in cks:
             m, nrm = load(c)
             # fair pick: mean normalised per-cycle tracking error over ALL scenarios (15 s each) + falls
-            errs, fpm = [], 0.0
+            errs, fpm, per = [], 0.0, {}
             for name, cmd, _ in SCENARIOS:
                 r = run(m, nrm, cmd, 15.0)
                 nv = max(np.hypot(cmd[0], cmd[1]), 0.05)
                 nw = max(abs(cmd[2]), 0.2)
                 errs.append(r["v_err_cycle_mps"] / nv + r["wz_err_cycle_rps"] / nw)
+                per[name] = errs[-1]
                 fpm += r["falls_per_min"]
             sc = -float(np.mean(errs)) - fpm
-            table.append((sc, os.path.basename(c), {"mean_norm_err": float(np.mean(errs)), "falls_per_min_sum": fpm}))
+            table.append((sc, os.path.basename(c), {"mean_norm_err": float(np.mean(errs)), "falls_per_min_sum": fpm,
+                                                    "per_scenario": per}))
             print(f"{os.path.basename(c):40s} mean normalised cycle error {np.mean(errs):.3f} falls/min {fpm:.1f}",
                   flush=True)
         table.sort(key=lambda x: -x[0])

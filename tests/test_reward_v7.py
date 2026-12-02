@@ -80,3 +80,14 @@ def test_scenario_guard_blocks_v6s_trade():
     assert R.scenario_guard(good, base)["pass"]
     tradeoff = dict(good, backward=base["backward"] * 1.2)  # better mean, one direction 20 % worse
     assert not R.scenario_guard(tradeoff, base)["pass"]
+
+
+def test_direction_of_and_base_err_lookup():
+    assert R.direction_of((0, 0, 0)) == "stand" and R.direction_of((0.05, 0, 0)) == "forward"
+    assert R.direction_of((-0.04, 0, 0)) == "backward" and R.direction_of((0, -0.03, 0)) == "right"
+    assert R.direction_of((0, 0, 0.2)) == "turn_left" and R.direction_of((0, 0, -0.25)) == "turn_right"
+    grid = {"err": {"forward": [[0.02, 0.9], [0.04, 0.8]], "turn_left": [[0.1, 1.5], [0.3, 1.2]]}}
+    assert R.base_err_lookup(grid, (0.03, 0, 0)) == pytest.approx(0.85)
+    assert R.base_err_lookup(grid, (0.01, 0, 0)) == pytest.approx(0.9)                         # clamped
+    assert R.base_err_lookup(grid, (0, 0, 0.2)) == pytest.approx(1.35)
+    assert R.base_err_lookup(grid, (0, 0, 0)) == 0.0

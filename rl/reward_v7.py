@@ -92,3 +92,25 @@ def scenario_guard(best: dict, base: dict, tol: float = GUARD_TOL) -> dict:
     worse = [k for k in keys if best[k] > base[k] * (1.0 + tol) + 1e-9]
     mean_b, mean_c = float(np.mean([best[k] for k in keys])), float(np.mean([base[k] for k in keys]))
     return {"pass": bool(mean_b < mean_c and not worse), "mean_best": mean_b, "mean_base": mean_c, "worse": worse}
+
+
+def direction_of(cmd) -> str:
+    """The eval direction of an axis-aligned command (DirectionSampler / eval.SCENARIOS)."""
+    c = np.asarray(cmd, float)
+    if float(np.max(np.abs(c))) < 1e-9:
+        return "stand"
+    i = int(np.argmax(np.abs(c) / np.array([1.0, 1.0, 5.0])))          # turn rates are ~5x the speeds
+    return [("forward", "backward"), ("left", "right"), ("turn_left", "turn_right")][i][0 if c[i] > 0 else 1]
+
+
+def base_err_lookup(grid: dict, cmd) -> float:
+    """The scripted crawl's normalised cycle error for this command: linear in the command size between the measured
+    grid points of its direction (clamped at the ends). grid: {"err": {direction: [[size, err], ...]}}; stand = 0."""
+    d = direction_of(cmd)
+    if d == "stand":
+        return 0.0
+    c = np.asarray(cmd, float)
+    size = abs(float(c[2])) if d.startswith("turn") else float(np.hypot(c[0], c[1]))
+    pts = sorted(grid["err"][d])
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return float(np.interp(size, xs, ys))

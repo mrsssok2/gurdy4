@@ -53,20 +53,31 @@ class WalkEnv(gym.Env):
         if reward == "v6":
             from reward_v6 import W6_EXTRA
             self.W = dict(W3, **W6_EXTRA)
+        if reward == "v7":                                # docs/rl_v7_reward.md: beat the crawl on the eval metric
+            from reward_v7 import W7
+            self.W = dict(W7)
         self.scale = SCALE2 if reward in ("v2", "v3") else SCALE
-        if reward in ("v4", "v5", "v6"):
+        if reward in ("v4", "v5", "v6", "v7"):
             self.scale = np.full(12, RES_SCALE)
         self.m = mujoco.MjModel.from_xml_path(MODEL)
         self.d = mujoco.MjData(self.m)
         self.cmd_lim = CMD_LIM
-        if reward in ("v4", "v5", "v6"):
+        if reward in ("v4", "v5", "v6", "v7"):
             from crawl import Crawl
             self.crawl = Crawl(self.m, preset=crawl)     # "v1" (measured) or "gentle" (flag gentle_crawl)
             gait_period = self.crawl.t_cycle               # the policy's gait clock = the crawl cycle
         if reward == "v6":
             from reward_v6 import cmd_limits
             self.cmd_lim = cmd_limits(self.crawl.speed_capacity())   # commands the base crawl can serve
-        if reward in ("v5", "v6"):
+        if reward == "v7":                                # crawl grid measured by rl/v7_grid.py (env GURDY4_V7_GRID)
+            import json
+            from reward_v7 import DirectionSampler
+            gp = os.environ.get("GURDY4_V7_GRID", os.path.join(os.path.dirname(os.path.abspath(__file__)), "v7_base_grid.json"))
+            self.grid = json.load(open(gp))
+            self.sampler = DirectionSampler(self.grid["capacity"])
+            self.cmd_lim = np.array([max(self.grid["capacity"][k] for k in ("forward", "backward", "left", "right"))] * 2
+                                    + [max(self.grid["capacity"]["turn_left"], self.grid["capacity"]["turn_right"])])
+        if reward in ("v5", "v6", "v7"):
             from reward_v5 import CycleAverage
             self.cyc = CycleAverage(round(gait_period / (self.m.opt.timestep * 10)))
         m = self.m
@@ -122,6 +133,11 @@ class WalkEnv(gym.Env):
 
     def _sample_cmd(self):
         r = self.np_random
+        if self.version == "v7":
+            self.sampler.rng = r                          # the env's seeded generator
+            if hasattr(self, "cyc"):
+                self.cyc.reset()                          # score a full cycle of the NEW command only
+            return self.sampler.sample()[1]
         if self.version in ("v3", "v4", "v5", "v6"):
             if r.random() < self.zero_prob:
                 return np.zeros(3)
@@ -180,19 +196,22 @@ class WalkEnv(gym.Env):
         self.fixed = fixed is not None
         self.cmd = np.asarray(fixed, float) if self.fixed else self._sample_cmd()
         self.max_ratio = np.zeros(m.nu)
-        if self.version in ("v4", "v5", "v6"):
+        if self.version in ("v4", "v5", "v6", "v7"):
             self.crawl.q_prev[:] = 0.0
-        if self.version in ("v5", "v6"):
+        if self.version in ("v5", "v6", "v7"):
             self.cyc.reset()
         return self._obs(), {"command": self.cmd.copy()}
 
     def step(self, action):
         m, d = self.m, self.d
         a = np.clip(np.asarray(action, float), -1, 1)
-        if self.version in ("v4", "v5", "v6"):
+        if self.version in ("v4", "v5", "v6", "v7"):
             t = self.steps * self.dt
             ceff = self.cmd if t > WARMUP_S else np.zeros(3)
             base = self.crawl.q(t, ceff)
+            if self.version == "v7":
+                from reward_v7 import mask_residual
+                a = mask_residual(a, ceff)                # standing IS the scripted crawl
         else:
             base = self.q_stance
         d.ctrl[:] = np.clip(base + self.scale * a, self.lo, self.hi)
@@ -207,7 +226,7 @@ class WalkEnv(gym.Env):
             if self.version in ("v2", "v3", "v4", "v5", "v6"):
                 over += float(np.mean(np.maximum(0.0, ratio - 0.5) ** 2)) / self.n_sub
                 tsq += float(np.mean(ratio ** 2)) / self.n_sub
-                if self.version == "v6":
+                if self.version in ("v6", "v7"):
                     from reward_v6 import torque_hinge
                     hinge += torque_hinge(ratio) / self.n_sub
                     step_max = np.maximum(step_max, ratio)
@@ -222,7 +241,7 @@ class WalkEnv(gym.Env):
         c, bad = self._contacts()
         tilt = np.degrees(np.arccos(np.clip(-g[2], -1, 1)))
         fallen = bool(bad or tilt > 50 or d.qpos[2] < 0.08)
-        cv = self.cmd if self.steps * self.dt > (WARMUP_S if self.version in ("v2", "v3", "v4", "v5", "v6") else 0.0) else np.zeros(3)
+        cv = self.cmd if self.steps * self.dt > (WARMUP_S if self.version in ("v2", "v3", "v4", "v5", "v6", "v7") else 0.0) else np.zeros(3)
         moving = bool(np.any(np.abs(cv) > 1e-6))
         s_v = max(self.kappa * np.linalg.norm(cv[:2]), 0.03)
         s_w = max(self.kappa * abs(cv[2]), 0.1)
@@ -243,6 +262,20 @@ class WalkEnv(gym.Env):
             foot_slip=float(np.sum(np.sum(fv ** 2, axis=1)[c])),
             air_time=air_bonus if moving else 0.0,
             stand_still=0.0 if moving else float(np.sum(np.abs(d.qpos[self.qadr] - self.q_stance))))
+        if self.version == "v7":
+            from reward_v7 import base_err_lookup, beat_base, norm_cycle_error, peak_graded, residual_cost, step_reward
+            cm = self.cyc.push([v[0], v[1], w[2]])
+            t7 = {"torque_hinge": hinge, "peak_graded": peak_graded(step_max), "residual_cost": residual_cost(a),
+                  "fall": float(fallen)}
+            if self.cyc.full:                             # a full gait cycle of the current command
+                t7["beat_base"] = beat_base(norm_cycle_error(cm, cv), base_err_lookup(self.grid, cv))
+            self.prev_a = a
+            if not self.fixed and self.steps % self.cmd_steps == 0:
+                self.cmd = self._sample_cmd()
+            trunc = self.steps >= self.max_steps
+            info = {"terms": {k: self.W[k] * float(t7.get(k, 0.0)) for k in self.W}, "v_body": v, "wz": w[2],
+                    "contacts": c, "max_torque_ratio": self.max_ratio.copy(), "track": track, "fallen": fallen}
+            return self._obs(), step_reward(t7), fallen, trunc, info
         if self.version == "v6":
             from reward_v6 import fidget, peak90, tracking_terms6
             del terms["track"]
