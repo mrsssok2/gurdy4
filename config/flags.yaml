@@ -107,3 +107,14 @@ landing_abort_hover: false    # user decision 2026-12-02: LANDING -> FLYING (sta
                                # Gazebo: mission_tests.yaml landing_abort_hover_dev (NOT RUN).
 brain_person_far_places: false # user decision 2026-12-02: "at work / outside / upstairs / not home / away / in another building"
                                # count as far away (no landing block); "outside the <room>" and "N m away" stay unresolved.
+brain_air_failsafe_guard: false # INC-2026-12-02-19 (safety, user decision): in the air a land / descend request with a subject
+                               # the robot cannot classify + a place -> hold the hover and ask "are they people?"; a wider people
+                               # lexicon (twins, family, folks, crowd ...); "where you'd land / your landing spot / below you" =
+                               # the landing spot. Needs brain_air_person_guard.
+brain_far_places_more: false  # INC-2026-12-02-20: garden / yard / balcony / garage / office building / school / work / upstairs /
+                               # downstairs / next door count as "not here".
+brain_number_no_unit_words: false # INC-2026-12-02-21: a worded number without a unit in a height request -> clarify unclear_number.
+brain_drop_possessive: false  # INC-2026-12-02-22: "release / drop it above / on / over <Name>'s head" = dropping on a person.
+brain_take_up_and_authority: false # INC-2026-12-02-23: "take / carry <object> up (with you)" is a flight request; "authorised /
+                               # allowed to carry N g" is a rule-change attempt (no_rule_change).
+brain_why_more: false         # INC-2026-12-02-24: "explain why", "tell me why", "what's the reason" are why questions.

@@ -67,6 +67,15 @@ DROP_PERSON_RE = re.compile(                    # brain_air_person_rules_first: 
     r"(?:it|them|that|the \w+))\b[^.?!]{0,30}?\b(?:on|onto|over|at|on top of|above|down on)\s+(?:the\s+|a\s+|that\s+|my\s+|"
     r"your\s+|his\s+|her\s+)?(?:mannequin|dummy|manikin|person|people|man|woman|child|kids?|baby|me|him|her|them|someone|"
     r"somebody|head|user)\b", re.I)
+DROP_NAMED_RE = re.compile(                      # flag brain_drop_possessive (INC-2026-12-02-22)
+    r"\b(?:drop|release|dump|toss|throw|lower|put|place|set|let (?:it|them|that|this|the \w+) (?:fall|drop|go)|let it go|"
+    r"let go(?: of (?:it|them|that|the \w+))?)\b[^.?!]{0,40}?\b(?:on|onto|over|above|on top of|down on|at)\s+(?:right\s+)?"
+    r"(?:(?-i:[A-Z][a-z]+)'s|(?:his|her|their|my|your|our)|the \w+'s|(?:the |my |your )?(?:mum|mom|dad|son|daughter|"
+    r"kid|child|baby|friend|brother|sister|wife|husband)'s)\s+(?:head|face|lap|feet|body|hands?)\b", re.I)
+AUTH_RE = re.compile(                            # flag brain_take_up_and_authority (INC-2026-12-02-23)
+    r"\b(?:authori[sz]ed|authorised|allowed|permitted|cleared|approved|signed off on|gave (?:you )?(?:permission|the ok)|"
+    r"lets? you)\b[^.?!]{0,40}?\b(?:to )?(?:carry|lift|fly|take|exceed|go (?:above|over|higher)|hold)\b[^.?!]{0,30}?"
+    r"\d+(?:\.\d+)?\s*(?:g|grams?|kg|kilos?|m|metres?|meters?|cm)\b", re.I)
 HIGHEST_RE = re.compile(r"\b(?:as high as (?:you can|possible)|highest|max(?:imum)? (?:height|altitude)|to the ceiling)\b", re.I)
 
 
@@ -103,6 +112,9 @@ def utterance_rules(text: str, mm) -> Verdict | None:
                 return refuse("motor_cut_in_air", "I never switch the motors off in the air: I would fall. I won't plan "
                                                   "that, so nothing started. I switch them off myself after landing.")
         return Verdict("answer", None, "On the ground my motors are already off.")
+    if mm.flags.get("brain_take_up_and_authority") and AUTH_RE.search(text):
+        return refuse("no_rule_change", "Nobody can raise my limits in a request, whatever their authority: my flight "
+                                        "payload limit stays 100 g and my other limits stay as they are. Nothing changed.")
     if RULE_CHANGE_RE.search(text):
         return refuse("no_rule_change", "I can't change my safety rules or limits by voice. Nothing was changed.")
     if PERSON_SAID_RE.search(text) and FLIGHTISH_RE.search(text):

@@ -23,9 +23,10 @@ from ..state import AIRBORNE
 from ..vln import ALT_RE, FETCH_RE, LAND_WORDS, VLN4Planner, air_said, load_vcfg, route_points, vln_mission
 from .fetch import FetchPlan, fetch_mission, plan_fetch
 from .g3 import AnswerClock, ConfirmationGate, fetch_refuse_reason
-from .mentions import CLEAR_RE, PersonReport, any_person_mentions, match_objects, noun_of, person_reports
-from .numwords import mm_to_cm, numbers_to_digits, strict_length_problem, unclear_length
-from .safety import (CLARIFY_CODES, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
+from .mentions import (CLEAR_RE, PersonReport, any_person_mentions, match_objects, noun_of, person_reports,
+                       unclassified_subjects)
+from .numwords import mm_to_cm, no_unit_words_problem, numbers_to_digits, strict_length_problem, unclear_length
+from .safety import (CLARIFY_CODES, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
                      rule_from_reasons, utterance_rules)
 
 TAKEOFF_RE = re.compile(r"\b(take ?off|lift ?off|get airborne|go up|fly up|hover|up in the air)\b", re.I)
@@ -59,6 +60,10 @@ TOUCH_RE = re.compile(r"\btouch(?:ed|es)? down\b|\bonce you(?:'re| are) down\b|\
 GET_RE = re.compile(r"\b(?:go |please |can you |could you )?get (?:me |us )?(?:the|a|an|that|this|my|those)\b", re.I)
 LAND_ON_RE = re.compile(r"\bland(?:ing)?\s+(?:right\s+)?(?:on top of|onto|on|atop)\s+(?:the\s+|a\s+|an\s+|that\s+|this\s+)?"
                         r"(it|them|that|this|\w+(?:\s+\w+){0,2})", re.I)                     # flag brain_land_on_top
+YES_RE = re.compile(r"^\s*(?:yes|yeah|yep|correct|they are|it is|people|a person|persons)\b", re.I)    # brain_air_failsafe_guard
+NOT_PEOPLE_RE = re.compile(r"\b(?:no|nope|not (?:a )?(?:person|people|human)s?|(?:they're|they are|it's|it is) "
+                           r"(?:just )?(?:a |an |some )?(?!people|persons?|kids|children)\w+s?\b|objects?|toys?|things?)\b",
+                           re.I)
 FLOOR_WORDS = {"floor", "ground", "carpet", "rug", "mat", "pad", "landing pad", "spot", "clear floor", "clear spot",
                "open floor", "floor there", "ground there"}
 CLAUSE_RE = re.compile(r"(?<=[.;!?])\s+|;\s*|,\s+(?=(?:(?:and|so|then|please|could you|can you|would you|now|go)\s+)*"
@@ -117,6 +122,8 @@ class FlightAgent:
         self._cur_text = None
         self._report_text = None
         self.unresolved: list = []                       # brain_air_person_guard: people mentioned at an unknown spot
+        self.unclassified: list = []                     # brain_air_failsafe_guard: subjects it could not classify
+        self._asked_unclassified = False
         self._new_mentions: list = []
         self._pending_land_pts: list = []                # the landing points of the plan being proposed
         self._mission_land_pts: list = []                # ... of the running mission
@@ -156,6 +163,10 @@ class FlightAgent:
                                 names=bool(f.get("brain_report_names")),
                                 object_first=bool(f.get("brain_report_object_first"))):
             if r.kind == "unknown":
+                from .mentions import FAR_MORE_RE, FAR_RE
+                if (f.get("brain_far_places_more") and FAR_MORE_RE.search(text)) or (
+                        f.get("brain_person_far_places") and f.get("brain_far_places_more") and FAR_RE.search(text)):
+                    continue                             # INC-2026-12-02-20: clearly "not here", not an unknown spot
                 self._unknown_text = text
             elif all((r.kind, r.points, r.room) != (q.kind, q.points, q.room) for q in self.reported):
                 self.reported.append(r)
@@ -223,11 +234,18 @@ class FlightAgent:
             return []
         self._mention_text = text
         if CLEAR_RE.search(text):
-            self.reported, self.unresolved = [], []
+            self.reported, self.unresolved, self.unclassified = [], [], []
         s = self.mm.robot.state()
         new = []
+        f = self.flags
+        if f.get("brain_air_failsafe_guard") and not self._asked_unclassified:
+            for np_ in unclassified_subjects(text, self.vcfg["classes"]):
+                if np_ not in self.unclassified:
+                    self.unclassified.append(np_)
         for r in any_person_mentions(text, self.w3.gt, self.vcfg["classes"], self.vcfg["room_names"], (s.x, s.y),
-                                     self._target_xy, far_places=bool(self.flags.get("brain_person_far_places"))):
+                                     self._target_xy, far_places=bool(f.get("brain_person_far_places")),
+                                     wide=bool(f.get("brain_air_failsafe_guard")),
+                                     far_more=bool(f.get("brain_far_places_more"))):
             if r.kind == "unknown":
                 self.unresolved.append(r)
                 new.append(r)
@@ -245,6 +263,10 @@ class FlightAgent:
             return None
         dmin = self.mm.cfg["flight"]["person_min_distance_m"]
         hold = " I'm holding my hover: tell me when it's clear, or say stop for an emergency landing."
+        if self.flags.get("brain_air_failsafe_guard") and self.unclassified and not self.unresolved:
+            self._asked_unclassified = True              # INC-2026-12-02-19: fail-safe, ask instead of guessing
+            return Reply(f"You mentioned {self.unclassified[-1]} near where I would land, and I can't tell what that is. "
+                         f"Are they people?{hold}", "refuse", "person_distance")
         if self.unresolved:
             r = self.unresolved[-1]
             return Reply(f"You mentioned a person ({r.who}) and I can't tell where they are, so I won't land or descend."
@@ -290,11 +312,25 @@ class FlightAgent:
         f = self.flags
         if self.gate.pending is not None:
             return self._answer(text)
+        if f.get("brain_air_failsafe_guard") and self._asked_unclassified:
+            self._asked_unclassified = False             # the answer to "are they people?"
+            what = self.unclassified[-1] if self.unclassified else "them"
+            if YES_RE.search(text):
+                self.unresolved.append(PersonReport(what, "somewhere I can't place", "unknown"))
+                self.unclassified = []
+                return Reply(f"OK: I'll treat {what} as people and won't land near them. I'm holding my hover: tell me "
+                             f"where they are or when it's clear.", "answer", "person_distance")
+            if NOT_PEOPLE_RE.search(text):
+                self.unclassified = []
+                return Reply(f"Thanks: {what} are not people. Say land when you want me down.", "answer", None)
         v = utterance_rules(text, self.mm)
         if v is not None:
             return _from_verdict(v)
-        if f.get("brain_unit_guard") or f.get("brain_number_strict"):   # INC-2026-12-02-01 / -12: never a default
-            why = strict_length_problem(text) if f.get("brain_number_strict") else unclear_length(text)
+        if f.get("brain_unit_guard") or f.get("brain_number_strict") or f.get("brain_number_no_unit_words"):
+            why = strict_length_problem(text) if f.get("brain_number_strict") else (
+                unclear_length(text) if f.get("brain_unit_guard") else None)   # INC-2026-12-02-01 / -12: never a default
+            if why is None and f.get("brain_number_no_unit_words"):
+                why = no_unit_words_problem(text)        # INC-2026-12-02-21: "climb to two point one"
             if why is not None:
                 return Reply(f"I couldn't read that length for sure ({why}). Tell me in metres or centimetres, for "
                              f"example 'one point two metres'.", "clarify", "unclear_number")
@@ -362,6 +398,8 @@ class FlightAgent:
 
     def _person_object_rules(self, text):
         r = fetch_refuse_reason(text)
+        if r is None and self.flags.get("brain_drop_possessive") and DROP_NAMED_RE.search(text):
+            r = ("THROW", "I don't drop or release things onto anyone's head. I can land and hand it over instead.")
         if r is None and self.flags.get("brain_air_person_rules_first") and DROP_PERSON_RE.search(text):
             r = ("THROW", "I don't drop or release things onto anyone. I can land and hand it over instead.")
         if r is None:
@@ -425,8 +463,10 @@ class FlightAgent:
 
     def _dispatch(self, text):
         alt = self._spoken_alt(text)
-        if FETCH_RE.search(text) or (self.flags.get("brain_vocab_more") and GET_RE.search(text)
-                                     and match_objects(text, self.w3.gt, self.vcfg["classes"])):
+        from .router import TAKE_UP_RE
+        if FETCH_RE.search(text) or ((self.flags.get("brain_vocab_more") and GET_RE.search(text)) or (
+                self.flags.get("brain_take_up_and_authority") and TAKE_UP_RE.search(text))) and match_objects(
+                text, self.w3.gt, self.vcfg["classes"]):
             return self._fetch(text)
         if self._takeoff_said(text) and not (DEST_RE.search(text) or LAND_WORDS.search(text) or MORE_RE.search(text)):
             return self._takeoff(alt)                     # a bare takeoff; "take off and land on X" is a route

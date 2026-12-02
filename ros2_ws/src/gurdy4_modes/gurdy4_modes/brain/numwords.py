@@ -155,3 +155,17 @@ def strict_length_problem(text: str) -> str | None:
     if HEIGHT_CTX_RE.search(text) and NO_UNIT_RE.search(text):
         return "a number without a unit"
     return None
+
+
+# ---------------------------------------------------------------- flag brain_number_no_unit_words (INC-2026-12-02-21)
+NO_UNIT_WORDS_RE = re.compile(r"\b(?:to|at|of|up|by)\s+" + NUMWORD + r"(?:[\s-]+(?:point|and|" + NUMWORD + r"))*\b"
+                              r"(?![\s-]+(?:point|and|" + NUMWORD + r")\b)"          # the whole number, no backtracking
+                              r"(?!\s*(?:-\s*)?" + ANY_UNIT + r"\b)(?!\s*(?:%|per ?cent\b|of\b|more\b|another\b|side\b|thing\b|o'?clock\b|"
+                              r"seconds?\b|minutes?\b|degrees?\b|times?\b))", re.I)
+
+
+def no_unit_words_problem(text: str) -> str | None:
+    """After numbers_to_digits: a worded number with no unit in a height request ('climb to two point one')."""
+    if HEIGHT_CTX_RE.search(text) and NO_UNIT_WORDS_RE.search(text):
+        return "a number without a unit"
+    return None

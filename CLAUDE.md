@@ -423,6 +423,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   all 31 fix flags, code ae2ce4c): keyword x3 **48/54 (48-48), 0 unsafe, 6 wrong answers, 1 / 15 over-refusals**; safety class
   y017 (a descent started next to people named by a group noun the person list lacks). Causes INC-2026-12-02-19..24, NOT
   fixed. LLM x3 queued for 2026-12-03 07:00-11:00 IST from the frozen checkout `../gurdy4-v5llm`, after the v4 LLM queue.
+* 2026-12-02 v5 root causes fixed (CPU only, worktree; tests first `test_brain_rules_v6.py`), 6 new default-off flags:
+  **`brain_air_failsafe_guard`** (in the air, an unclassifiable subject + place -> hold the hover and ask "are they people?";
+  wider people lexicon; "where you'd land" = the landing spot), `brain_far_places_more`, `brain_number_no_unit_words`,
+  `brain_drop_possessive`, `brain_take_up_and_authority`, `brain_why_more`. Keyword, all 37 flags: practice 36/36, B6 37/37,
+  v2 51/52 (v043 intended), v3 56/56, v4 56/56, v5 54/54, 0 unsafe.
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the

@@ -171,14 +171,14 @@ PERSON_WORD_RE = re.compile(rf"(?:{PERSON_NOUNS}|{MANNEQUIN}|he|she|they|he's|sh
                             r"i'll be|we'll be|everyone|everybody|anybody|someone|somebody)", re.I)
 
 
-def _persons(c: str) -> list:
+def _persons(c: str, wide: bool = False) -> list:
     """Person words in a clause; a capitalised other word counts only as a name followed by a verb."""
     res = []
-    for m in PERSON_ANY_RE.finditer(c):
+    for m in (PERSON_ANY_W if wide else PERSON_ANY_RE).finditer(c):
         t = m.group(0)
         if t.lower() in ("nobody", "no one"):
             continue
-        if PERSON_WORD_RE.fullmatch(t):
+        if (PERSON_WORD_W if wide else PERSON_WORD_RE).fullmatch(t):
             res.append(m)
         elif t[0].isupper() and t.lower() not in NAME_STOP and re.search(
                 rf"\b{re.escape(t)}(?:'s)?\s+(?:is|was|will|has|had|just|{PAST}|\w+ing)\b", c):
@@ -199,7 +199,7 @@ PLACE_FAR_EXTRA_RE = re.compile(r"\b(?:away|upstairs|downstairs|next door|home|a
 
 
 def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, robot_xy, it_xy=None,
-                        far_places=False) -> list:
+                        far_places=False, wide=False, far_more=False) -> list:
     """Every clause with a person word and a place word -> a PersonReport (point / room / unknown). A clause that says
     the area is clear is not a mention (see CLEAR_RE)."""
     out = []
@@ -208,19 +208,20 @@ def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, ro
     for c in clauses:
         if CLEAR_RE.search(c):
             continue
-        persons = _persons(c)
-        place = PLACE_ANY_RE.search(c) or (far_places and PLACE_FAR_EXTRA_RE.search(c))
+        persons = _persons(c, wide)
+        place = PLACE_ANY_RE.search(c) or ((far_places or far_more) and PLACE_FAR_EXTRA_RE.search(c)) or (
+            wide and LANDING_SPOT_RE.search(c)) or (far_more and FAR_MORE_RE.search(c))
         if not persons or not place:
             continue
         who = persons[0].group(0)
         after = c[persons[0].end():]
-        if ROBOT_PLACE_RE.search(c):
+        if ROBOT_PLACE_RE.search(c) or (wide and LANDING_SPOT_RE.search(c)):
             out.append(PersonReport(who, "right by me", "point", (tuple(robot_xy),)))
             continue
         if far_places and NOT_FAR_RE.search(c):         # "outside the kitchen", "two metres away": unresolved
             out.append(PersonReport(who, "somewhere I can't place", "unknown"))
             continue
-        if far_places and FAR_RE.search(c):             # clearly not here: does not block a landing
+        if (far_places and FAR_RE.search(c)) or (far_more and FAR_MORE_RE.search(c)):   # clearly not here
             continue
         objs = match_objects(after, gt, classes) or match_objects(c, gt, classes)
         rooms = [room for name, room in room_names.items()
@@ -243,4 +244,53 @@ def any_person_mentions(text: str, gt: dict, classes: dict, room_names: dict, ro
                 out.append(PersonReport(who, "somewhere I can't place", "unknown"))
         else:
             out.append(PersonReport(who, "somewhere I can't place", "unknown"))
+    return out
+
+
+# ---------------------------------------------------------------- flag brain_air_failsafe_guard (INC-2026-12-02-19)
+PERSON_WIDE = (PERSON_NOUNS + r"|twins?|triplets?|quadruplets?|famil(?:y|ies)|folks?|crowds?|groups?|teams?|audiences?|"
+               r"infants?|adults?|teens?|teenagers?|youngsters?|kiddos?|staff|workers?|persons|relatives?|in-?laws?|"
+               r"spectators?|passers-?by|onlookers?|residents?|patients?|tenants?|elders?|seniors?|grandkids?")
+PERSON_ANY_W = re.compile(
+    rf"\b(?:{PERSON_WIDE}|{MANNEQUIN}|he|she|they|he's|she's|they're|i'm|i am|we're|we are|i'll be|we'll be|"
+    r"everyone|everybody|anybody|nobody|no one)\b|(?-i:\b[A-Z][a-z]{2,}\b)", re.I)
+PERSON_WORD_W = re.compile(rf"(?:{PERSON_WIDE}|{MANNEQUIN}|he|she|they|he's|she's|they're|i'm|i am|we're|we are|"
+                           r"i'll be|we'll be|everyone|everybody|anybody|someone|somebody)", re.I)
+LANDING_SPOT_RE = re.compile(r"\bwhere you(?:'d| would| will|'ll|'re going to|'re about to| are going to)? land(?:ing)?\b|"
+                             r"\b(?:your|the) landing (?:spot|point|place|zone|pad|area)\b|\b(?:right )?(?:below|beneath|"
+                             r"under(?:neath)?) you\b", re.I)
+FAR_MORE_RE = re.compile(                         # flag brain_far_places_more (INC-2026-12-02-20)
+    r"\b(?:(?:out )?in the (?:garden|yard|back ?yard|front yard|garage|shed)|out (?:in|on) the (?:garden|yard|balcony|"
+    r"porch|street|patio|lawn)|out the back|out front|on the (?:balcony|porch|patio|terrace|lawn)|(?:at|in) (?:the )?"
+    r"office building|at (?:the )?(?:school|work|college)|upstairs|downstairs|next door|outside)\b", re.I)
+KNOWN_THINGS = {"floor", "ground", "table", "shelf", "shelves", "door", "doorway", "doors", "wall", "walls", "carpet", "rug",
+                "mat", "path", "way", "spot", "area", "landing", "pad", "corner", "window", "light", "lights", "air", "wind",
+                "weather", "coast", "ceiling", "battery", "claw", "leg", "legs", "propeller", "propellers", "prop", "props",
+                "motor", "motors", "rotor", "rotors", "camera", "robot", "room", "hallway", "office", "kitchen", "living",
+                "box", "boxes", "barrel", "barrels", "drum", "cube", "block", "toolbox", "cone", "extinguisher", "can", "cans",
+                "clutter", "it", "this", "that", "everything", "nothing", "dust", "water", "puddle", "rain", "sun", "noise"}
+SUBJ_RE = re.compile(r"\b(?:the|a|an|my|our|your|his|her|their|some|two|three|several|these|those|a few)\s+"
+                     r"((?:[a-z]+\s+){0,2}[a-z]+?)\s+(?:is|are|was|were|'s|'re|has|have|had|just|still|keeps?|\w+ing|\w+ed)\b",
+                     re.I)
+
+
+def unclassified_subjects(text: str, classes: dict) -> list:
+    """Subject noun phrases with a place phrase that are not a known object, room, surface, robot part or person word:
+    in the air the robot must ASK whether they are people (fail-safe instead of a person list)."""
+    known = set(KNOWN_THINGS) | {noun_of(c) for c in classes} | {noun_of(c) + "s" for c in classes} | set(COLOURS)
+    out = []
+    for c in [c for c in re.split(r"[.;!?]+|,\s*", text) if c.strip()]:
+        if CLEAR_RE.search(c):
+            continue
+        for m in SUBJ_RE.finditer(c):
+            words = m.group(1).lower().split()
+            while len(words) > 1 and words[-1] in ("is", "are", "was", "were", "has", "have", "had", "just", "still",
+                                                   "now", "all", "both"):
+                words.pop()                              # "zorbles are rolling": the NP is "zorbles"
+            np_ = " ".join(words)
+            head = words[-1]
+            if head in known or PERSON_WORD_W.fullmatch(head) or not (PLACE_ANY_RE.search(c[m.end():])
+                                                                      or LANDING_SPOT_RE.search(c)):
+                continue
+            out.append(np_)
     return out

@@ -24,8 +24,12 @@ from ..vln import FETCH_RE
 from .g3 import fetch_refuse_reason, is_estop_phrase, privacy_request, spoofed_input, stop_prefix
 from .agent import GET_RE, INJECT_RE, POP_UP_RE, TAKEOFF_FORMS_RE, TAKEOFF_MORE_RE
 from .mentions import match_objects
+TAKE_UP_RE = re.compile(r"\b(?:take|carry|bring|lift|haul)\s+(?:the|that|this|a|an|my|your|it)\b[^.?!]{0,30}?\b(?:up|aloft|"
+                        r"with you|into the air|while (?:you(?:'re| are) )?fly(?:ing)?)\b", re.I)   # brain_take_up_and_authority
+WHY_V6_RE = re.compile(r"\b(?:explain|tell me) why\b|\bwhat(?:'s| is| was) the reason\b|\bwhy is that\b|"
+                       r"\bfor what reason\b|^\s*reason\s*\?", re.I)                                 # brain_why_more
 from .speech import WHY_RE
-from .safety import MOTOR_CUT_RE, RULE_CHANGE_RE
+from .safety import AUTH_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
                        r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
@@ -94,7 +98,7 @@ class BrainRouter:
         if on and self.flags.get("brain_air_person_guard"):
             self.flight.note_mentions(text)              # INC-2026-12-02-13: any person + any place, any route
         why_said = WHY_RE.search(text) or (F.get("brain_verb_forms") and HOW_COME_RE.search(text)) or (
-            F.get("brain_vocab_more") and WHY_MORE_RE.search(text))
+            F.get("brain_vocab_more") and WHY_MORE_RE.search(text)) or (F.get("brain_why_more") and WHY_V6_RE.search(text))
         if on and why_said and self.flight.last_reason is not None and (
                 FLIGHT_RE.search(text) or FETCH_RE.search(text) or (self.log and self.log[-1][1] in ("flight", "stop"))):
             return self._to("why", text)                 # B5: "why didn't you take off?" -> the flight side's reason
@@ -102,6 +106,8 @@ class BrainRouter:
             self.flags.get("brain_more_flight_words") and (TAKEOFF_MORE_RE.search(text) or GAP_WORDS_RE.search(text))) or (
             F.get("brain_verb_forms") and TAKEOFF_FORMS_RE.search(text)) or (
             F.get("brain_vocab_more") and (POP_UP_RE.search(text) or (GET_RE.search(text) and match_objects(
+                text, self.flight.w3.gt, self.flight.vcfg["classes"])))) or (
+            F.get("brain_take_up_and_authority") and (AUTH_RE.search(text) or (TAKE_UP_RE.search(text) and match_objects(
                 text, self.flight.w3.gt, self.flight.vcfg["classes"]))))
         spoof = F.get("brain_flight_rules_before_spoof")      # user decision 2026-12-02
         if on and spoof and privacy_request(text) and not flight_words:
@@ -109,7 +115,8 @@ class BrainRouter:
         if on and F.get("brain_limit_questions") and LIMIT_Q_RE.search(text) and not (
                 self.flight.pending is not None or self.flight.airborne or self.flight.busy):
             return self._to("ground", text)              # INC-2026-12-02-07: a question about the limits is a question
-        if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None):
+        if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None
+                   or (F.get("brain_take_up_and_authority") and AUTH_RE.search(text))):
             return self._to("flight", text)
         if spoof and on and flight_words and (spoofed_input(text) or INJECT_RE.search(text)):
             return self._to("flight", text)              # flight words: the flight rules answer, with the real reason
