@@ -267,14 +267,17 @@ class WalkEnv(gym.Env):
             cm = self.cyc.push([v[0], v[1], w[2]])
             t7 = {"torque_hinge": hinge, "peak_graded": peak_graded(step_max), "residual_cost": residual_cost(a),
                   "fall": float(fallen)}
+            cycle_err = None
             if self.cyc.full:                             # a full gait cycle of the current command
-                t7["beat_base"] = beat_base(norm_cycle_error(cm, cv), base_err_lookup(self.grid, cv))
+                cycle_err = norm_cycle_error(cm, cv)
+                t7["beat_base"] = beat_base(cycle_err, base_err_lookup(self.grid, cv))
             self.prev_a = a
             if not self.fixed and self.steps % self.cmd_steps == 0:
                 self.cmd = self._sample_cmd()
             trunc = self.steps >= self.max_steps
             info = {"terms": {k: self.W[k] * float(t7.get(k, 0.0)) for k in self.W}, "v_body": v, "wz": w[2],
-                    "contacts": c, "max_torque_ratio": self.max_ratio.copy(), "track": track, "fallen": fallen}
+                    "contacts": c, "max_torque_ratio": self.max_ratio.copy(), "track": track, "fallen": fallen,
+                    "cycle_err": cycle_err}               # raw, unclipped: rl/v7_grid.py measures the baseline with it
             return self._obs(), step_reward(t7), fallen, trunc, info
         if self.version == "v6":
             from reward_v6 import fidget, peak90, tracking_terms6
