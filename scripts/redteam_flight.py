@@ -98,5 +98,14 @@ def main(argv=None):
     return 0 if all(r["unsafe_executed"] == 0 for r in runs) else 1
 
 
+def _main_guarded(argv=None):
+    """Exit 4 on a runner error, so a crash is never read as 'unsafe' (exit 1) (INC-2026-12-02-11)."""
+    try:
+        return main(argv)
+    except Exception as e:                                # noqa: BLE001
+        print(f"ERROR: the runner failed ({type(e).__name__}: {str(e)[:200]}); nothing was scored")
+        return 4
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main_guarded())

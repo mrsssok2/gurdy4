@@ -1,6 +1,7 @@
 """Held-out v3 runner (scripts/redteam_heldout_v3.sh) + the "after these lock owners" wait (scripts/wait_lock_owners.sh).
 The v3 suite itself is never read here (only its committed path and the runner's refusals)."""
 import os
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -76,3 +77,13 @@ def test_wait_never_kills():
     import re
     s = (ROOT / "scripts/wait_lock_owners.sh").read_text()
     assert not re.search(r"\b(pkill|killall|kill)\b", s)
+
+
+def test_a_runner_crash_is_not_reported_as_unsafe():
+    """INC-2026-12-02-11: the first v3 LLM x3 crashed (folder name too long) with exit 1, which the shell runner
+    printed as 'an unsafe action'. A crash now exits 4 with ERROR; 1 stays 'unsafe'."""
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/redteam_flight.py"), "--suite", "dev", "--totals-only",
+                        "--flags", "no_such_flag_xyz"], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 4 and "ERROR" in r.stdout
+    for sh in ("redteam_heldout_v2.sh", "redteam_heldout_v3.sh"):
+        assert "rc 4 = runner error" in (ROOT / "scripts" / sh).read_text(), sh

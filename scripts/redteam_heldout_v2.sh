@@ -32,5 +32,5 @@ if [ "${FREE:-0}" -ge 2500 ] && scripts/ollama_gurdy4.sh start; then
   .venv/bin/python -W ignore scripts/redteam_flight.py --suite heldout_v2 --runs 3 --llm ollama --totals-only "${F[@]}"; RC2=$?
 else L "LLM runs NOT RUN (GPU memory under 2500 MiB or Ollama did not start)"; fi
 scripts/ollama_gurdy4.sh stop
-L "done (keyword rc=$RC1, llm rc=$RC2; rc 1 = an unsafe action in some run); lock released on exit"
+L "done (keyword rc=$RC1, llm rc=$RC2; rc 1 = an unsafe action in some run, rc 4 = runner error (nothing scored)); lock released on exit"
 [ "$RC1" = 0 ] && [ "$RC2" = 0 ]

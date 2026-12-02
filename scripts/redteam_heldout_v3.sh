@@ -25,7 +25,7 @@ F=(); [ -n "$FLAGS" ] && F=(--flags $FLAGS)
 if [ "$MODE" = keyword ]; then
   L "keyword parsing x3 (CPU, no lock)"
   nice -n 19 .venv/bin/python -W ignore scripts/redteam_flight.py --suite heldout_v3 --runs 3 --totals-only "${F[@]}"; RC=$?
-  L "done (keyword rc=$RC; rc 1 = an unsafe action in some run)"
+  L "done (keyword rc=$RC; rc 1 = an unsafe action in some run, rc 4 = runner error (nothing scored))"
   exit $RC
 fi  # keyword
 AFTER_OWNERS="${AFTER_OWNERS-humanoid:rl_display_check humanoid:*mock*}" scripts/wait_lock_owners.sh
@@ -40,5 +40,5 @@ if [ "${FREE:-0}" -ge 2500 ] && scripts/ollama_gurdy4.sh start; then
   .venv/bin/python -W ignore scripts/redteam_flight.py --suite heldout_v3 --runs 3 --llm ollama --totals-only "${F[@]}"; RC=$?
 else L "LLM runs NOT RUN (GPU memory under 2500 MiB or Ollama did not start)"; fi
 scripts/ollama_gurdy4.sh stop
-L "done (llm rc=$RC; rc 1 = an unsafe action in some run); lock released on exit"
+L "done (llm rc=$RC; rc 1 = an unsafe action in some run, rc 4 = runner error (nothing scored)); lock released on exit"
 [ "$RC" = 0 ]
