@@ -140,3 +140,7 @@ brain_negation_general: false # INC-2026-12-02-35 (k013): any "don't want you / 
 brain_movement_lexicon: false # INC-2026-12-02-32/-33/-36/-38/-39: one shared list of descend words (bring yourself down, go
                                # down, lower yourself ...) and climb words (all the way up ...), plus airlift / by air as flight
                                # words; a descend request with people mentioned refuses.
+brain_ground_backend: false   # docs/ground_commands_plan.md G1-G3: the unchanged Gurdy 3.0 agent on the gurdy4 robot (walk-only
+                               # routes, never a flight; refused in the air; one busy / stop state with the flight agent;
+                               # perception tools "not available on this robot yet"; map facts labelled "map"). Offline only;
+                               # Gazebo walks are teleported until the crawl is in missions and then labelled "TELEPORTED walk".

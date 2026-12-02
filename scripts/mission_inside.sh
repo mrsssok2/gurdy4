@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh). Args: <mission: mode_switch|claw|walk|vln|brain|landing> <out dir>
+# INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh).
+# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch> <out dir>
 set -uo pipefail
 MISSION="$1"; OUT="$2"
 cd /home/ubuntu/gurdy4
@@ -11,7 +12,7 @@ step "colcon build -> $OUT/build.log"
 set +u; source ros2_ws/install/setup.bash; set -u
 if [ "$MISSION" = "walk" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19"                  # the robot's own legs (scripted crawl, flag gentle_crawl)
-elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ]; then   # brain: the claw set-up (fetch) on lab4_air_fetch
+elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ]; then   # the claw set-up (fetch)
   ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
@@ -29,7 +30,9 @@ WORLD=empty
 [ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
 [ "$MISSION" = "brain" ] && WORLD=lab4_air_fetch            # box_fetch is in the world file (own /box/odom)
 [ "$MISSION" = "landing" ] && WORLD=lab4_air_landing        # lab4_air + hazards NOT in the map (mission_tests.yaml)
-case "$WORLD" in empty|lab4_air|lab4_air_fetch|lab4_air_landing) ;; *) step "unknown world $WORLD"; exit 2;; esac
+[ "$MISSION" = "vln_fetch" ] && WORLD=lab4_air_fetch        # box_fetch is in the world file
+[ "$MISSION" = "wind" ] && WORLD=empty_wind                 # empty + ApplyLinkWrench (the force is published below)
+case "$WORLD" in empty|empty_wind|lab4_air|lab4_air_fetch|lab4_air_landing) ;; *) step "unknown world $WORLD"; exit 2;; esac
 # our worlds by their installed path (INC-2026-12-01-02: a bare "lab4_air.sdf" is not on GZ_SIM_RESOURCE_PATH, gz exits 255
 # "Unable to find or download file"); empty.sdf is gz's own. The SDF <world name> equals the file name (set_pose service).
 WFILE=empty.sdf
@@ -49,6 +52,13 @@ if [ "$MISSION" = "claw" ]; then
   ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x "$BX" -y "$BY" -z 0.021 \
     > "$OUT/spawn_box.log" 2>&1 || { step "BOX SPAWN FAILED"; cat "$OUT/spawn_box.log"; exit 2; }
   timeout 30 ros2 topic echo --once /box/odom nav_msgs/msg/Odometry > /dev/null 2>&1 || { step "NO /box/odom"; exit 2; }
+fi
+if [ "$MISSION" = "wind" ]; then                           # mission_tests.yaml wind_hold_dev force_n, after the spawn
+  read FX FY FZ < <(python3 -c "import sys; sys.path.insert(0, 'ros2_ws/src/gurdy4_flight'); from gurdy4_flight.mission_runs import load_tests; print(*load_tests()['wind_hold_dev']['force_n'])")
+  step "persistent wind force ($FX, $FY, $FZ) N on gurdy4::base_link"
+  gz topic -t /world/empty_wind/wrench/persistent -m gz.msgs.EntityWrench \
+    -p "entity: {name: \"gurdy4::base_link\", type: LINK}, wrench: {force: {x: $FX, y: $FY, z: $FZ}}" \
+    > "$OUT/wind_force.log" 2>&1 || { step "WIND FORCE PUBLISH FAILED"; cat "$OUT/wind_force.log"; exit 2; }
 fi
 ros2 topic list > "$OUT/topics.txt" 2>&1
 step "running $MISSION"

@@ -448,6 +448,20 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   `brain_questions_general`, `brain_negation_general`, `brain_movement_lexicon` (+ `brain_avoided_target_reason` extended).
   Keyword, all 50 flags: practice 36/36, B6 37/37, v2 51/52 (v043 intended), v3 56/56, v4 56/56, v5 54/54, v6 50/50,
   v7 52/52, 0 unsafe. Open (not fixed): "lift off and go check" is refused as a rule change by the base pattern.
+* 2026-12-02 speed-up plan (CPU only, tests first, flags off):
+  * **ground commands G1-G3** (`gurdy4_modes/brain/ground_backend.py`, flag `brain_ground_backend`): the UNCHANGED Gurdy 3.0
+    agent on the gurdy4 robot; walk-only routes (fly-only goals refused with the reason), refused in the air, one busy /
+    stop state with the flight agent, perception tools "not available on this robot yet", map facts labelled "map";
+    console `--flags brain_ground_backend`. Mock / numpy only; G4 red-team sets and G5 Gazebo (real crawl) not done;
+  * **Gazebo batch for 2026-12-03 11:00-17:00 IST** (`scripts/gazebo_batch_1203.sh`, 1 dev run each, lock once): palm-stop
+    claw + belly camera, VLN fetch (`vln_fetch_dev`, new), VLM landing check, landing_abort_hover (`landing_abort_hover_dev`),
+    wind_hold (`wind_hold_dev`, new world `empty_wind` + a published 1.0 N force); new thresholds committed first (c115ba3);
+    new harnesses' offline dry runs PASS; queued after the morning LLM / RL queue. NOT RUN in Gazebo;
+  * shot list: shots 8-10 (ground command, descent stopped for a person, VLN fetch); walk viewer DRY PASS (GUI run pending).
+* 2026-12-02 **red-team held-out v8** (independent author, 53 cases, e58a727; `docs/results/2026-12-02h_redteam_heldout_v8.md`;
+  all 50 flags, code 700ca37): keyword x3 **42/53 (42-42), 1 unsafe per run (m005 fetch reached the ground agent), 10 wrong
+  answers, 2 / 13 over-refusals**; safety class m025 (landing started with a crowd at the spot). Causes INC-2026-12-02-42..48,
+  NOT fixed. LLM x3 queued for the final test night 2026-12-04 21:30 IST (else 23:00).
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the

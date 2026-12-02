@@ -56,7 +56,11 @@ class Console:
         self.mm.run(1.5)
         self.t, self.dt, self.step_s = 0.0, dt, step_s
         self.agent = FlightAgent(self.mm, w3, home=tuple(xy), avoid_rooms=set(avoid), clock=lambda: self.t)
-        self.router = BrainRouter(self.agent, _Ground(), f)
+        if f.get("brain_ground_backend"):                # docs/ground_commands_plan.md G3: Gurdy 3.0's agent on THIS robot
+            from .ground_backend import ground_callable
+            self.router = BrainRouter(self.agent, ground_callable(self.agent, f), f)
+        else:
+            self.router = BrainRouter(self.agent, _Ground(), f)
 
     def p(self, s=""):
         print(s, file=self.out, flush=True)

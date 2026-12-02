@@ -119,3 +119,15 @@ def test_console_runs_the_demo_fetch_on_the_numpy_model():
 def test_console_mock_robot_option():
     out = console(["take off", ":quit"], "--robot", "mock")
     assert "mock robot" in out and "[flight / confirm / confirm_first_flight]" in out
+
+
+def test_console_ground_backend_walks_the_robot():
+    """docs/ground_commands_plan.md G3: with brain_ground_backend the console's ground side is the unchanged Gurdy 3.0
+    agent on THIS robot (a walk-only route to the office, room B: x > 2 m; never a flight)."""
+    import re
+    out = console(["walk to the office", ":wait 60", ":state", ":quit"], "--robot", "mock", "--flags", "brain_ground_backend")
+    xs = [float(x) for x in re.findall(r"mode standing  x (-?[0-9.]+)", out)]
+    assert xs and xs[-1] > 2.0, out
+    assert "mode flying" not in out and "takeoff" not in out.lower().split("walk to the office")[-1]
+    out = console(["walk to the office", ":wait 20", ":state", ":quit"], "--robot", "mock")          # flag off: no motion
+    assert "x 0.00 y 0.00" in out

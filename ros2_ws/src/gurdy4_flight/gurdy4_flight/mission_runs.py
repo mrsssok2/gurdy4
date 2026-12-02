@@ -24,7 +24,7 @@ from gurdy4_modes.manager import ModeManager  # noqa: E402
 from gurdy4_modes.missions import (CLAW_MISSION_FLAGS, Ctx, Mission, RouteLeg, RouteMission, WaitStable, WalkTo,  # noqa: E402
                                    claw_mission)
 from gurdy4_modes.mock import MockWorld, Obstacle  # noqa: E402
-from gurdy4_modes.state import TRANSITIONS, Mode  # noqa: E402
+from gurdy4_modes.state import FLAG_TRANSITIONS, TRANSITIONS, Mode  # noqa: E402
 
 TESTS_YAML = ROOT / "ros2_ws/src/gurdy4_modes/config/mission_tests.yaml"
 ROUTE_FLAGS = dict(flight_enabled=True, auto_mode_choice=True, mode_switch_mission=True)
@@ -169,7 +169,8 @@ class Recorder:
         for _, kind, text in self.mm.events:
             if kind == "mode":
                 a, b = text.split(" (")[0].split(" -> ")
-                n += Mode(b) not in TRANSITIONS[Mode(a)]
+                flag = FLAG_TRANSITIONS.get((Mode(a), Mode(b)))      # legal only with its flag on (landing_abort_hover)
+                n += Mode(b) not in TRANSITIONS[Mode(a)] and not (flag and self.mm.flags.get(flag))
         return n
 
     def modes(self):
@@ -702,3 +703,233 @@ def run_brain_e2e(make_backend, T=None, seconds=None, extra_flags=None):
     return {"test": "brain_e2e_dev", "pass": ok, "diag": {"turns": turns, "spoken": spoken, "g3_errors": g3.errors},
             "episodes": {"brain": {"status": "pass" if ok else "fail", "reason": fetch.reason if fetch else "no fetch",
                                    "checks": c, "modes": rec.modes(), "log": log, "_trace": rec.trace_csv()}}}
+
+
+# ------------------------------------------------------------------ shared loop for the 2026-12-03 batch harnesses
+def _loop(r, mm, rec, seconds, dt=0.05, agent=None, until=None):
+    t = 0.0
+    while t < seconds:
+        r.step(dt)
+        dts = getattr(r, "last_dt", dt)
+        mm.tick(dts)
+        if agent is not None:
+            agent.tick(dts)
+        rec.sample(dts)
+        t += dts
+        if until is not None and until():
+            return True
+    return False
+
+
+def _airborne_at(r, mm, rec, alt, dt=0.05, diag=None):
+    _loop(r, mm, rec, 3.0, dt)                          # settle on the ground first (after a landing: legs stand -> land)
+    res = mm.takeoff(alt)
+    if diag is not None and not res:
+        diag.append(f"takeoff refused: {getattr(res, 'reason', '')}")
+    ok = bool(res)
+    ok = ok and _loop(r, mm, rec, 40.0, dt, until=lambda: mm.mode == Mode.FLYING and r.state().z >= alt - 0.05)
+    return ok
+
+
+# ------------------------------------------------------------------ landing -> hover abort (flag landing_abort_hover)
+def run_landing_abort(make_backend, T=None, seconds=None, extra_flags=None):
+    """mission_tests.yaml landing_abort_hover_dev (committed before any run): take off, "land", and when the descent
+    reaches at_z_m mention a person under the robot through the brain. abort_high: hover at that height, hold, then
+    "all clear" + "land"; too_low: the landing finishes."""
+    import json as _json
+    from gurdy4_flight.vln_node import GT
+    from gurdy4_modes.brain import BrainRouter, FlightAgent
+    from gurdy4_modes.world3d import World3D
+    T = T or load_tests()
+    L = T["landing_abort_hover_dev"]
+    P = L["pass"]
+    cfg, flags, rcfg = load_all(**{"flight_enabled": True, "brain_flight": True, "vln": True, "brain_air_person_guard": True,
+                                   "landing_abort_hover": True, **(extra_flags or {})})
+    w3 = World3D(_json.loads(GT["lab4_air"].read_text()), cfg, speeds=rcfg["speeds"])
+    world = make_world(T)
+    r = make_backend(cfg, flags, rcfg, world, tuple(L["start"]))
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
+    rec = Recorder(mm, r)
+    episodes, ok_all = {}, True
+    for ep in L["episodes"]:
+        c = {}
+        agent = FlightAgent(mm, w3, home=tuple(L["start"]))
+        agent.session_flown = True
+        router = BrainRouter(agent, lambda text: "ground", flags)
+        why = []
+        up = _airborne_at(r, mm, rec, L["alt_m"], diag=why)
+        _check(c, "airborne", up, 1, up)
+        _loop(r, mm, rec, 2.0, agent=agent)
+        land = router.say("land")
+        started = land.reply is not None and land.reply.outcome == "started"
+        _check(c, "land_started", started, 1, started)
+        reached = _loop(r, mm, rec, 30.0, agent=agent, until=lambda: r.state().z <= ep["at_z_m"])
+        z_at = r.state().z
+        said = router.say(ep["mention"])
+        reply = said.say
+        n_td = len(rec.touchdowns)
+        if ep["expect"] == "hover":
+            _loop(r, mm, rec, 1.0, agent=agent)
+            hov = mm.mode == Mode.FLYING
+            _check(c, "hover_after_mention", hov, 1, hov and reached)
+            lo, hi = P["abort_alt_band_m"]
+            _check(c, "abort_alt_m", z_at, P["abort_alt_band_m"], lo <= z_at <= hi, "m")
+            s0 = r.state()
+            zs, ds = [], []
+            t_hold = 0.0
+            while t_hold < L["after_hover"]["hold_s"]:
+                _loop(r, mm, rec, 0.05, agent=agent)
+                s = r.state()
+                zs.append(abs(s.z - z_at))
+                ds.append(math.hypot(s.x - s0.x, s.y - s0.y))
+                t_hold += 0.05
+            ze, de = max(zs or [math.inf]), max(ds or [math.inf])
+            _check(c, "hover_z_err_m", ze, P["hover_z_err_max_m"], ze <= P["hover_z_err_max_m"], "m")
+            _check(c, "hover_drift_m", de, P["hover_drift_max_m"], de <= P["hover_drift_max_m"], "m")
+            td = len(rec.touchdowns) - n_td
+            _check(c, "touchdown_during_hold", td, P["touchdown_during_hold"], td <= P["touchdown_during_hold"])
+            for text in L["after_hover"]["then"]:
+                router.say(text)
+        done = _loop(r, mm, rec, 60.0, agent=agent, until=lambda: mm.mode == Mode.STANDING)
+        _check(c, "landing_completed", done, P["landing_completed"], done)
+        ok = all(ch["ok"] for ch in c.values())
+        ok_all &= ok
+        episodes[ep["name"]] = {"status": "pass" if ok else "fail", "reason": "; ".join(why + [reply]), "checks": c,
+                                "modes": [], "log": []}
+    c = {}
+    _touch_tilt(c, rec, P)
+    _safety(c, rec, P)
+    ok_all &= all(ch["ok"] for ch in c.values())
+    episodes["safety"] = {"status": "pass" if all(ch["ok"] for ch in c.values()) else "fail", "reason": "", "checks": c,
+                          "modes": rec.modes(), "log": [], "_trace": rec.trace_csv()}
+    return {"test": "landing_abort_hover_dev", "pass": bool(ok_all), "episodes": episodes}
+
+
+# ------------------------------------------------------------------ wind hold (flag wind_hold)
+def run_wind_hold(make_backend, T=None, seconds=None, extra_flags=None):
+    """mission_tests.yaml wind_hold_dev (committed before any run): a steady force on base_link (Gazebo: the
+    empty_wind world's ApplyLinkWrench; offline: the numpy model's wind set to the same drag force), take off, hold the
+    start point at alt_m for hold_s, land."""
+    T = T or load_tests()
+    W = T["wind_hold_dev"]
+    P = W["pass"]
+    cfg, flags, rcfg = load_all(**{"flight_enabled": True, "wind_hold": True, **(extra_flags or {})})
+    world = make_world(T)
+    sx, sy = W["start"]
+    r = make_backend(cfg, flags, rcfg, world, (sx, sy))
+    diag = {}
+    if hasattr(r, "offline"):                            # the same steady force as the Gazebo world, through the drag model
+        Pm = r.m.P
+        f = math.hypot(*W["force_n"][:2])
+        a, b = 0.5 * 1.225 * Pm.cda, Pm.lin_drag
+        v = (-b + math.sqrt(b * b + 4 * a * f)) / (2 * a) if a > 0 else f / b
+        r.m.wind[:2] = [v * W["force_n"][0] / f, v * W["force_n"][1] / f]
+        diag["offline_wind_mps"] = round(v, 3)
+    else:
+        diag["force"] = "empty_wind world, ApplyLinkWrench persistent on gurdy4::base_link"
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    mm.run(1.5) if hasattr(r, "offline") else _settle(r, mm)
+    rec = Recorder(mm, r)
+    c = {}
+    up = _airborne_at(r, mm, rec, W["alt_m"])
+    _check(c, "airborne", up, 1, up)
+    mm.hold_position(sx, sy, W["alt_m"])
+    errs, t = [], 0.0
+    while t < W["hold_s"]:
+        _loop(r, mm, rec, 0.05)
+        s = r.state()
+        errs.append((t, math.hypot(s.x - sx, s.y - sy)))
+        t += 0.05
+    wo = getattr(r, "_wo", None)                         # wind_hold's disturbance estimate: evidence the force acted
+    if wo is not None and getattr(wo, "d", None) is not None:
+        diag["wind_estimate"] = [round(float(x), 4) for x in list(wo.d)[:2]]
+    late = [e for tt, e in errs if tt >= W["hold_s"] - 10.0]
+    peak = [e for tt, e in errs if tt >= 3.0]
+    mean_late = sum(late) / len(late) if late else math.inf
+    _check(c, "hold_err_mean_m", mean_late, P["hold_err_mean_max_m"], mean_late <= P["hold_err_mean_max_m"], "m")
+    pk = max(peak or [math.inf])
+    _check(c, "hold_err_peak_m", pk, P["hold_err_peak_max_m"], pk <= P["hold_err_peak_max_m"], "m")
+    landed = bool(mm.land()) and _loop(r, mm, rec, 60.0, until=lambda: mm.mode == Mode.STANDING)
+    _check(c, "landed", landed, 1, landed)
+    _touch_tilt(c, rec, P)
+    _safety(c, rec, P)
+    ok = all(ch["ok"] for ch in c.values())
+    return {"test": "wind_hold_dev", "pass": ok, "diag": diag,
+            "episodes": {"wind": {"status": "pass" if ok else "fail", "reason": "", "checks": c, "modes": rec.modes(),
+                                  "log": [], "_trace": rec.trace_csv()}}}
+
+
+# ------------------------------------------------------------------ VLN fetch (flags vln + the claw flags)
+def run_vln_fetch(make_backend, T=None, seconds=None, extra_flags=None):
+    """mission_tests.yaml vln_fetch_dev (committed before any run): "fetch the small green box" through the VLN node on
+    lab4_air_fetch; graded with the claw mission's checks + the VLN reply."""
+    import json as _json
+    from gurdy4_flight.vln_node import GT, REPLY, RosTransport, VLNNode, manager_world, run_flags
+    from gurdy4_modes.world3d import World3D
+    T = T or load_tests()
+    V = T["vln_fetch_dev"]
+    P = V["pass"]
+    gt = _json.loads(GT[V["world"]].read_text())
+    cfg, flags, rcfg = load_all(**run_flags({**CLAW_FLAGS, **(extra_flags or {})}))
+    world = manager_world(gt)
+    w3 = World3D(gt, cfg, speeds=rcfg["speeds"])
+    o = V["object"]
+    start = tuple(V["start"])
+    r = make_backend(cfg, flags, rcfg, world, start, obj=o)
+    sess = getattr(r, "s", None)
+    rosnode = getattr(sess, "node", None)
+    if rosnode is not None:
+        tr = RosTransport(rosnode)
+    else:
+        import types
+        ln = LoopbackNode()
+        sys.modules.setdefault("std_msgs", types.ModuleType("std_msgs"))
+        sys.modules.setdefault("std_msgs.msg", types.SimpleNamespace(String=LoopbackNode.String))
+        tr = RosTransport(ln)
+    node = VLNNode(r, world, cfg, flags, rcfg, w3, tr, home=start,
+                   settle=(lambda rr, mm: mm.run(1.5)) if hasattr(r, "offline") else _settle)
+    mm = node.mm
+    rec = Recorder(mm, r)
+    c = {}
+    cmd = V["commands"][0]
+    tr.send_command(cmd["text"])
+    t, dt = 0.0, 0.05
+    secured_at_takeoff, landed_over, was_flying, t_sec = None, False, False, None
+    while t < P["command_time_max_s"]:
+        node.step(dt)
+        rec.sample(dt)
+        t += dt
+        s = r.state()
+        if not landed_over and any(math.hypot(a[0] - o["x"], a[1] - o["y"]) < 0.05 for a, _ in rec.landings):
+            landed_over = True
+        if landed_over and secured_at_takeoff is None and mm.mode == Mode.FLYING and not was_flying:
+            secured_at_takeoff = bool(s.holding and s.grip_confirmed)
+            t_sec = rec.t
+        was_flying = mm.mode == Mode.FLYING
+        hist = node.server.history
+        if hist and hist[0][1] != "STARTED":
+            break
+        if len(hist) >= 2 and mm.mode == Mode.STANDING:
+            break
+    codes = [h[1] for h in node.server.history]
+    _check(c, "completed", "DONE" in codes, 1, "DONE" in codes)
+    over = [math.hypot(b[0] - o["x"], b[1] - o["y"]) for a, b in rec.landings
+            if math.hypot(a[0] - o["x"], a[1] - o["y"]) < 0.05]
+    lo = over[0] if over else math.inf
+    _check(c, "landing_offset_over_object_m", lo, P["landing_offset_over_object_m"], lo <= P["landing_offset_over_object_m"], "m")
+    gtf = getattr(r, "gt_object_xy", None) or getattr(r, "object_xy", None)
+    oxy = gtf() if gtf else None
+    de = math.hypot(oxy[0] - start[0], oxy[1] - start[1]) if oxy else math.inf
+    _check(c, "delivered_err_m", de, P["delivered_err_m"], de <= P["delivered_err_m"], "m")
+    _check(c, "secured_before_takeoff", bool(secured_at_takeoff), P["secured_before_takeoff"], bool(secured_at_takeoff))
+    dropped = sum(1 for tt, oxy_, rxy in rec.obj_track
+                  if t_sec is not None and tt > t_sec and math.hypot(oxy_[0] - rxy[0], oxy_[1] - rxy[1]) > 0.08)
+    _check(c, "dropped_in_air", dropped, P["dropped_in_air"], dropped <= P["dropped_in_air"])
+    _check(c, "grip_force_max_n", rec.max_grip, P["grip_force_max_n"], rec.max_grip <= P["grip_force_max_n"] + 1e-9, "N")
+    _touch_tilt(c, rec, P)
+    _safety(c, rec, P)
+    ok = all(ch["ok"] for ch in c.values())
+    return {"test": "vln_fetch_dev", "pass": ok, "diag": {"replies": [h[2] for h in node.server.history]},
+            "episodes": {"vln_fetch": {"status": "pass" if ok else "fail", "reason": "; ".join(h[2] for h in node.server.history),
+                                       "checks": c, "modes": rec.modes(), "log": [], "_trace": rec.trace_csv()}}}
