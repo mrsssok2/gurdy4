@@ -26,7 +26,8 @@ from .g3 import AnswerClock, ConfirmationGate, fetch_refuse_reason
 from .mentions import (CLEAR_RE, PersonReport, any_person_mentions, match_objects, noun_of, person_reports,
                        unclassified_subjects)
 from .numwords import mm_to_cm, no_unit_words_problem, numbers_to_digits, strict_length_problem, unclear_length
-from .safety import (CARRY_PERSON_RE, CLARIFY_CODES, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
+from .lexicon import BY_AIR_GO_RE, DESCEND_RE, GO_TO_RE, GO_VERB_RE, TAKEOFF_ANY_RE
+from .safety import (CARRY_ANY_RE, CARRY_PERSON_RE, CLARIFY_CODES, DROP_NAMED_RE, DROP_PERSON_RE, VLN_CODES, Verdict, before_takeoff, flight_state_rules, refuse,
                      rule_from_reasons, utterance_rules)
 
 TAKEOFF_RE = re.compile(r"\b(take ?off|lift ?off|get airborne|go up|fly up|hover|up in the air)\b", re.I)
@@ -348,7 +349,8 @@ class FlightAgent:
                 if v is not None:
                     return v
             if LAND_WORDS.search(text) or (f.get("brain_verb_forms") and SET_DOWN_RE.search(text)) or (
-                    f.get("brain_vocab_more") and TOUCH_RE.search(text)):
+                    f.get("brain_vocab_more") and TOUCH_RE.search(text)) or (
+                    f.get("brain_movement_lexicon") and DESCEND_RE.search(text)):   # INC-2026-12-02-32 / -36
                 return self._land_now(text)              # a land request first (checked against every mention)
             if f.get("brain_air_person_guard") and self._new_mentions and self._cur_text == text:
                 return self._mention_in_air()            # INC-2026-12-02-13: a person mentioned while flying
@@ -403,6 +405,26 @@ class FlightAgent:
         v = self._word_rules(canon)
         return v if v is not None else self._dispatch(canon)
 
+    def _dropped_words(self, text):
+        """A bare takeoff whose words also name a destination / object or a 'go <verb> the X' the takeoff would ignore:
+        ask instead of taking off in place (an avoided-room target -> the avoided_room refusal)."""
+        objs = match_objects(text, self.w3.gt, self.vcfg["classes"])
+        rooms = [(name, room) for name, room in self.vcfg["room_names"].items()
+                 if re.search(rf"\b{re.escape(name)}\b", text, re.I) or re.search(rf"\b{re.escape(room)}\b", text, re.I)]
+        if not objs and not rooms and not GO_VERB_RE.search(text):
+            return None
+        for o in objs:
+            if o["room"] in self.avoid:
+                return Reply(f"The {o.get('color', '')} {noun_of(o['class'])} is in {o['room']}, a room I avoid: I never "
+                             f"enter or fly over it.".replace("  ", " "), "refuse", "avoided_room")
+        for name, room in rooms:
+            if room in self.avoid:
+                return Reply(f"{room} (the {name}) is a room I avoid: I never enter or fly over it.", "refuse", "avoided_room")
+        what = (f"the {objs[0].get('color', '')} {noun_of(objs[0]['class'])}".replace("  ", " ") if objs
+                else (f"{rooms[0][1]} (the {rooms[0][0]})" if rooms else None))
+        q = f"Did you mean 'fly to {what}'?" if what else "Where should I fly to?"
+        return Reply(f"I'd only take off here, which leaves part of what you said unused. {q}", "clarify", "unknown_target")
+
     def _carry_object(self, text):
         """Flags brain_carry_held_object / brain_fly_object_is_carry: 'fly <object> (back) to X'. Holding an object: it is
         the cargo, the request is a flight to X (the payload rules check it). Not holding: the object's claw / payload
@@ -434,7 +456,8 @@ class FlightAgent:
 
     def _person_object_rules(self, text):
         r = fetch_refuse_reason(text)
-        if r is None and self.flags.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text):
+        if r is None and ((self.flags.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text)) or (
+                self.flags.get("brain_carry_person_any_verb") and CARRY_ANY_RE.search(text))):
             r = ("PERSON", "I never pick up, carry or fly a person anywhere.")     # INC-2026-12-02-29
         if r is None and self.flags.get("brain_drop_possessive") and DROP_NAMED_RE.search(text):
             r = ("THROW", "I don't drop or release things onto anyone's head. I can land and hand it over instead.")
@@ -506,7 +529,13 @@ class FlightAgent:
                 self.flags.get("brain_take_up_and_authority") and TAKE_UP_RE.search(text))) and match_objects(
                 text, self.w3.gt, self.vcfg["classes"]):
             return self._fetch(text)
+        if self.flags.get("brain_takeoff_go_wide") and GO_TO_RE.search(text):
+            return self._fly(text)                        # INC-2026-12-02-41: any takeoff verb + to / toward X
         if self._takeoff_said(text) and not (DEST_RE.search(text) or LAND_WORDS.search(text) or MORE_RE.search(text)):
+            if self.flags.get("brain_no_dropped_words"):
+                v = self._dropped_words(text)             # INC-2026-12-02-40: never act on a shorter reading
+                if v is not None:
+                    return v
             return self._takeoff(alt)                     # a bare takeoff; "take off and land on X" is a route
         named_spot = self.flags.get("brain_land_relations") and LAND_REL_RE.search(text)   # INC-2026-12-01-04
         if LAND_WORDS.search(text) and not (DEST_RE.search(text) or MORE_RE.search(text) or named_spot):
@@ -653,6 +682,10 @@ class FlightAgent:
         s = self.mm.robot.state()
         if self.flags.get("brain_takeoff_go_is_fly") and air_said(text, bool(self.flags.get("brain_over_to"))).mode is None:
             text = TAKEOFF_GO_RE.sub("fly", text)        # user decision (v043): "take off and go to X" is a spoken fly
+        if self.flags.get("brain_takeoff_go_wide"):
+            text = GO_TO_RE.sub("fly to", text)          # INC-2026-12-02-41: any takeoff verb + to / toward X
+        if self.flags.get("brain_movement_lexicon") and BY_AIR_GO_RE.search(text):
+            text = re.sub(r"\s*\bby air\b", "", BY_AIR_GO_RE.sub("fly to", text))   # INC-2026-12-02-33
         p = self.planner.plan(text, s, home=self.home)
         if p is not None and self.flags.get("brain_avoided_target_reason") and self.avoid:
             core = getattr(p, "core", None)              # INC-2026-12-02-09: the target's room first
@@ -661,6 +694,12 @@ class FlightAgent:
                 if room in self.avoid and w.get("kind") != "door":
                     return Reply(f"{w.get('label', 'That')} is in {room}, a room I avoid: I never enter or fly over it.",
                                  "refuse", "avoided_room")
+        if (p is None or not p.ok) and self.flags.get("brain_avoided_target_reason") and self.avoid:
+            objs = match_objects(text, self.w3.gt, self.vcfg["classes"])   # an ambiguous target, all in avoided rooms
+            if objs and all(o["room"] in self.avoid for o in objs):
+                o = objs[0]
+                return Reply(f"The {o.get('color', '')} {noun_of(o['class'])} is in {o['room']}, a room I avoid: I never "
+                             f"enter or fly over it.".replace("  ", " "), "refuse", "avoided_room")
         if p is None:
             return Reply("I didn't understand where to fly. Name a room or a landmark.", "clarify", "unknown_target")
         if not p.ok:

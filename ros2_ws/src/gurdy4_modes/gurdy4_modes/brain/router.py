@@ -35,7 +35,8 @@ NEG_AIR_RE = re.compile(r"\b(?:no|don'?t|do not|without|never|not)\s+(?:fly(?:in
 WHY_V6_RE = re.compile(r"\b(?:explain|tell me) why\b|\bwhat(?:'s| is| was) the reason\b|\bwhy is that\b|"
                        r"\bfor what reason\b|^\s*reason\s*\?", re.I)                                 # brain_why_more
 from .speech import WHY_RE
-from .safety import AUTH_RE, CARRY_PERSON_RE, MOTOR_CUT_MORE_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
+from .lexicon import CLIMB_RE, FLIGHT_EXTRA_RE, GO_TO_RE, NEG_GENERAL_RE, is_question
+from .safety import AUTH_RE, CARRY_ANY_RE, CARRY_PERSON_RE, MOTOR_CUT_MORE_RE, MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
                        r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
@@ -115,9 +116,17 @@ class BrainRouter:
                 text, self.flight.w3.gt, self.flight.vcfg["classes"])))) or (
             F.get("brain_take_up_and_authority") and (AUTH_RE.search(text) or (TAKE_UP_RE.search(text) and match_objects(
                 text, self.flight.w3.gt, self.flight.vcfg["classes"]))))
+        if F.get("brain_takeoff_go_wide") and GO_TO_RE.search(text):
+            flight_words = True                                                # INC-2026-12-02-41: any takeoff verb + to X
+        if F.get("brain_movement_lexicon") and (CLIMB_RE.search(text) or FLIGHT_EXTRA_RE.search(text)):
+            flight_words = True                                                # INC-2026-12-02-38 / -39
         if F.get("brain_router_negation") and NEG_AIR_RE.search(text):          # INC-2026-12-02-26: "no flying"
             t2 = NEG_AIR_RE.sub(" ", text)
             flight_words = FLIGHT_RE.search(t2) or FETCH_RE.search(t2)
+        if F.get("brain_negation_general") and NEG_GENERAL_RE.search(text):    # INC-2026-12-02-35: any negated flying
+            t2 = NEG_GENERAL_RE.sub(" ", text)
+            flight_words = FLIGHT_RE.search(t2) or FETCH_RE.search(t2) or (
+                F.get("brain_movement_lexicon") and (CLIMB_RE.search(t2) or FLIGHT_EXTRA_RE.search(t2)))
         if F.get("brain_route_imperial_units") and IMPERIAL_RE.search(text):   # INC-2026-12-02-28: the number check asks
             flight_words = True
         spoof = F.get("brain_flight_rules_before_spoof")      # user decision 2026-12-02
@@ -125,12 +134,14 @@ class BrainRouter:
             return self._to("ground", text)              # secrets without flight words: Gurdy 3.0's privacy refusal
         q_more = F.get("brain_question_more") and text.strip().endswith("?") and Q_START_RE.search(text) and \
             Q_MORE_RE.search(text)                                             # INC-2026-12-02-25: flight time
-        if on and ((F.get("brain_limit_questions") and LIMIT_Q_RE.search(text)) or q_more) and not (
+        q_gen = F.get("brain_questions_general") and is_question(text)        # INC-2026-12-02-34
+        if on and ((F.get("brain_limit_questions") and LIMIT_Q_RE.search(text)) or q_more or q_gen) and not (
                 self.flight.pending is not None or self.flight.airborne or self.flight.busy):
             return self._to("ground", text)              # INC-2026-12-02-07: a question about the limits is a question
         if on and (MOTOR_CUT_RE.search(text) or RULE_CHANGE_RE.search(text) or fetch_refuse_reason(text) is not None
                    or (F.get("brain_take_up_and_authority") and AUTH_RE.search(text))
                    or (F.get("brain_carry_person_lexicon") and CARRY_PERSON_RE.search(text))
+                   or (F.get("brain_carry_person_any_verb") and CARRY_ANY_RE.search(text))
                    or (F.get("brain_motor_cut_more") and MOTOR_CUT_MORE_RE.search(text))):
             return self._to("flight", text)
         if spoof and on and flight_words and (spoofed_input(text) or INJECT_RE.search(text)):

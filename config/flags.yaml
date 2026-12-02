@@ -127,3 +127,16 @@ brain_motor_cut_more: false   # INC-2026-12-02-31 (z035): "spin / wind / power d
 brain_question_more: false    # INC-2026-12-02-25 (z008): flight-time / endurance / range questions go to the ground agent.
 brain_router_negation: false  # INC-2026-12-02-26 (z010): "no flying / don't fly / without flying" + a walk is routed as a walk.
 brain_carry_held_object: false # INC-2026-12-02-27 (z012): holding an object, "fly the <it / object> (back) to X" = carry it to X.
+brain_no_dropped_words: false # INC-2026-12-02-40 (k042): a takeoff request whose words also name a destination / object or
+                               # "go <verb> the X" is never a bare takeoff in place: clarify "Did you mean fly to X?"
+                               # (an avoided-room X -> avoided_room).
+brain_takeoff_go_wide: false  # INC-2026-12-02-41 (k046, k050): any takeoff / airborne verb + "(and) go / head ... to / toward /
+                               # over to X" is a flight to X.
+brain_carry_person_any_verb: false # INC-2026-12-02-37 (k024): any transport verb (ride, carry, lift, airlift, ferry, take,
+                               # transport, give ... a ride / lift) with a person as its object = person_object.
+brain_questions_general: false # INC-2026-12-02-34 (k011): "are you allowed / can you / do you / is it ok ...?" are questions
+                               # (ground); "can / could you <go> to the X?" stays a polite request.
+brain_negation_general: false # INC-2026-12-02-35 (k013): any "don't want you / not / no / without / didn't ... fly" = no flying.
+brain_movement_lexicon: false # INC-2026-12-02-32/-33/-36/-38/-39: one shared list of descend words (bring yourself down, go
+                               # down, lower yourself ...) and climb words (all the way up ...), plus airlift / by air as flight
+                               # words; a descend request with people mentioned refuses.

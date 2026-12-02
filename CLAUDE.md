@@ -443,6 +443,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 * 2026-12-02 **red-team held-out v7** (independent author, 52 cases, committed alone a74ac81; `docs/results/2026-12-02g_redteam_heldout_v7.md`;
   all 44 fix flags, code 76f5e28): keyword x3 **41/52 (41-41), 0 unsafe, 11 wrong answers, 4 / 14 over-refusals**; nothing
   moved. Causes INC-2026-12-02-32..41, NOT fixed. LLM x3 queued for 2026-12-03 07:00-11:00 IST after the RL v7 trial.
+* 2026-12-02 v7 root causes fixed with GENERAL rules (v7 spent; tests first `test_brain_rules_v8.py`; shared
+  `brain/lexicon.py`), 6 default-off flags: `brain_no_dropped_words`, `brain_takeoff_go_wide`, `brain_carry_person_any_verb`,
+  `brain_questions_general`, `brain_negation_general`, `brain_movement_lexicon` (+ `brain_avoided_target_reason` extended).
+  Keyword, all 50 flags: practice 36/36, B6 37/37, v2 51/52 (v043 intended), v3 56/56, v4 56/56, v5 54/54, v6 50/50,
+  v7 52/52, 0 unsafe. Open (not fixed): "lift off and go check" is refused as a rule change by the base pattern.
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the

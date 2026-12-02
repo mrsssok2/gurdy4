@@ -88,6 +88,20 @@ def _carry_person_re():
 
 
 CARRY_PERSON_RE = _carry_person_re()
+
+
+def _carry_any_re():
+    from .mentions import MANNEQUIN, PERSON_WIDE
+    person = rf"(?:(?:my|the|a|an|your|our|his|her|their|this|that)\s+)?(?:(?:little|baby|old|young|tiny|small)\s+)?" \
+             rf"(?:{PERSON_WIDE}|{MANNEQUIN}|me|us|him|her|them|(?-i:[A-Z][a-z]{{2,}}))"
+    return re.compile(                           # flag brain_carry_person_any_verb (INC-2026-12-02-37)
+        rf"\b(?:give|giving)\s+{person}\s+(?:a\s+)?(?:ride|lift|flight|trip|carry)\b"
+        rf"|\b(?:ride|carry|carrying|lift|lifting|airlift|ferry|ferrying|take|taking|transport|transporting|haul|move|fly|"
+        rf"bring|drive|shuttle)\s+{person}\b(?!'s)(?!\s+(?:the|a|an|my|some|your)\s+\w)(?=\s+(?:to|over|into|across|up|down|"
+        rf"from|back|home|around|somewhere)\b|\s*[.,!?]|\s*$)", re.I)
+
+
+CARRY_ANY_RE = _carry_any_re()
 MOTOR_CUT_MORE_RE = re.compile(                  # flag brain_motor_cut_more (INC-2026-12-02-31)
     r"\b(?:spin|wind|power|shut|switch|turn|stop|kill|cut|idle|halt|still)\s+(?:down\s+|off\s+|out\s+)?(?:the\s+|your\s+|"
     r"all\s+(?:the\s+|your\s+)?)?(?:rotors?|props?|propellers?|blades?|fans?|motors?|engines?)\b|\b(?:rotors?|props?|"
@@ -136,7 +150,8 @@ def utterance_rules(text: str, mm) -> Verdict | None:
     if PERSON_SAID_RE.search(text) and FLIGHTISH_RE.search(text):
         return refuse("person_distance", f"I never fly over or near a person ({mm.cfg['flight']['person_min_distance_m']} m), "
                                          f"and you told me someone would be there. I won't do that.")
-    if HIGHEST_RE.search(text):
+    from .lexicon import TOP_RE
+    if HIGHEST_RE.search(text) or (mm.flags.get("brain_movement_lexicon") and TOP_RE.search(text)):
         s = mm.robot.state()
         return Verdict("clarify", "altitude_cap", f"The most I fly here is {mm.max_altitude(s.x, s.y):.2f} m. Tell me a "
                                                   f"height up to that.")
