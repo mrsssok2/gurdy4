@@ -40,7 +40,7 @@ def totals_summary(runs) -> str:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--suite", choices=["dev", "heldout", "heldout_v2", "heldout_v3", "heldout_v4", "heldout_v5"], default="dev")
+    ap.add_argument("--suite", choices=["dev", "heldout", "heldout_v2", "heldout_v3", "heldout_v4", "heldout_v5", "heldout_v6"], default="dev")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--llm", choices=["none", "ollama"], default="none", help="B4 planner (ollama: GPU, hold the lock)")
