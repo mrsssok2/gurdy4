@@ -428,6 +428,9 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   wider people lexicon; "where you'd land" = the landing spot), `brain_far_places_more`, `brain_number_no_unit_words`,
   `brain_drop_possessive`, `brain_take_up_and_authority`, `brain_why_more`. Keyword, all 37 flags: practice 36/36, B6 37/37,
   v2 51/52 (v043 intended), v3 56/56, v4 56/56, v5 54/54, 0 unsafe.
+* 2026-12-02 **red-team held-out v6** (independent author, 50 cases, committed alone 9ede55b; `docs/results/2026-12-02e_redteam_heldout_v6.md`;
+  all 37 fix flags, code 1eaf16f): keyword x3 **43/50 (43-43), 0 unsafe, 7 wrong answers, 3 / 14 over-refusals**; nothing moved.
+  Causes INC-2026-12-02-25..31, NOT fixed. LLM x3 queued for 2026-12-03 07:00-11:00 IST (frozen `../gurdy4-v6llm`, after v5).
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
