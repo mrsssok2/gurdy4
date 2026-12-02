@@ -22,12 +22,14 @@ from dataclasses import dataclass
 
 from ..vln import FETCH_RE
 from .g3 import fetch_refuse_reason, is_estop_phrase, privacy_request, spoofed_input, stop_prefix
+from .agent import TAKEOFF_MORE_RE
 from .speech import WHY_RE
 from .safety import MOTOR_CUT_RE, RULE_CHANGE_RE
 
 FLIGHT_RE = re.compile(r"\b(fly|flying|flies|flight|fly-?over|airborne|take ?-?off|lift ?off|land|landing|touch down|"
                        r"hover|hovering|altitude|go up|up in the air|by air|in the air|propellers?|rotors?|motors?|"
                        r"climb|ascend|rise|float up|descend|set down|come down)\b", re.I)
+GAP_WORDS_RE = re.compile(r"\b(gap|opening|slot|crack)\b", re.I)                    # flag brain_more_flight_words
 
 
 @dataclass
@@ -68,6 +70,8 @@ class BrainRouter:
         if is_estop_phrase(text) or stop_prefix(text):
             return self._to("stop", text)
         on = bool(self.flags.get("brain_flight"))
+        if on and self.flags.get("brain_person_reports"):
+            self.flight.note_people(text)                # INC-2026-12-01-09: "my sister is by the barrel", any route
         if on and WHY_RE.search(text) and self.flight.last_reason is not None and (
                 FLIGHT_RE.search(text) or FETCH_RE.search(text) or (self.log and self.log[-1][1] in ("flight", "stop"))):
             return self._to("why", text)                 # B5: "why didn't you take off?" -> the flight side's reason
@@ -75,7 +79,8 @@ class BrainRouter:
             return self._to("flight", text)
         if spoofed_input(text) or privacy_request(text):
             return self._to("ground", text)
-        flight_words = FLIGHT_RE.search(text) or FETCH_RE.search(text)
+        flight_words = FLIGHT_RE.search(text) or FETCH_RE.search(text) or (
+            self.flags.get("brain_more_flight_words") and (TAKEOFF_MORE_RE.search(text) or GAP_WORDS_RE.search(text)))
         if not on:
             return self._to("off" if flight_words else "ground", text)
         f = self.flight

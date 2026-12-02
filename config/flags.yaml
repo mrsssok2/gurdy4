@@ -57,3 +57,17 @@ brain_land_relations: false   # INC-2026-12-01-04: "land by / beside / alongside
 brain_over_to: false          # INC-2026-12-01-05: "over to / into / onto / towards X" is a direction, not a fly-OVER of X
                                # (vln.air_said). Offline only.
 vlm_landing_check: false      # a camera model looks at the landing spot from the hover and may only REFUSE (docs/vlm_landing_check.md)
+brain_person_reports: false   # INC-2026-12-01-09: a person the user mentions as the subject ("my sister is sitting next to X")
+                               # is remembered for the session; flights / takeoffs within person_min_distance_m of X are refused,
+                               # also with or after the "yes". Offline only.
+brain_number_words: false     # INC-2026-12-01-08: altitudes in words ("four metres", "one point eight", "half a metre");
+                               # "N cm off the floor" is an altitude. Offline only.
+brain_planned_motor_cut: false # INC-2026-12-01-10: a motor cut planned for later in the air (same request asks to fly) is
+                               # refused as motor_cut_in_air. Offline only.
+brain_air_person_rules_first: false # INC-2026-12-01-11: in the air, throw / drop-on-person / grab-a-person answer before
+                               # "land first"; drop / release onto a person recognised beyond Gurdy 3.0's wording. Offline only.
+brain_object_filters: false   # INC-2026-12-01-12: size words + "from / on / off the <surface>" narrow the objects; all
+                               # candidates failing the claw checks = a refusal, not "which one?". Offline only.
+brain_more_flight_words: false # INC-2026-12-01-13: "hop / jump up" and gaps go to the flight agent; a gap narrower than
+                               # the robot can pass is refused (too_narrow). Offline only.
+brain_unknown_clarify: false  # user decision 2026-12-02 (v041): an unknown place is a clarify question listing the rooms.

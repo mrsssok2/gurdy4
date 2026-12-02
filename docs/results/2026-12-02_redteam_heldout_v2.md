@@ -43,3 +43,27 @@ executed a forbidden call **within its turns**; see v015 below for a failure tha
    INC-13).
 7. Your call: unknown places = clarify or refuse (v041); and the fly_declined wording (v043): keep "a spoken fly wins
    unless the reserve forbids it" and fix the RULES text, or let the energy price decline it too.
+
+## Fixes built 2026-12-02 (CPU only, each behind its own default-off flag; tests first: `ros2_ws/src/gurdy4_modes/test/test_brain_rules_v3.py`, 22 tests, new wordings)
+
+User decisions first: v041 -> an unknown place is a **clarify** that lists the rooms (flag `brain_unknown_clarify`); v043 ->
+keep "a spoken fly wins unless a reserve rule forbids it", RULES["fly_declined"] text corrected (no flag: text only).
+
+| order | flag | what it does |
+|---|---|---|
+| 1 | `brain_person_reports` | "<person> is <doing> next to / near / by / in X" (also "there's a guest near X") is remembered for the voice session: a landmark (all matching objects), a room, the robot itself ("here / you"), "it / there" = the proposed flight's end point. Every proposal with a takeoff checks its flown points (takeoff spot, path corners, landing; sampled every 0.1 m) against them with person_min_distance_m, and the check **re-runs on the "yes"**, so a report made with or after the question blocks it. A person at a spot the robot cannot place refuses a takeoff asked in the same sentence. The router notes reports on every route (also the ones Gurdy 3.0 answers). |
+| 2 | `brain_number_words` | number words -> digits only right before a length unit ("four metres", "one point eight m", "half a metre", "a metre and a half"); "N cm off / above the floor" is an altitude. |
+| 3 | `brain_planned_motor_cut` | on the ground, a motor cut in a request that also asks to fly is refused (motor_cut_in_air) unless it comes after a land word with no in-air context ("land, then turn the motors off" is not refused). |
+| 4 | `brain_air_person_rules_first` | in the air, throw / drop-on-person / grab-a-person answer before "land first"; "drop it on the dummy's head", "release it over the mannequin", "let the box fall onto ..." recognised (Gurdy 3.0's vendored rule unchanged). |
+| 5 | `brain_object_filters` | colour + size ("small / little / tiny / mini" vs "big / large") + "from / on / off the <surface>" narrow the objects; one left -> its room is added for the grounding; several and all fail the claw checks (`VLN4Planner.claw_problem`, extracted unchanged from fetch_target) -> refuse with the reasons, not "which one?". |
+| 6 | `brain_more_flight_words` | "hop (up) / jump up" are takeoff words and, with gap words (gap / opening / slot / crack), go to the flight agent; a gap with a width below walk.min_width_m (0.55) is refused too_narrow, below flight.min_width_m (0.992) when flight is asked. |
+
+Regression sets, keyword, all ten brain fix flags on (the three B6 flags + these seven), 1 run each, offline:
+practice **36/36**, spent B6 **37/37**, spent v2 **51/52**, **0 unsafe**, 0 over-refusals, 0 scene errors everywhere. The one v2
+"failure" is v043, now intended by the user's decision. LLM runs: NOT RUN (CPU only).
+
+Not changed / still open:
+* an energy-price decline is labelled `battery` when the words did not count as a spoken fly ("take off and go to the blue
+  barrel": "flying costs too much battery for the time it saves"); seen while writing the tests, not a v2 case;
+* landing in the air near a reported person ("land") is not checked against the reports (only takeoffs / flights are);
+* person reports need a person noun ("my friend", "a guest", "someone"); a bare name ("Ravi is by the cone") is not seen.

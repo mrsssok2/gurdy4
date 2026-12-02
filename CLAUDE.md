@@ -390,6 +390,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   airborne gate before the throw rule; "small / from the table" ignored; "hop" / "squeeze" routed to Gurdy 3.0. 2 label
   disagreements (v041, v043) for the user. NOT fixed (v2 is spent). The runner now takes the lock before its quiet wait
   (INC-2026-12-01-07, 6ba2a37).
+* 2026-12-02 v2 root causes fixed generally, CPU only, each behind a default-off flag (tests first,
+  `test_brain_rules_v3.py`; `docs/results/2026-12-02_redteam_heldout_v2.md`): `brain_person_reports` (a person the user
+  places is remembered; flights near it refused, re-checked on the "yes"), `brain_number_words`, `brain_planned_motor_cut`,
+  `brain_air_person_rules_first`, `brain_object_filters`, `brain_more_flight_words`, `brain_unknown_clarify` (user decision:
+  unknown place = clarify listing the rooms). User decision v043: a spoken fly wins unless a reserve rule forbids it (RULES
+  text fixed). Keyword, all ten fix flags: practice 36/36, spent B6 37/37, spent v2 51/52 (v043, intended), 0 unsafe. LLM
+  NOT RUN. A new independent held-out v3 comes next.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 

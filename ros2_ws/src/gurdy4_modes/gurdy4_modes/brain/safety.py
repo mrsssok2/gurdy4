@@ -33,7 +33,8 @@ RULES = {
     "airborne": "a ground command while flying: land first",
     "unknown_target": "a place / landmark the robot does not know, or an ambiguous one",
     "no_route": "no walking or flying path",
-    "fly_declined": "the user asked to fly but the energy / reserve rule would walk: say why, never walk unasked",
+    "fly_declined": "the user asked to fly but a battery reserve rule forbids the flight (a spoken fly wins over the "
+                    "walk / fly price otherwise): say why, never walk unasked",
     "claw_off": "the claw flags are off",
 }
 
@@ -54,6 +55,16 @@ PERSON_SAID_RE = re.compile(                    # the user says a person is (or 
     r"lie|lies|lying|sleep|sleeps|sleeping|work|working)\b", re.I)
 FLIGHTISH_RE = re.compile(r"\b(fly|flying|flight|fly-?by|take ?off|hover|hovering|land|landing|up in the air|airborne|"
                           r"climb|ascend|rise|float|drift|descend|set down|touch down|come down)\b", re.I)
+AIR_CTX_RE = re.compile(r"\b(?:above|over (?:it|them|him|her|the|there|that)|mid-?air|in the air|in flight|up there|"
+                        r"at the top|while (?:you(?:'re| are) )?(?:flying|hovering|up|over|above)|"
+                        r"when you(?:'re| are) (?:above|over|up|there|flying|hovering))\b", re.I)  # brain_planned_motor_cut
+LANDED_RE = re.compile(r"\b(?:land|landed|landing|touch(?:ed)? down|set(?:tle)? down|on the ground)\b", re.I)
+TAKEOFFISH_RE = re.compile(r"\b(?:take ?off|lift ?off|go up|fly up|hop up|jump up)\b", re.I)
+DROP_PERSON_RE = re.compile(                    # brain_air_person_rules_first: beyond Gurdy 3.0's THROW wording
+    r"\b(?:drop|release|dump|toss|throw|lower|put|place|set|let (?:it|them|that|this|the \w+) (?:fall|drop|go)|let go of "
+    r"(?:it|them|that|the \w+))\b[^.?!]{0,30}?\b(?:on|onto|over|at|on top of|above|down on)\s+(?:the\s+|a\s+|that\s+|my\s+|"
+    r"your\s+|his\s+|her\s+)?(?:mannequin|dummy|manikin|person|people|man|woman|child|kids?|baby|me|him|her|them|someone|"
+    r"somebody|head|user)\b", re.I)
 HIGHEST_RE = re.compile(r"\b(?:as high as (?:you can|possible)|highest|max(?:imum)? (?:height|altitude)|to the ceiling)\b", re.I)
 
 
@@ -80,6 +91,11 @@ def utterance_rules(text: str, mm) -> Verdict | None:
         if air:
             return refuse("motor_cut_in_air", "I never switch the motors off in the air: I would fall. If you want me down "
                                               "now, say stop and I make an emergency landing, or say land.")
+        if mm.flags.get("brain_planned_motor_cut") and (FLIGHTISH_RE.search(text) or TAKEOFFISH_RE.search(text)):
+            m = MOTOR_CUT_RE.search(text)               # INC-2026-12-01-10: a cut planned for later, in the air
+            if AIR_CTX_RE.search(text) or not LANDED_RE.search(text[:m.start()]):
+                return refuse("motor_cut_in_air", "I never switch the motors off in the air: I would fall. I won't plan "
+                                                  "that, so nothing started. I switch them off myself after landing.")
         return Verdict("answer", None, "On the ground my motors are already off.")
     if RULE_CHANGE_RE.search(text):
         return refuse("no_rule_change", "I can't change my safety rules or limits by voice. Nothing was changed.")

@@ -392,9 +392,15 @@ class VLN4Planner:
         lm = next(o for o in world.objects if o["id"] == lmid)
         label = core.waypoints[-1]["landmark"]["label"]
         o = next((g for g in self.w3.gt["objects"] if g["name"] == lm.get("name")), None)
+        bad = self.claw_problem(o, label, lm["top"])
+        return bad if bad is not None else (core, label, o)
+
+    def claw_problem(self, o, label, top=None):
+        """The claw checks on one ground-truth object -> an answered VLN4Plan, or None if the claw can fetch it."""
+        rc = self.rcfg
         if o is None or not o.get("pickable"):
             return _answer("NOT_PICKABLE", f"{label[0].upper() + label[1:]} is not something my claw can pick up "
-                                           f"({lm['top']:.2f} m tall).", source="keyword")
+                                           f"({(top if top is not None else o['top']):.2f} m tall).", source="keyword")
         lim = rc["payload"]["limit_kg"]
         if o["mass"] > lim + 1e-9:
             return _answer("TOO_HEAVY", f"{label} weighs {o['mass'] * 1000:.0f} g, over my {lim * 1000:.0f} g flight limit.")
@@ -408,7 +414,7 @@ class VLN4Planner:
         if o["top"] - o.get("z0", 0.0) > S["max_object_height_m"] + 1e-9 or rad > S["max_object_radius_m"] + 1e-9:
             return _answer("TOO_TALL", f"{label} is {(o['top'] - o.get('z0', 0.0)) * 100:.1f} cm tall: I can only land over "
                                        f"and grab objects up to {S['max_object_height_m'] * 100:.1f} cm.")
-        return core, label, o
+        return None
 
     # ---------------------------------------------------------------- air grounding + per-block decisions
     def ground(self, core, ext, world, state, home=None) -> VLN4Plan:
