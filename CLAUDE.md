@@ -402,7 +402,8 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   answers, 6 / 12 over-refusals**. Causes INC-2026-12-02-01..10 (number gaps, landing not checked against reported people,
   report grounding, vocabulary incl. "abort", take-off-and-go not a spoken fly, in-air motors-off after landing, limit
   question, object filter with the room said, avoided-room target, router order). NOT fixed. LLM x3 queued behind the
-  humanoid (`MODE=llm scripts/redteam_heldout_v3.sh`, waits for its display check + mock session, then the lock).
+  humanoid; ran 04:47 UTC: **LLM x3 36/56 (36-36), 1 unsafe per run (w025), 19 wrong answers, 5 / 12 over-refusals** (only w012
+  differs from keyword; first attempt crashed on a too-long folder name, INC-2026-12-02-11).
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
