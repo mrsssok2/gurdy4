@@ -94,14 +94,22 @@ def run_vla_demos(make_backend, T=None, seconds=None, extra_flags=None, out_dir=
     n = 2 if offline else int(os.environ.get("VLA_N", "10"))
     seed0 = int(os.environ.get("VLA_SEED0", "0"))
     root = Path(out_dir or ".") / ("episodes_offline" if offline else "episodes")
-    dirs = [record_episode(make_backend, seed0 + k, root, k, extra_flags=extra_flags) for k in range(n)]
+    deadline = float(os.environ.get("VLA_DEADLINE") or 0) or None      # epoch s: no episode starts unless it can end first
+    est = float(os.environ.get("VLA_EP_EST_S", "120"))
+    dirs, stopped = [], False
+    for k in range(n):
+        if deadline is not None and time.time() + est > deadline:
+            stopped = True
+            break
+        dirs.append(record_episode(make_backend, seed0 + k, root, k, extra_flags=extra_flags))
     import json
     metas = [json.loads((d / "meta.json").read_text()) for d in dirs]
-    v = R.smoke_verdict(root)
-    ok = v["pass"] if n >= 10 else all(m["frames"] >= 10 and m["outcome"] != "error" for m in metas)
+    v = R.smoke_verdict(root) if root.exists() else {"pass": False, "successes": 0}
+    ok = bool(metas) and (v["pass"] if n >= 10 else all(m["frames"] >= 10 and m["outcome"] != "error" for m in metas))
     c = {"episodes": {"value": len(metas), "threshold": n, "ok": len(metas) == n, "unit": ""},
          "successes": {"value": v["successes"], "threshold": R.SMOKE_MIN_SUCCESS if n >= 10 else 0, "ok": ok, "unit": ""}}
-    return {"test": "vla_demos", "pass": bool(ok), "diag": {"smoke": v, "outcomes": [m["outcome"] for m in metas]},
+    return {"test": "vla_demos", "pass": bool(ok), "diag": {"smoke": v, "outcomes": [m["outcome"] for m in metas],
+                                                         "stopped_by_deadline": stopped},
             "episodes": {"vla": {"status": "done", "reason": "", "checks": c, "modes": [], "log": []}}}
 
 

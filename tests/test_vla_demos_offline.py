@@ -25,3 +25,12 @@ def test_two_offline_demos_record_the_grasp_window_only(tmp_path):
         assert min(dt) > 0.099 and max(dt) < 0.151                                      # 10 Hz in sim time
     rep = X.selection_report([tmp_path])
     assert rep["recorded"] == 2 and rep["selected"] == rep["success"]
+
+
+def test_deadline_stops_new_episodes(tmp_path, monkeypatch):
+    """VLA_DEADLINE (epoch s): no episode starts unless it can end before it (estimate VLA_EP_EST_S, default 120 s)."""
+    import time
+    from gurdy4_flight.vla_demos import run_vla_demos
+    monkeypatch.setenv("VLA_DEADLINE", str(time.time() + 30))
+    res = run_vla_demos(offline_backend, out_dir=tmp_path)
+    assert res["diag"]["outcomes"] == [] and res["diag"]["stopped_by_deadline"] is True and res["pass"] is False
