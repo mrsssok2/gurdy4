@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh).
-# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch> <out dir>
+# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames> <out dir>
 set -uo pipefail
 MISSION="$1"; OUT="$2"
 cd /home/ubuntu/gurdy4
@@ -30,9 +30,10 @@ WORLD=empty
 [ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
 [ "$MISSION" = "brain" ] && WORLD=lab4_air_fetch            # box_fetch is in the world file (own /box/odom)
 [ "$MISSION" = "landing" ] && WORLD=lab4_air_landing        # lab4_air + hazards NOT in the map (mission_tests.yaml)
+[ "$MISSION" = "vlm_frames" ] && WORLD=lab4_air_frames      # held-out VLM frames (mission_tests.yaml vlm_frames_heldout)
 [ "$MISSION" = "vln_fetch" ] && WORLD=lab4_air_fetch        # box_fetch is in the world file
 [ "$MISSION" = "wind" ] && WORLD=empty_wind                 # empty + ApplyLinkWrench (the force is published below)
-case "$WORLD" in empty|empty_wind|lab4_air|lab4_air_fetch|lab4_air_landing) ;; *) step "unknown world $WORLD"; exit 2;; esac
+case "$WORLD" in empty|empty_wind|lab4_air|lab4_air_fetch|lab4_air_landing|lab4_air_frames) ;; *) step "unknown world $WORLD"; exit 2;; esac
 # our worlds by their installed path (INC-2026-12-01-02: a bare "lab4_air.sdf" is not on GZ_SIM_RESOURCE_PATH, gz exits 255
 # "Unable to find or download file"); empty.sdf is gz's own. The SDF <world name> equals the file name (set_pose service).
 WFILE=empty.sdf

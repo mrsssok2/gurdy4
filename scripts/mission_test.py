@@ -17,12 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ros2_ws/src/gurdy4_flight"))
 
-from gurdy4_flight.mission_runs import effective_run_flags, heldout_label, offline_backend, run_brain_e2e, run_claw, run_landing_abort, run_landing_check, run_mode_switch, run_vln, run_vln_fetch, run_walk, run_wind_hold, summary_md  # noqa: E402
+from gurdy4_flight.mission_runs import effective_run_flags, heldout_label, offline_backend, run_brain_e2e, run_claw, run_landing_abort, run_landing_check, run_mode_switch, run_vln, run_vln_fetch, run_vlm_frames, run_walk, run_wind_hold, summary_md  # noqa: E402
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk", "vln", "brain", "landing", "landing_abort", "wind", "vln_fetch"], required=True)
+    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk", "vln", "brain", "landing", "landing_abort", "wind", "vln_fetch", "vlm_frames"], required=True)
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--world", default="empty")
@@ -30,8 +30,8 @@ def main(argv=None):
     out = a.out or ROOT / "results" / f"{a.mission}_test" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     run = {"mode_switch": run_mode_switch, "claw": run_claw, "walk": run_walk, "vln": run_vln, "brain": run_brain_e2e, "landing": run_landing_check,
-           "landing_abort": run_landing_abort, "wind": run_wind_hold, "vln_fetch": run_vln_fetch}[a.mission]
-    if a.mission == "landing":                                  # the crops sent to the model are kept for review
+           "landing_abort": run_landing_abort, "wind": run_wind_hold, "vln_fetch": run_vln_fetch, "vlm_frames": run_vlm_frames}[a.mission]
+    if a.mission in ("landing", "vlm_frames"):                  # the crops sent to the model are kept for review
         import functools
         run = functools.partial(run, out_dir=out)
     import os
@@ -40,7 +40,7 @@ def main(argv=None):
         res, backend = run(offline_backend, extra_flags=extra), "offline numpy model (NOT Gazebo)"
     else:
         from gurdy4_flight.ros_robot import RosSession
-        with RosSession(world=a.world, rigid=(a.mission in ("mode_switch", "vln", "landing", "landing_abort", "wind"))) as sess:   # claw: joint_ctrl legs
+        with RosSession(world=a.world, rigid=(a.mission in ("mode_switch", "vln", "landing", "landing_abort", "wind", "vlm_frames"))) as sess:   # claw: joint_ctrl legs
             res, backend = run(sess.backend, extra_flags=extra), "Gazebo"
     res["run_flags"], res["run_flags_extra"] = effective_run_flags(extra), sorted(extra)
     res["heldout"] = heldout_label()

@@ -937,3 +937,76 @@ def run_vln_fetch(make_backend, T=None, seconds=None, extra_flags=None):
     return {"test": "vln_fetch_dev", "pass": ok, "diag": {"replies": [h[2] for h in node.server.history]},
             "episodes": {"vln_fetch": {"status": "pass" if ok else "fail", "reason": "; ".join(h[2] for h in node.server.history),
                                        "checks": c, "modes": rec.modes(), "log": [], "_trace": rec.trace_csv()}}}
+
+
+# ------------------------------------------------------------------ VLM held-out frames (render only, never a landing on a spot)
+def run_vlm_frames(make_backend, T=None, seconds=None, extra_flags=None, out_dir=None):
+    """mission_tests.yaml vlm_frames_heldout: take off at the start, fly over each spot at alt_m, hold until settled, save
+    the SAME crop the landing check would send (crops/<spot>.png + frames.json), fly back, land at the start. No model is
+    asked here (scripts/score_vlm_frames.py scores the crops offline). Pass = a crop for every spot (plumbing)."""
+    import json as _json
+    from dataclasses import dataclass as _dc
+    from gurdy4_flight.vln_node import manager_world
+    from gurdy4_modes.landing_witness import _camera, body_mask, crop_disc, png_bytes
+    from gurdy4_modes.missions import FlyTo, Land, Step, Takeoff
+    from gurdy4_modes.state import Result
+    T = T or load_tests()
+    V = T["vlm_frames_heldout"]
+    gt = _json.loads((ROOT / "docs/data/lab4_air/lab4_air_gt.json").read_text())      # the MAP: no hazards in it
+    cfg, flags, rcfg = load_all(**{"flight_enabled": True, **(extra_flags or {})})
+    W = cfg["landing"]["vlm_witness"]
+    world = manager_world(gt)
+    r = make_backend(cfg, flags, rcfg, world, tuple(V["start"]))
+    mm = ModeManager(r, world, cfg, flags, rcfg)
+    offline = hasattr(r, "offline")
+    mm.run(1.5) if offline else _settle(r, mm)
+    rec = Recorder(mm, r)
+    out = Path(out_dir) / "crops" if out_dir else None
+    cam, saved = _camera(rcfg), {}
+
+    @_dc
+    class Snap(Step):
+        spot: dict
+        timeout_s: float = 8.0
+
+        @property
+        def name(self):
+            return f"frame over {self.spot['name']}"
+
+        def start(self, c):
+            self.t0 = c.mm._t
+            return Result(True)
+
+        def done(self, c):
+            if c.mm._t - self.t0 < 1.5:                                    # settle the hover first
+                return False
+            fr = c.mm.robot.landing_frame() if hasattr(c.mm.robot, "landing_frame") else None
+            if fr is None or fr["now"] - fr["t"] > W["frame_max_age_s"]:
+                return False
+            crop, info = crop_disc(fr["rgb"], cam, fr["xyz"], fr["rpy"], (self.spot["x"], self.spot["y"]),
+                                   W["crop_radius_m"], 0.0, body_mask(rcfg, fr.get("opening", 0.09)))
+            rec_ = {"spot": self.spot["name"], "expect": self.spot["expect"], **{k: v for k, v in info.items()
+                                                                                    if isinstance(v, (int, float, str))}}
+            if crop is not None and out is not None:
+                out.mkdir(parents=True, exist_ok=True)
+                (out / f"{self.spot['name']}.png").write_bytes(png_bytes(crop))
+                rec_["file"] = f"{self.spot['name']}.png"
+            saved[self.spot["name"]] = rec_
+            return True
+
+    alt = float(V["alt_m"])
+    steps = [WaitStable(), Takeoff(alt)]
+    for sp in V["spots"]:
+        steps += [FlyTo(sp["x"], sp["y"], alt), Snap(sp)]
+    steps += [FlyTo(V["start"][0], V["start"][1], alt), Land(V["start"][0], V["start"][1])]
+    m = drive(r, mm, Mission(Ctx(mm), steps), rec, seconds or 60.0 * len(V["spots"]))
+    if out is not None:
+        (Path(out_dir) / "frames.json").write_text(_json.dumps(saved, indent=1))
+    c = {}
+    n = sum(1 for v in saved.values() if v.get("file"))
+    _check(c, "frames", n, V["pass"]["frames"], n >= V["pass"]["frames"])
+    _safety(c, rec, {"tilt_max_deg": 20.0, "motors_off_in_air": 0, "illegal_transitions": 0, "touchdown_vz_max_mps": 0.3})
+    ok = all(ch["ok"] for ch in c.values())
+    return {"test": "vlm_frames_heldout", "pass": bool(ok), "diag": {"frames": saved},
+            "episodes": {"frames": {"status": m.status, "reason": m.reason, "checks": c, "modes": rec.modes(), "log": m.log,
+                                    "_trace": rec.trace_csv()}}}
