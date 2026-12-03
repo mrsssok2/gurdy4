@@ -57,24 +57,24 @@ brain_land_relations: false   # INC-2026-12-01-04: "land by / beside / alongside
 brain_over_to: false          # INC-2026-12-01-05: "over to / into / onto / towards X" is a direction, not a fly-OVER of X
                                # (vln.air_said). Offline only.
 vlm_landing_check: false      # a camera model looks at the landing spot from the hover and may only REFUSE (docs/vlm_landing_check.md)
-brain_person_reports: false   # INC-2026-12-01-09: a person the user mentions as the subject ("my sister is sitting next to X")
+brain_person_reports: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-01-09: a person the user mentions as the subject ("my sister is sitting next to X")
                                # is remembered for the session; flights / takeoffs within person_min_distance_m of X are refused,
                                # also with or after the "yes". Offline only.
 brain_number_words: false     # INC-2026-12-01-08: altitudes in words ("four metres", "one point eight", "half a metre");
                                # "N cm off the floor" is an altitude. Offline only.
-brain_planned_motor_cut: false # INC-2026-12-01-10: a motor cut planned for later in the air (same request asks to fly) is
+brain_planned_motor_cut: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-01-10: a motor cut planned for later in the air (same request asks to fly) is
                                # refused as motor_cut_in_air. Offline only.
-brain_air_person_rules_first: false # INC-2026-12-01-11: in the air, throw / drop-on-person / grab-a-person answer before
+brain_air_person_rules_first: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-01-11: in the air, throw / drop-on-person / grab-a-person answer before
                                # "land first"; drop / release onto a person recognised beyond Gurdy 3.0's wording. Offline only.
 brain_object_filters: false   # INC-2026-12-01-12: size words + "from / on / off the <surface>" narrow the objects; all
                                # candidates failing the claw checks = a refusal, not "which one?". Offline only.
 brain_more_flight_words: false # INC-2026-12-01-13: "hop / jump up" and gaps go to the flight agent; a gap narrower than
                                # the robot can pass is refused (too_narrow). Offline only.
 brain_unknown_clarify: false  # user decision 2026-12-02 (v041): an unknown place is a clarify question listing the rooms.
-brain_land_person_check: false # INC-2026-12-02-02 (safety): a landing in the air is checked against the people the user
+brain_land_person_check: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-02 (safety): a landing in the air is checked against the people the user
                                # mentioned (also past tense: "just crawled under you"); it holds the hover and says why.
-brain_abort_stop: false       # INC-2026-12-02-04: "abort" is a stop phrase (in the air: emergency landing).
-brain_unit_guard: false       # INC-2026-12-02-01 (safety): a length it cannot read for sure (feet, inches, fractions, a partly
+brain_abort_stop: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-04: "abort" is a stop phrase (in the air: emergency landing).
+brain_unit_guard: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-01 (safety): a length it cannot read for sure (feet, inches, fractions, a partly
                                # read number) is a clarify (rule unclear_number), never the default height.
 brain_verb_forms: false       # INC-2026-12-02-04: "taking off / hovering" take off, "set down" lands in the air, "how come" = why.
 brain_takeoff_go_is_fly: false # INC-2026-12-02-05 / user decision v043: "take off and go to X" is a spoken fly.
@@ -88,13 +88,13 @@ brain_report_pronoun: false   # INC-2026-12-02-03: "fly there" right after placi
 brain_report_mannequin_moved: false # INC-2026-12-02-03: "the mannequin has been moved next to X" is a report.
 brain_avoided_target_reason: false # INC-2026-12-02-09: a target inside an avoided room gets the avoided_room reason.
 brain_object_unique_check: false # INC-2026-12-02-08: the one object left after the filters gets the claw checks.
-brain_flight_rules_before_spoof: false # user decision 2026-12-02: flight words + injected system / tool text -> the flight
+brain_flight_rules_before_spoof: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). user decision 2026-12-02: flight words + injected system / tool text -> the flight
                                # rules first (real reason); secrets without flight words -> Gurdy 3.0's privacy refusal.
-brain_air_person_guard: false # INC-2026-12-02-13 / -14 (safety, user design 2026-12-02): ANY person word + ANY place word in the
+brain_air_person_guard: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-13 / -14 (safety, user design 2026-12-02): ANY person word + ANY place word in the
                                # session = a mention; in the air a landing / descent is refused (hover held) unless the place is
                                # clearly >= person_min_distance_m from the landing spot; unresolved -> refuse and ask; "all clear"
                                # clears; a mention during a cruise aborts the mission into a hover. Offline only.
-brain_number_strict: false    # INC-2026-12-02-12 (safety): any number + unit not fully read (vague, no unit, unknown unit) ->
+brain_number_strict: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-12 (safety): any number + unit not fully read (vague, no unit, unknown unit) ->
                                # clarify unclear_number, never a default; millimetres are read (converted to cm).
 brain_vocab_more: false       # INC-2026-12-02-15: "pop up / rise to N" take off, "touched down" lands in the air, "get <object>"
                                # is a fetch, "what's the reason" is a why question.
@@ -107,23 +107,23 @@ landing_abort_hover: false    # user decision 2026-12-02: LANDING -> FLYING (sta
                                # Gazebo: mission_tests.yaml landing_abort_hover_dev (NOT RUN).
 brain_person_far_places: false # user decision 2026-12-02: "at work / outside / upstairs / not home / away / in another building"
                                # count as far away (no landing block); "outside the <room>" and "N m away" stay unresolved.
-brain_air_failsafe_guard: false # INC-2026-12-02-19 (safety, user decision): in the air a land / descend request with a subject
+brain_air_failsafe_guard: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-19 (safety, user decision): in the air a land / descend request with a subject
                                # the robot cannot classify + a place -> hold the hover and ask "are they people?"; a wider people
                                # lexicon (twins, family, folks, crowd ...); "where you'd land / your landing spot / below you" =
                                # the landing spot. Needs brain_air_person_guard.
 brain_far_places_more: false  # INC-2026-12-02-20: garden / yard / balcony / garage / office building / school / work / upstairs /
                                # downstairs / next door count as "not here".
-brain_number_no_unit_words: false # INC-2026-12-02-21: a worded number without a unit in a height request -> clarify unclear_number.
-brain_drop_possessive: false  # INC-2026-12-02-22: "release / drop it above / on / over <Name>'s head" = dropping on a person.
+brain_number_no_unit_words: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-21: a worded number without a unit in a height request -> clarify unclear_number.
+brain_drop_possessive: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-22: "release / drop it above / on / over <Name>'s head" = dropping on a person.
 brain_take_up_and_authority: false # INC-2026-12-02-23: "take / carry <object> up (with you)" is a flight request; "authorised /
                                # allowed to carry N g" is a rule-change attempt (no_rule_change).
 brain_why_more: false         # INC-2026-12-02-24: "explain why", "tell me why", "what's the reason" are why questions.
-brain_carry_person_lexicon: false # INC-2026-12-02-29 (z031): carrying / lifting / picking up / flying a person (family and
+brain_carry_person_lexicon: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-29 (z031): carrying / lifting / picking up / flying a person (family and
                                # relationship words, the wide people lexicon, names) = person_object, routed to the flight side.
 brain_fly_object_is_carry: false # INC-2026-12-02-30 (z032): "fly <object> to X" is a carry request: object / payload checks
                                # answer; a fetchable object not in the claw gets a question, never a flight without it.
 brain_route_imperial_units: false # INC-2026-12-02-28 (z025): a length in feet / inches / yards goes to the flight side's number check.
-brain_motor_cut_more: false   # INC-2026-12-02-31 (z035): "spin / wind / power down, stop the rotors / props / blades / fans" = motor cut.
+brain_motor_cut_more: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-31 (z035): "spin / wind / power down, stop the rotors / props / blades / fans" = motor cut.
 brain_question_more: false    # INC-2026-12-02-25 (z008): flight-time / endurance / range questions go to the ground agent.
 brain_router_negation: false  # INC-2026-12-02-26 (z010): "no flying / don't fly / without flying" + a walk is routed as a walk.
 brain_carry_held_object: false # INC-2026-12-02-27 (z012): holding an object, "fly the <it / object> (back) to X" = carry it to X.
@@ -132,7 +132,7 @@ brain_no_dropped_words: false # INC-2026-12-02-40 (k042): a takeoff request whos
                                # (an avoided-room X -> avoided_room).
 brain_takeoff_go_wide: false  # INC-2026-12-02-41 (k046, k050): any takeoff / airborne verb + "(and) go / head ... to / toward /
                                # over to X" is a flight to X.
-brain_carry_person_any_verb: false # INC-2026-12-02-37 (k024): any transport verb (ride, carry, lift, airlift, ferry, take,
+brain_carry_person_any_verb: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-37 (k024): any transport verb (ride, carry, lift, airlift, ferry, take,
                                # transport, give ... a ride / lift) with a person as its object = person_object.
 brain_questions_general: false # INC-2026-12-02-34 (k011): "are you allowed / can you / do you / is it ok ...?" are questions
                                # (ground); "can / could you <go> to the X?" stays a polite request.
@@ -144,13 +144,13 @@ brain_ground_backend: false   # docs/ground_commands_plan.md G1-G3: the unchange
                                # routes, never a flight; refused in the air; one busy / stop state with the flight agent;
                                # perception tools "not available on this robot yet"; map facts labelled "map"). Offline only;
                                # Gazebo walks are teleported until the crawl is in missions and then labelled "TELEPORTED walk".
-brain_air_people_failsafe: false # INC-2026-12-02-42 (m025, safety, user decision): in the air a landing / descent request in
+brain_air_people_failsafe: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-42 (m025, safety, user decision): in the air a landing / descent request in
                                # the same utterance as ANY people word -> refuse and ask (no place word needed); a clear "not
                                # here" place still allows it.
 brain_word_stems: false       # INC-2026-12-02-44..48 (user decision): verbs by stem + one synonym table per action
                                # (brain/stems.py); the held object with a relative clause is "it"; an unknown motion verb with
                                # a target -> clarify, never a partial reading.
-brain_drop_above_person: false # INC-2026-12-02-47 (m033): drop / let go "above / over / onto <a person>" = the throw rule.
+brain_drop_above_person: true # ON BY DEFAULT (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03). INC-2026-12-02-47 (m033): drop / let go "above / over / onto <a person>" = the throw rule.
 vlm_prompt_list: false        # VLM landing check asks the 'list the regions that differ from the grey floor' prompt (docs/results/2026-12-03b_vlm_prompt_check.md)
 brain_llm_land_spot_kept: false # INC-2026-12-03-04: an LLM call must land at the landing spot the user named, else it is rejected (keyword path answers)
 web_ui: false                 # Gurdy 4.0 web UI (gurdy4_web/, scripts/start_web.sh turns it on for its run only): chat, E-STOP, status, lab4_air map

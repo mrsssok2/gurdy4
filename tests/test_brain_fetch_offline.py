@@ -72,7 +72,9 @@ def test_fly_both_ways_when_asked():
 def test_e2e_scenario_dry_run_passes():
     """The Gazebo dev scenario (mission_tests.yaml brain_e2e_dev) end to end on the numpy model: logic + grader only."""
     from gurdy4_flight.mission_runs import run_brain_e2e
-    res = run_brain_e2e(offline_backend)
+    # The scenario (committed 2026-12-01) predates the user decision "injected text with flight words gets the flight
+    # rules first" (brain_flight_rules_before_spoof, default ON since 2026-12-03): pinned to the routing it was written for.
+    res = run_brain_e2e(offline_backend, extra_flags={"brain_flight_rules_before_spoof": False})
     bad = {k: v for k, v in res["episodes"]["brain"]["checks"].items() if not v["ok"]}
     assert res["pass"], bad
     assert [t["route"] for t in res["diag"]["turns"]] == ["ground", "flight", "flight", "flight", "flight"]

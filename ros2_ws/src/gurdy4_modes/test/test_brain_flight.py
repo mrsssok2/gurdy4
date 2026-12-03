@@ -29,13 +29,23 @@ def w3():
     return World3D.from_gt(GT, cfg, speeds=rcfg["speeds"])
 
 
+BRAIN_DEFAULT_ON = ("brain_air_person_guard", "brain_air_people_failsafe", "brain_air_failsafe_guard",
+                    "brain_land_person_check", "brain_unit_guard", "brain_number_strict", "brain_number_no_unit_words",
+                    "brain_planned_motor_cut", "brain_motor_cut_more", "brain_abort_stop", "brain_air_person_rules_first",
+                    "brain_drop_possessive", "brain_drop_above_person", "brain_carry_person_lexicon",
+                    "brain_carry_person_any_verb", "brain_flight_rules_before_spoof", "brain_person_reports")
+
+
 class Rig:
     """MockRobot + ModeManager + FlightAgent + router; ground = a recording stub (the real Gurdy 3.0 agent is tested
     separately: test_ground_route_reaches_the_unchanged_gurdy3_agent)."""
 
     def __init__(self, w3, xy=(0.0, 0.0), battery=100.0, avoid=(), ground=None, **flags):
         from test_vln import mock_world
-        self.cfg, self.f, self.rcfg = load_all(**{**ON, **flags})
+        # unit tests test each brain flag on its own: the brain flags that are ON BY DEFAULT since 2026-12-03 (the v9
+        # safety tier) start OFF here unless a test asks for them; the default set is covered by the spent-set regression
+        iso = {k: False for k in BRAIN_DEFAULT_ON}
+        self.cfg, self.f, self.rcfg = load_all(**{**iso, **ON, **flags})
         self.r = MockRobot(self.rcfg, x=xy[0], y=xy[1], battery_pct=battery)
         self.mm = ModeManager(self.r, mock_world(w3), self.cfg, self.f, self.rcfg)
         self.mm.run(1.5)

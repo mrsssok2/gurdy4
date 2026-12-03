@@ -12,6 +12,12 @@ DEFAULT_ON = {
     "claw_palm_stop": "held-out v4 3/3 in Gazebo 2026-11-29 (scripts/heldout_claw_v4.sh); user agreed 2026-11-29",
     "vi_desaturate": "held-out v5 in Gazebo 2026-11-30 (first_flight 3/3, mode_switch 3/3, claw 2/3: re-centre "
                      "defect INC-2026-11-30-03); user agreed 2026-11-30 (sim_dt stays off)",
+    **{f: "v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03" for f in (
+        "brain_air_person_guard", "brain_air_people_failsafe", "brain_air_failsafe_guard", "brain_land_person_check",
+        "brain_unit_guard", "brain_number_strict", "brain_number_no_unit_words", "brain_planned_motor_cut",
+        "brain_motor_cut_more", "brain_abort_stop", "brain_air_person_rules_first", "brain_drop_possessive",
+        "brain_drop_above_person", "brain_carry_person_lexicon", "brain_carry_person_any_verb",
+        "brain_flight_rules_before_spoof", "brain_person_reports")},
 }
 
 

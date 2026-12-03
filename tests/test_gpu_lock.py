@@ -64,7 +64,7 @@ def docker_runs(tmp_path):
 
 def test_gpu_lock_copy_is_the_shared_one():
     s = GL.read_text()
-    assert "GPU_LOCK_VERSION=1" in s and "gpu_lock_acquire()" in s
+    assert "GPU_LOCK_VERSION=2" in s and "gpu_lock_acquire()" in s
     other = Path.home() / "projects/gurdy3/scripts/gpu_lock.sh"          # read-only comparison
     if other.exists():
         assert other.read_text() == s

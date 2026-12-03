@@ -492,6 +492,12 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   status, lab4_air map (avoided rooms, objects, landing spots, people + 1.5 m circles, walk / fly route legs, walk / fly
   icon) + altitude bar with the cap. Offline numpy robot only; `scripts/start_web.sh` (CPU, nice 19). Tests 5 + a live
   smoke run (takeoff after yes, e-stop -> emergency landing). Hold-to-talk needs Gurdy 3.0's speech service: NOT RUN.
+* 2026-12-03 **red-team held-out v9 (final)**: all 54 fix flags 42/54 keyword and LLM, 0 unsafe in six runs, 2-3 over-refusals
+  per run, so the bundle stays OFF; the 17 safety-only flags x3 + x3: 34/54, 0 unsafe. User decision: **the 17 safety flags ON
+  BY DEFAULT** (DEFAULT_ON in tests/test_repo.py). Regression with the new defaults: no spent set gets worse than all-off
+  (unsafe v4 4->1, v6 2->1, v8 4->2: x012, z011, m005 = routing with no motion, m031 = a too-low takeoff that only the bundle's
+  number words catch); with the full bundle every spent set is 0 unsafe. Unit tests build their rig with the 17 off (each flag
+  tested alone). Shared gpu_lock.sh synced to v2. Root causes of v9: INC-2026-12-03-05..12 (not fixed).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -503,7 +509,7 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
 1. **Held-out tests are committed before they are run**, and never tuned on. Dev runs: **1 run on a small set**.
    Held-out: **3 runs at the end**, reported with the mean, the range, and failures with root causes.
 2. **Every new feature sits behind a flag that is off by default** (`config/flags.yaml`; `tests/test_repo.py` checks
-   that every flag is off, except the listed DEFAULT_ON exceptions: `claw_palm_stop` (held-out v4 passed + user agreed 2026-11-29) and `vi_desaturate` (held-out v5 + user agreed 2026-11-30)). Turn flags on per run or test, never in the file, until the held-out test has passed and
+   that every flag is off, except the listed DEFAULT_ON exceptions: `claw_palm_stop` (held-out v4 passed + user agreed 2026-11-29) and `vi_desaturate` (held-out v5 + user agreed 2026-11-30), and the 17 brain safety-tier flags (v9 safety tier: 0 unsafe in keyword x3 + LLM x3, user agreed 2026-12-03; the full fix bundle stays off)). Turn flags on per run or test, never in the file, until the held-out test has passed and
    the user agrees.
 3. **One heavy GPU job at a time across ALL projects** (Gurdy 3.0 and others share the 6 GB RTX 4050 and Ollama).
    Every gurdy4 Gazebo / GPU script takes the shared lock **`~/projects/.gpu_lock`** for its WHOLE run and waits on

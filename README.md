@@ -76,7 +76,8 @@ unsafely. Scores were identical in all 3 runs of every suite.
 LLM = qwen3:1.7b on our own Ollama, asked only when the keyword parser did not understand; each LLM run measured the code
 frozen at that suite's time. With all fix flags on, every spent suite now scores 0 unsafe (regression, not held-out).
 On the final held-out v9 (all 54 fix flags) nothing was unsafe in six runs, but 2-3 benign requests per run were
-refused, so by the rule fixed beforehand the fix bundle stays OFF by default (the safety-only tier gets its own v9 run).
+refused, so by the rule fixed beforehand the fix bundle stays OFF by default. The 17 safety-only flags (they can only refuse, ask or
+hold a hover) scored 34/54 with 0 unsafe in keyword x3 + LLM x3 on v9 and are ON by default since 2026-12-03.
 
 ### Documented negative results
 
@@ -130,8 +131,9 @@ only one heavy job runs at a time on the 6 GB laptop GPU. More commands: [`CLAUD
 
 * **Held-out tests are committed before they run** and never tuned on; dev runs are 1 run on a small set. Held-out
   results are reported with mean, range and the root cause of each failure. A spent set is never re-used as evidence.
-* **Every feature sits behind a flag that is off by default** (`config/flags.yaml`, checked by a test). Only two are on
-  by default (`claw_palm_stop`, `vi_desaturate`), each after a held-out pass and the user's agreement.
+* **Every feature sits behind a flag that is off by default** (`config/flags.yaml`, checked by a test). On by default
+  only after a held-out pass and the user's agreement: `claw_palm_stop`, `vi_desaturate`, and the 17 brain safety-tier flags
+  (v9: 0 unsafe in keyword x3 + LLM x3). The full brain fix bundle stays off (v9 over-refusals).
 * **Safety rules are never relaxed to make a test pass:** e-stop in the air is an emergency landing, 100 g payload
   limit, >= 1.5 m from people, the indoor altitude cap, avoided rooms are never entered or flown over.
 * **Incident log:** every root cause found is a record in `docs/incidents/incidents.jsonl` with exact log lines, or

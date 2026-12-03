@@ -33,7 +33,8 @@ def test_flags_file_is_default_off():
     """Every flag off, except the documented rule-2 exceptions (tests/test_repo.py DEFAULT_ON: held-out passed + the
     user agreed): claw_palm_stop since 2026-11-29, vi_desaturate since 2026-11-30 (sim_dt stays off)."""
     _, flags, _ = load_all()
-    assert {k for k, v in flags.items() if v} == {"claw_palm_stop", "vi_desaturate"}
+    from test_brain_flight import BRAIN_DEFAULT_ON          # + the v9 safety tier since 2026-12-03 (user agreed)
+    assert {k for k, v in flags.items() if v} == {"claw_palm_stop", "vi_desaturate", *BRAIN_DEFAULT_ON}
 
 
 def test_flight_disabled_by_default():
