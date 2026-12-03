@@ -465,6 +465,7 @@ class Recentre(Step):
         self.n_yaw = 0
         self.history = []
         self.yaw_history = []
+        self.shifts = []         # INC-2026-12-03-01: every shift (command, estimate used, error) for the summary
         # palm stop (INC-2026-11-29-12): the re-centre also holds the body square to the box (its yaw mod 90 deg if the
         # robot knows it, else the yaw at the start). In the first palm-stop run the body turned +8.6 deg about the box
         # under the palm while the legs shifted it; the claw then closed on a box 10.9 deg off square.
@@ -496,8 +497,10 @@ class Recentre(Step):
         if np.hypot(*e) <= TOL_M and abs(dy) <= YAW_TOL:
             return True
         squaring = self.hold_yaw and abs(dy) > MAX_YAW_STEP
+        kind = "position"
         if squaring and self.n_yaw < self.max_yaw_iters:
             self.n_yaw += 1
+            kind = "squaring"
         elif self.n < self.max_iters:
             self.n += 1
         else:                                          # never close on a residual: say what is left (INC-2026-11-30-03)
@@ -515,6 +518,17 @@ class Recentre(Step):
             res = r.shift_body(float(e[0]), float(e[1]), dyaw=float(dy))
         else:
             res = r.shift_body(float(e[0]), float(e[1]))
+        oxy = r.object_xy() if hasattr(r, "object_xy") else None
+        rec = {"k": len(self.shifts) + 1, "kind": kind, "err_mm": round(self.history[-1] * 1000, 1),
+               "dx": float(e[0]), "dy": float(e[1]), "dyaw": float(dy) if self.hold_yaw else 0.0,
+               "obj_x": None if oxy is None else float(oxy[0]), "obj_y": None if oxy is None else float(oxy[1]),
+               "ok": bool(res)}
+        self.shifts.append(rec)
+        ev = getattr(c.mm, "_ev", None)
+        if ev is not None:
+            ev("recentre", f"shift {rec['k']} ({rec['kind']}): err {rec['err_mm']:.1f} mm, cmd ({rec['dx'] * 1000:+.1f}, "
+               f"{rec['dy'] * 1000:+.1f}) mm {np.degrees(rec['dyaw']):+.2f} deg, object ("
+               + ("?" if oxy is None else f"{oxy[0]:.4f}, {oxy[1]:.4f}") + ")" + ("" if res else f" REFUSED: {res.reason}"))
         if not res:
             raise StepFailed(f"cannot re-centre: {res.reason}")
         return False

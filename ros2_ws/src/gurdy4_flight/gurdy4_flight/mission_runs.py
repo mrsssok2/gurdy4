@@ -321,6 +321,9 @@ def run_claw(make_backend, T=None, seconds=None, extra_flags=None):
         if not hasattr(r, "diag"):
             r.diag = {}
         r.diag["vision"] = r.vision.stats()
+    if not hasattr(r, "diag"):
+        r.diag = {}
+    r.diag["recentre_shifts"] = [[round(t, 2), txt] for t, k, txt in mm.events if k == "recentre"]   # INC-2026-12-03-01
     return {"test": "claw_mission", "pass": ok, "diag": getattr(r, "diag", {}), "episodes": {"claw": {"status": m.status, "reason": m.reason,
             "checks": c, "modes": rec.modes(), "log": m.log, "_trace": rec.trace_csv()}}}
 
