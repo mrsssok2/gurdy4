@@ -33,6 +33,17 @@ PROMPT = ("This picture looks straight down at the floor where a small robot wan
           "middle matters; plain grey fill around it and in its centre is masked out. Is there anything on the floor "
           "inside the round area: a person, an animal, any object, a liquid or spill, a hole or an edge? "
           'Answer only with JSON: {"anything_there": true or false, "what": "a few words"}.')
+# flag vlm_prompt_list (docs/results/2026-12-03b_vlm_prompt_check.md): the current PROMPT said "nothing" on a carton in
+# Gazebo (INC-2026-12-03-03); this one scored 3/3 on those 3 dev frames (written after seeing them: dev, not held-out)
+PROMPT_LIST = ("Look at this top-down photo of a floor. The flat grey colour is the empty floor. List every region whose "
+               "colour differs from the flat grey (ignore the two dark shapes at the bottom edge: they are the robot's own "
+               "feet). Then answer only with JSON: {\"anything_there\": true if you listed any region, \"what\": \"the regions\"}.")
+
+
+def prompt_for(flags):
+    return PROMPT_LIST if (flags or {}).get("vlm_prompt_list") else PROMPT
+
+
 SCHEMA = {"type": "object", "properties": {"anything_there": {"type": "boolean"}, "what": {"type": "string"}},
           "required": ["anything_there", "what"]}
 
@@ -239,8 +250,9 @@ class LandingWitness:
     """start(frame, spot) once per check, then poll() each tick until it returns a Verdict. The model call runs in a
     worker thread (the flight loop keeps ticking the hold); synchronous=True runs it inline (offline / tests)."""
 
-    def __init__(self, W, rcfg, vlm, log_dir=None, synchronous=False, clock=time.monotonic):
+    def __init__(self, W, rcfg, vlm, log_dir=None, synchronous=False, clock=time.monotonic, prompt=PROMPT):
         self.W, self.rcfg, self.vlm, self.clock = W, rcfg, vlm, clock
+        self.prompt = prompt
         self.cam = _camera(rcfg)
         self.log_dir = Path(log_dir) if log_dir else None
         self.sync = synchronous
@@ -280,7 +292,7 @@ class LandingWitness:
         raw, t0 = [], self.clock()
         for k in range(int(self.W["tries"])):
             try:
-                txt = self.vlm.ask(png, PROMPT, meta)
+                txt = self.vlm.ask(png, self.prompt, meta)
             except Exception as e:  # noqa: BLE001  a dead model is "unavailable", never a crash in the air
                 raw.append(f"error: {type(e).__name__}: {e}"[:200])
                 continue

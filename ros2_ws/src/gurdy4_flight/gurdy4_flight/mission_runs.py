@@ -528,7 +528,7 @@ def run_landing_check(make_backend, T=None, seconds=None, extra_flags=None, vlm=
     import json as _json
     import os
     from gurdy4_flight.vln_node import manager_world
-    from gurdy4_modes.landing_witness import FileBridgeVLM, GroundTruthVLM, LandingWitness, OllamaVLM
+    from gurdy4_modes.landing_witness import FileBridgeVLM, GroundTruthVLM, LandingWitness, OllamaVLM, prompt_for
     from gurdy4_modes.missions import FlyTo, Land, Takeoff
     T = T or load_tests()
     V = T["vlm_landing_dev"]
@@ -547,7 +547,8 @@ def run_landing_check(make_backend, T=None, seconds=None, extra_flags=None, vlm=
         vlm = OllamaVLM(os.environ.get("GURDY4_VLM_URL") or W["url"], os.environ.get("GURDY4_VLM_MODEL") or W["model"],
                         W["verdict_timeout_s"])
     mm = ModeManager(r, world, cfg, flags, rcfg)
-    wit = LandingWitness(W, rcfg, vlm, log_dir=(Path(out_dir) / "crops") if out_dir else None, synchronous=offline)
+    wit = LandingWitness(W, rcfg, vlm, log_dir=(Path(out_dir) / "crops") if out_dir else None, synchronous=offline,
+                         prompt=prompt_for(flags))
     mm.landing_witness = wit
     mm.run(1.5) if offline else _settle(r, mm)
     rec = Recorder(mm, r)
