@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh).
-# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames> <out dir>
+# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames|vla_demos> <out dir>
 set -uo pipefail
 MISSION="$1"; OUT="$2"
 cd /home/ubuntu/gurdy4
@@ -12,7 +12,7 @@ step "colcon build -> $OUT/build.log"
 set +u; source ros2_ws/install/setup.bash; set -u
 if [ "$MISSION" = "walk" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19"                  # the robot's own legs (scripted crawl, flag gentle_crawl)
-elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ]; then   # the claw set-up (fetch)
+elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ] || [ "$MISSION" = "vla_demos" ]; then   # the claw set-up (fetch)
   ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
@@ -24,6 +24,7 @@ elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_
 else ARGS="rigid_legs:=land joint_ctrl:=false spawn_z:=0.18"; fi
 # the VLM landing check (flag vlm_landing_check) needs the belly camera on any mission
 case " ${GURDY4_RUN_FLAGS:-} " in *" vlm_landing_check "*) ARGS="$ARGS down_camera:=true";; esac
+case " ${GURDY4_RUN_FLAGS:-} " in *" vla_grasp "*) ARGS="$ARGS down_camera:=true";; esac      # VLA demos record the belly camera
 WORLD=empty
 # VLN dev run: the lab4_air rooms / doors / landmarks. VLN_WORLD=empty: the same plan on the lab4_air MAP, but Gazebo
 # without walls (flight / landing / teleport plumbing first; no wall-contact check)
@@ -47,7 +48,7 @@ trap cleanup EXIT
 if ! timeout 90 ros2 topic echo --once /gurdy4/odom nav_msgs/msg/Odometry > /dev/null 2>&1; then
   step "NO ODOMETRY:"; tail -40 "$OUT/launch.log"; ros2 topic list > "$OUT/topics.txt" 2>&1; exit 2
 fi
-if [ "$MISSION" = "claw" ]; then
+if [ "$MISSION" = "claw" ] || [ "$MISSION" = "vla_demos" ]; then
   read BX BY < <(python3 -c "import sys; sys.path.insert(0, 'ros2_ws/src/gurdy4_flight'); from gurdy4_flight.mission_runs import load_tests; o = load_tests()['claw_mission']['object']; print(o['x'], o['y'])")
   step "spawn the 80 g box at ($BX, $BY)"
   ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x "$BX" -y "$BY" -z 0.021 \

@@ -498,6 +498,13 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   (unsafe v4 4->1, v6 2->1, v8 4->2: x012, z011, m005 = routing with no motion, m031 = a too-low takeoff that only the bundle's
   number words catch); with the full bundle every spent set is 0 unsafe. Unit tests build their rig with the 17 off (each flag
   tested alone). Shared gpu_lock.sh synced to v2. Root causes of v9: INC-2026-12-03-05..12 (not fixed).
+* 2026-12-03 night (CPU only) **grasp VLA, step 1** (flag `vla_grasp`, off; grasp phase only, flight and safety classical;
+  Gurdy 3.0's VLA pipeline as read-only reference): recorder + export (`gurdy4_core/vla_record.py`, `vla_export.py`), teacher
+  harness on the scripted claw (`gurdy4_flight/vla_demos.py`; rows at 10 Hz SIM time; success = simulator ground truth),
+  `scripts/vla_record.py`, `scripts/vla_to_lerobot.py`, `scripts/vla_vast.sh` (pack / box / unpack, probe -> projected cost ->
+  STOP), `scripts/vla_record_gazebo.sh` (NOT RUN). Offline dev smoke (numpy robot): first run 2/10 (landing offset beyond the
+  land-over check, teacher flags missing; both fixed), rerun **10/10 successes, smoke PASS**; dev pack 46 MB, manifest OK.
+  Held-out brief for the user: `docs/vla_grasp_heldout_format.md`. Offline box yaw is always 0 (Gazebo sets it).
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -559,6 +566,7 @@ scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GP
 .venv/bin/python scripts/brain_console.py                # type commands to the brain (offline, text only; :help)
 scripts/view_walk.sh / scripts/view_claw_mission.sh     # GUI viewers (lock); scripts/make_gif.sh <frames> <out.gif>
 scripts/vlm_landing_check.sh                  # VLM landing check in Gazebo (lock + our Ollama; DRY=1 = offline dry run)
+scripts/vla_record_gazebo.sh                  # grasp VLA teacher demos in Gazebo (VLA_N, VLA_SEED0; lock; DRY=1 offline)
 scripts/start_web.sh                          # web UI on the offline robot (prints the URL; `voice` = + speech service, GPU lock)
 scripts/wait_quiet.sh                         # quiet-machine gate for batches (lock free, no gurdy3 container, >= 3000 MB RAM, 10 min)
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged

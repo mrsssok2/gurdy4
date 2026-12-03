@@ -254,8 +254,8 @@ class RosRobot:
                                                     (obj["width_m"], obj["width_m"], obj["height_m"])))
             sess.enable_down_camera()
             self._img_t = None
-        if flags.get("vlm_landing_check") and self.vision is None:    # the landing check needs the belly camera too
-            sess.enable_down_camera()
+        if (flags.get("vlm_landing_check") or flags.get("vla_grasp")) and self.vision is None:   # images only (VLA demos:
+            sess.enable_down_camera()                 # the camera is recorded, the teacher still uses the box pose)
         self.plant = ((CoupledGzClawPlant if flags.get("claw_coupled") else GzClawPlant)(self)) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None
         self.diag: dict = {}
