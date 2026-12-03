@@ -73,6 +73,27 @@ class GraspTap:
         self.shift = (0.0, 0.0, 0.0)                           # a shift is the command issued in THIS row's interval
 
 
+MIN_FREE_BYTES = 3_000_000_000     # stop new episodes below 3 GB free on Windows C: (WSL's virtual disk lives there)
+
+
+def c_free_bytes() -> int:
+    """Free bytes on Windows C:. VLA_DISK_FILE ('<bytes> <epoch>', written by the host queue every ~20 s: the Gazebo container
+    cannot see /mnt/c) else /mnt/c directly. A missing or stale (> 120 s) reading counts as 0 (fail safe: stop)."""
+    import os
+    import shutil
+    f = os.environ.get("VLA_DISK_FILE")
+    if f:
+        try:
+            b, t = open(f).read().split()[:2]
+            return int(b) if time.time() - float(t) <= 120 else 0
+        except (OSError, ValueError):
+            return 0
+    try:
+        return shutil.disk_usage(os.environ.get("VLA_DISK_PATH", "/mnt/c")).free
+    except OSError:
+        return 0
+
+
 def set_box_pose(sess, x, y, z, yaw, model="box"):
     """Gazebo: the box at (x, y, z) with its yaw (the session's set_pose has no orientation)."""
     import subprocess
@@ -96,10 +117,13 @@ def run_vla_demos(make_backend, T=None, seconds=None, extra_flags=None, out_dir=
     root = Path(out_dir or ".") / ("episodes_offline" if offline else "episodes")
     deadline = float(os.environ.get("VLA_DEADLINE") or 0) or None      # epoch s: no episode starts unless it can end first
     est = float(os.environ.get("VLA_EP_EST_S", "120"))
-    dirs, stopped = [], False
+    dirs, stopped, disk_stop = [], False, False
     for k in range(n):
         if deadline is not None and time.time() + est > deadline:
             stopped = True
+            break
+        if c_free_bytes() < MIN_FREE_BYTES:            # keep what was recorded, start nothing new
+            disk_stop = True
             break
         dirs.append(record_episode(make_backend, seed0 + k, root, k, extra_flags=extra_flags))
     import json
@@ -109,7 +133,8 @@ def run_vla_demos(make_backend, T=None, seconds=None, extra_flags=None, out_dir=
     c = {"episodes": {"value": len(metas), "threshold": n, "ok": len(metas) == n, "unit": ""},
          "successes": {"value": v["successes"], "threshold": R.SMOKE_MIN_SUCCESS if n >= 10 else 0, "ok": ok, "unit": ""}}
     return {"test": "vla_demos", "pass": bool(ok), "diag": {"smoke": v, "outcomes": [m["outcome"] for m in metas],
-                                                         "stopped_by_deadline": stopped},
+                                                         "stopped_by_deadline": stopped, "stopped_by_disk": disk_stop,
+                                                         "c_free_gb_end": round(c_free_bytes() / 1e9, 2)},
             "episodes": {"vla": {"status": "done", "reason": "", "checks": c, "modes": [], "log": []}}}
 
 
