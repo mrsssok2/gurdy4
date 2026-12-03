@@ -30,20 +30,24 @@ written: 2026-12-04
 cases:
   - id: k01                               # unique short string
     box_xy: [1.40, -0.20]                 # metres, map frame; open floor, x 0.8..2.2, y -0.8..0.8
-    box_yaw_deg: 25                       # -45..45 (a square box repeats every 90 deg)
-    land_offset: [0.015, -0.010]          # metres, where the land-over aims relative to the box centre (map frame);
-                                          #   radius <= 0.025 (the classical check refuses > 0.03)
+    box_yaw_deg: 4                        # -8..8 (the scripted teacher's envelope; see the note below)
+    land_offset: [0.010, -0.008]          # metres, where the land-over aims relative to the box centre (map frame);
+                                          #   radius <= 0.020 (the classical check refuses > 0.03)
     note: "turned 25 deg, landed back-left"   # optional
 ```
+
+**Update 2026-12-03 night (INC-2026-12-03-13):** the scripted teacher squares the body to the box with every foot planted,
+so it cannot handle large box yaws (Gazebo: hip-yaw limit). Demos use |yaw| <= 5 deg and offsets <= 15 mm; held-out cases:
+|yaw| <= 8 deg, offset radius <= 20 mm (a little outside the demos, inside what the classical land-over allows).
 
 ## Rules for the author
 
 - Vary three things: the box position (spread over the area, a few near its edges), the yaw (0, small, near +-45), and the
   landing offset (centre, near the 2.5 cm radius in different directions, diagonals).
 - Do not reuse training placements. The demos come from seeds below 10000 (`gurdy4_core/vla_record.py`: box x 1.0..2.0,
-  y -0.6..0.6, yaw +-40 deg, offset radius <= 2.5 cm, uniform), so you don't need to know them: write your own values.
+  y -0.6..0.6, yaw +-5 deg, offset radius <= 1.5 cm), so you don't need to know them: write your own values.
   Put at least a third of the cases OUTSIDE the training ranges but inside the case limits above (x 0.8..1.0 or 2.0..2.2,
-  |y| 0.6..0.8, |yaw| 40..45).
+  |y| 0.6..0.8, |yaw| 5..8 deg, offset radius 15..20 mm).
 - Only the fields above; no expected outcomes (ground truth scores every case).
 - The suite is spent after its first scored run; afterwards it is regression only.
 

@@ -40,6 +40,35 @@ case "$WORLD" in empty|empty_wind|lab4_air|lab4_air_fetch|lab4_air_landing|lab4_
 WFILE=empty.sdf
 [ "$WORLD" != empty ] && WFILE="$(ros2 pkg prefix gurdy4_bringup)/share/gurdy4_bringup/worlds/$WORLD.sdf"
 [ -f "$WFILE" ] || [ "$WORLD" = empty ] || { step "WORLD FILE MISSING: $WFILE"; exit 2; }
+if [ "$MISSION" = "vla_demos" ]; then
+  # Grasp VLA teacher demos: a FRESH Gazebo stack per episode (INC-2026-12-03-14: the one-session teleport reset never
+  # recovered the legs after a failed re-centre; the held-out claw tries each run on a fresh stack). No rebuild per episode.
+  # Each seed passes the guard first: 7 = stop (deadline / C: disk), 8 = outside the teacher envelope (skip the seed).
+  mkdir -p "$OUT/episodes"; export VLA_FRESH_STACK=1
+  N=${VLA_N:-10}; SEED=${VLA_SEED0:-0}; K=0; TRIES=0; STOPPED=""
+  while [ "$K" -lt "$N" ] && [ "$TRIES" -lt $(( 3 * N )) ]; do
+    TRIES=$(( TRIES + 1 ))
+    python3 scripts/vla_record.py --guard --seed0 "$SEED" > "$OUT/guard_$SEED.log" 2>&1; G=$?
+    if [ "$G" = 8 ]; then SEED=$(( SEED + 1 )); continue; fi
+    if [ "$G" != 0 ]; then STOPPED=$(grep -q deadline "$OUT/guard_$SEED.log" && echo deadline || echo disk); step "guard: stop ($STOPPED)"; break; fi
+    step "episode $K (seed $SEED): fresh Gazebo stack"
+    setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WFILE $ARGS > "$OUT/launch_$K.log" 2>&1 &
+    LPID=$!
+    if timeout 90 ros2 topic echo --once /gurdy4/odom nav_msgs/msg/Odometry > /dev/null 2>&1 && \
+       ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x 1.5 -y 0.0 -z 0.021 \
+         > "$OUT/spawn_box_$K.log" 2>&1 && timeout 30 ros2 topic echo --once /box/odom nav_msgs/msg/Odometry > /dev/null 2>&1; then
+      timeout 300 python3 scripts/vla_record.py --n 1 --seed0 "$SEED" --index0 "$K" --out "$OUT/episodes" --world "$WORLD" \
+        > "$OUT/episode_$K.log" 2>&1
+      K=$(( K + 1 ))
+    else
+      step "episode $K: the stack did not come up (no odometry / box): seed $SEED skipped"
+    fi
+    kill -INT -"$LPID" 2>/dev/null; sleep 3; kill -KILL -"$LPID" 2>/dev/null; pkill -f "gz sim" 2>/dev/null; sleep 2
+    SEED=$(( SEED + 1 ))
+  done
+  VLA_STOPPED="$STOPPED" python3 scripts/vla_record.py --summarise "$OUT/episodes" --summary "$OUT/summary.json"
+  exit $?
+fi
 step "launch headless Gazebo ($WFILE) $ARGS -> $OUT/launch.log"
 setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WFILE $ARGS > "$OUT/launch.log" 2>&1 &
 LPID=$!

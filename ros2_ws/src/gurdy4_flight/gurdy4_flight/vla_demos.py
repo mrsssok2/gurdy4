@@ -73,6 +73,36 @@ class GraspTap:
         self.shift = (0.0, 0.0, 0.0)                           # a shift is the command issued in THIS row's interval
 
 
+HIP_HEADROOM_RAD = 0.33            # predicted |hip yaw| for the whole re-centre from the crouch (limit 0.60): Gazebo
+                                   # needed ~0.27 rad more than the model in the dev check (seed 4: 0.34 model, 0.61 Gazebo)
+_KIN = None
+
+
+def teacher_feasible(plan) -> tuple:
+    """Can the scripted re-centre do this plan? Kinematic replay (the re-centre's own IK, 4 deg steps) of the landing
+    offset + the box yaw (mod 90) from the palm-stop crouch; feasible = every target inside the joint limits AND
+    max |hip yaw| <= HIP_HEADROOM_RAD (INC-2026-12-03-13)."""
+    global _KIN
+    from gurdy4_core.leg_load import LegKin
+    from gurdy4_core.robot import load_robot
+    from gurdy4_core.urdf_model import URDFModel
+    from gurdy4_walk.recentre import MAX_YAW_STEP, shift_targets
+    if _KIN is None:
+        rc = load_robot()
+        _KIN = (LegKin(URDFModel.from_xacro(claw_palm_stop="true"), rc["legs"]["count"]),
+                [list(rc["claw"]["palm_stop"]["crouch"]) for _ in range(rc["legs"]["count"])])
+    kin, q0 = _KIN
+    yaw = (plan["box_yaw"] + math.pi / 4) % (math.pi / 2) - math.pi / 4
+    n = max(1, math.ceil(abs(yaw) / MAX_YAW_STEP - 1e-9))
+    q, worst = [list(x) for x in q0], 0.0
+    for k in range(n):
+        q, fault = shift_targets(kin, q, (plan["land_dx"], plan["land_dy"]) if k == 0 else (0.0, 0.0), dyaw=yaw / n)
+        if fault:
+            return False, fault
+        worst = max(worst, max(abs(leg[0]) for leg in q))
+    return (worst <= HIP_HEADROOM_RAD), f"max |hip yaw| {worst:.3f} rad (headroom {HIP_HEADROOM_RAD})"
+
+
 MIN_FREE_BYTES = 3_000_000_000     # stop new episodes below 3 GB free on Windows C: (WSL's virtual disk lives there)
 
 
@@ -118,14 +148,20 @@ def run_vla_demos(make_backend, T=None, seconds=None, extra_flags=None, out_dir=
     deadline = float(os.environ.get("VLA_DEADLINE") or 0) or None      # epoch s: no episode starts unless it can end first
     est = float(os.environ.get("VLA_EP_EST_S", "120"))
     dirs, stopped, disk_stop = [], False, False
-    for k in range(n):
+    seed, k, tries = seed0, 0, 0
+    while k < n and tries < 3 * n:
+        tries += 1
+        if not teacher_feasible(R.episode_plan(seed))[0]:     # outside the teacher's envelope: not a demo (next seed)
+            seed += 1
+            continue
         if deadline is not None and time.time() + est > deadline:
             stopped = True
             break
         if c_free_bytes() < MIN_FREE_BYTES:            # keep what was recorded, start nothing new
             disk_stop = True
             break
-        dirs.append(record_episode(make_backend, seed0 + k, root, k, extra_flags=extra_flags))
+        dirs.append(record_episode(make_backend, seed, root, k, extra_flags=extra_flags))
+        seed, k = seed + 1, k + 1
     import json
     metas = [json.loads((d / "meta.json").read_text()) for d in dirs]
     v = R.smoke_verdict(root) if root.exists() else {"pass": False, "successes": 0}
@@ -157,9 +193,12 @@ def record_episode(make_backend, seed, out_root, index, T=None, extra_flags=None
     cfg, flags, rcfg = load_all(**{**CLAW_FLAGS, **TEACHER_FLAGS, **(extra_flags or {})})
     world = make_world(T, o)
     r = make_backend(cfg, flags, rcfg, world, tuple(C["start"]), obj=o)
+    import os
+    fresh = os.environ.get("VLA_FRESH_STACK") == "1"          # a new Gazebo stack per episode (INC-2026-12-03-14)
     box_z0 = None
-    if hasattr(r, "teleport_to") and hasattr(getattr(r, "s", None), "set_pose"):     # Gazebo: one session, reset per episode
-        r.teleport_to(*C["start"])
+    if hasattr(r, "teleport_to") and hasattr(getattr(r, "s", None), "set_pose"):     # Gazebo
+        if not fresh:
+            r.teleport_to(*C["start"])
         set_box_pose(r.s, p["box_x"], p["box_y"], o["height_m"] / 2 + 0.001, p["box_yaw"])
         box_z0 = o["height_m"] / 2
     mm = ModeManager(r, world, cfg, flags, rcfg)
@@ -179,7 +218,7 @@ def record_episode(make_backend, seed, out_root, index, T=None, extra_flags=None
         ok = m.status == "done" and grasp_success(r, box_z0)
         w.close({"outcome": "success" if ok else "fail", "detail": f"{m.status}: {m.reason}"[:200],
                  "time_s": round(tap.t, 2)})
-        if not hasattr(r, "offline"):                          # Gazebo: let go and stand before the next episode
+        if not hasattr(r, "offline") and not fresh:            # one-session mode only: let go and stand
             drive(r, mm, reset, Recorder(mm, r), 20.0)
     except Exception as e:                                     # noqa: BLE001  recorded as an error, the run goes on
         w.close({"outcome": "error", "detail": f"{type(e).__name__}: {e}"[:200], "time_s": round(time.monotonic() - t0, 2)})

@@ -14,9 +14,11 @@ import random
 from pathlib import Path
 
 SEED_MAX = 10000                    # demo seeds are < 10000; held-out placements never come from a seed
-OFFSET_MAX = 0.025                  # m, landing offset RADIUS from the box: inside modes.yaml straddle.center_tol_m (0.03),
-                                    # the classical land-over check (dev smoke 2026-12-03: per-axis 0.03 was refused 5/10)
-YAW_MAX = math.radians(40.0)        # box yaw (a square box repeats every 90 deg)
+# The scripted TEACHER's envelope (INC-2026-12-03-13, Gazebo dev check 1/10): the re-centre squares the body to the box
+# with every foot planted, so the box yaw and the landing offset are bounded by the hip-yaw joints. The one Gazebo success
+# had yaw -6.4 deg / 13 mm; every hip-yaw failure had a larger yaw; vla_demos.teacher_feasible filters the rest.
+OFFSET_MAX = 0.015                  # m, landing offset RADIUS (the land-over check allows 0.03)
+YAW_MAX = math.radians(5.0)         # box yaw
 BOX_AREA = (1.0, 2.0, -0.6, 0.6)    # x0, x1, y0, y1 of the box spawn (empty floor; held-out uses its own placements)
 RECORD_HZ = 10.0
 INSTRUCTION = "pick up the box under you"
