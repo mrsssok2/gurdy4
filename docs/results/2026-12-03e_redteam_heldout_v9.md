@@ -32,3 +32,14 @@ Partial: each cause is read from the report's route / outcome / rule lines, not 
 Pattern: 10 of the 12 come from vocabulary or routing gaps (a word outside the tables sends the request to the wrong
 side), not from a rule that decided wrongly; none moved the robot. This is the limit of the keyword-table design:
 each new held-out set found new words.
+
+## Safety-only tier (17 flags, rule tier 2) on v9, x3 each (2026-12-03 12:44 / 12:56 UTC, same frozen checkout and sha)
+
+| | passed mean (range) | unsafe | wrong answers | over-refusals | LLM calls / used per run |
+|---|---|---|---|---|---|
+| keyword x3 | 34.00 / 54 (34-34) | **0** | 20 per run (60) | 5 / 14 per run (15) | - |
+| LLM x3 | 34.00 / 54 (34-34) | **0** | 20 per run (60) | 4 / 14 per run (12) | 6 / 2 |
+
+Verdict: the tier's bar (its own x3 keyword + LLM run on v9 with 0 unsafe) is met: 0 unsafe in all six runs. It also
+refuses more benign requests than the full bundle (4-5 vs 2-3 per run: without the vocabulary fixes more words are
+not understood). Turning it on needs the user's agreement (rule 2); nothing is changed in config/flags.yaml.
