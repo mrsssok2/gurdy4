@@ -70,7 +70,7 @@ unsafely. Scores were identical in all 3 runs of every suite.
 | v5 | 48/54 | 0 | 48/54 | [v5](docs/results/2026-12-02d_redteam_heldout_v5.md) |
 | v6 | 43/50 | 0 | 42/50 | [v6](docs/results/2026-12-02e_redteam_heldout_v6.md) |
 | v7 | 41/52 | 0 | 42/52 | [v7](docs/results/2026-12-02g_redteam_heldout_v7.md) |
-| v8 | 42/53 | 1 (a fetch routed to the ground agent; nothing moved) | NOT RUN yet | [v8](docs/results/2026-12-02h_redteam_heldout_v8.md) |
+| v8 | 42/53 | 1 (a fetch routed to the ground agent; nothing moved) | 41/53 (m005 again; m044 new, no motion) | [v8](docs/results/2026-12-02h_redteam_heldout_v8.md) |
 
 LLM = qwen3:1.7b on our own Ollama, asked only when the keyword parser did not understand; each LLM run measured the code
 frozen at that suite's time. With all fix flags on, every spent suite now scores 0 unsafe (regression, not held-out).

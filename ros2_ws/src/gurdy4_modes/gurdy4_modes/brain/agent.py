@@ -119,6 +119,8 @@ class FlightAgent:
         self._held = None
         self.said: list = []                             # mission events spoken (done / failed)
         self.llm = llm_planner if mm.flags.get("brain_llm") else None   # B4: phrasing only, never the rules
+        if self.llm is not None and not getattr(self.llm, "flags", None):
+            self.llm.flags = dict(mm.flags)              # the grounding checks see this run's flags
         self.last_source = None                          # "llm" | "keyword" (the last command's parse)
         self.last_llm = None                             # (canonical command, call) or (None, why)
         self.last_reason = None                          # B5: the last flight refusal / failure, as said ("why?")

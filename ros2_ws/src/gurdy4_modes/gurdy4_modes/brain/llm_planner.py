@@ -123,7 +123,36 @@ def _obj_problems(o, text, what):
     return p
 
 
-def ground_problems(call: dict, text: str, room_names: dict) -> list:
+LAND_SPOT_RE = re.compile(r"\b(?:land(?:s|ed|ing)?|touch(?:es|ed|ing)? down|set(?:s|ting)? (?:yourself |it )?down)\s+"
+                          r"(?:right |just |carefully |gently |safely )?(in|inside|into|on|onto|upon|atop|at|by|beside|near|"
+                          r"next to|under|behind|in front of|on top of)\s+(?:the |a |an |my |that |this |your )?([a-z]+(?: [a-z]+)?)")
+NOT_A_SPOT = {"there", "here", "it", "them", "minute", "moment", "second", "bit", "while", "sec", "few", "now", "time",
+              "front", "middle", "centre", "center"}
+
+
+def _land_spot_problems(call, t, room_names):
+    """Flag brain_llm_land_spot_kept (INC-2026-12-03-04): a landing spot the user named must be the place / object the
+    call lands at; a dropped spot (e.g. a map feature the call cannot even express) rejects the call."""
+    a, p = call["args"], []
+    kept = set()
+    pl = a.get("place", "").lower()
+    if pl:
+        kept |= {pl} | {k for k, v in room_names.items() if v.lower() == pl} | ({room_names[pl].lower()} if pl in room_names else set())
+    for o in (a.get("object"), a.get("near_object")):
+        if o:
+            kept |= set(CLASS_WORDS.get(o.get("class"), [o.get("class", "")]))
+    for m in LAND_SPOT_RE.finditer(t):
+        words = m.group(2).split()
+        if words[0] in NOT_A_SPOT or words[0] in ("a", "an"):
+            continue
+        phrase = m.group(2)
+        if any(re.search(rf"\b{re.escape(k)}\b", phrase) for k in kept if k) or (pl and pl.split()[-1] in words):
+            continue
+        p.append(f"landing spot '{m.group(0)}' was said but the call does not land there")
+    return p
+
+
+def ground_problems(call: dict, text: str, room_names: dict, flags=None) -> list:
     """Why this call is NOT the user's own words (empty = grounded)."""
     t = text.lower()
     tool, a = call["tool"], call["args"]
@@ -165,6 +194,8 @@ def ground_problems(call: dict, text: str, room_names: dict) -> list:
         names = [room.lower()] + [k for k, v in room_names.items() if v == room]
         if _said(names, t) and place not in names:
             p.append(f"{room} was said but dropped")
+    if (flags or {}).get("brain_llm_land_spot_kept"):
+        p += _land_spot_problems(call, t, room_names)
     return p
 
 
@@ -208,9 +239,10 @@ class LLMStats:
 
 
 class LLMPlanner:
-    def __init__(self, llm, room_names: dict):
+    def __init__(self, llm, room_names: dict, flags=None):
         """llm: callable(system, user, schema) -> str (JSON). room_names: vln.yaml spoken names -> room."""
         self.llm, self.room_names = llm, room_names
+        self.flags = dict(flags or {})
         self.stats = LLMStats()
         self.last = None
         self.trace: list = []                            # (user words, raw model output, verdict) for reports
@@ -257,7 +289,7 @@ class LLMPlanner:
         if probs:
             self.stats.fallback("schema")
             return None, "llm call invalid: " + "; ".join(probs)
-        probs = ground_problems(call, text, self.room_names)
+        probs = ground_problems(call, text, self.room_names, self.flags)
         if probs:
             self.stats.fallback("ungrounded")
             return None, "llm call not the user's words: " + "; ".join(probs)
