@@ -1,30 +1,13 @@
 # Gurdy 4.0: Hybrid Walking-Flying Robot for Aerial Pick-and-Deliver
 
-Gurdy 4.0 is a light hybrid robot in simulation: an **X quadcopter** body with **4 legs** (3 joints each) and a
-**belly claw**. It walks when walking is cheaper and flies when it must, for example over a trench, onto a shelf or
-across clutter. It lands over a small object, grabs it, and flies it home. It runs on **ROS 2 Jazzy + Gazebo
-Harmonic**.
+Gurdy 4.0 is a light hybrid robot in **simulation**: an **X quadcopter** body with **4 legs** (3 joints each) and a
+**belly claw**. It walks when walking is cheaper and flies when it must, lands over a small object, grabs it and flies
+it home. It runs on **ROS 2 Jazzy + Gazebo Harmonic**, in Docker.
 
-The "brain" (spoken-route planning / VLN, safety rules, fetch, perception) is reused from
-**[Gurdy 3.0](https://github.com/mrsssok2/gurdy3)**, a six-legged robot with an arm. Gurdy 3.0's VLN library is
-vendored here unchanged, pinned to one commit and hash-checked (`third_party/gurdy3_vln`).
-
-## In 30 seconds
-
-* **What works in Gazebo (held-out, 3 runs each, scenarios committed before running):**
-  * first flight **3/3**;
-  * walk → fly → walk mode switching **3/3**;
-  * the full claw mission (fly to a box, land over it, grab 80 g, fly home, release) **2/3**, then **3/3** on a
-    second held-out set after one fix (re-centring over the box after the crouch).
-* **How it decides:** an energy-priced walk-or-fly choice per route leg. Battery reserves, the indoor altitude cap and
-  a 1.5 m clearance from people are hard rules that are never relaxed. When a route is unsafe it refuses and says why.
-* **How it's built:**
-  * every feature sits behind a flag that is off by default;
-  * held-out tests are committed before they run and are never tuned on;
-  * every root cause found goes into an incident log (`docs/incidents/incidents.jsonl`);
-  * about 500 offline tests run in about 5 minutes without Docker.
-* **Honest status:** simulation only. The VLN node and wind hold are tested offline only and are **NOT RUN in
-  Gazebo**. The leg gait has one dev run in Gazebo and the camera-guided claw mission six (the last three passed; the last landed 13.7 mm off against a 20 mm limit). See the limits section.
+The "brain" is reused from **[Gurdy 3.0](https://github.com/mrsssok2/gurdy3)**: its spoken-route planner (VLN) and its
+agent (tools, fetch rules, privacy refusals) are vendored here **unchanged**, pinned to one commit and hash-checked
+(`third_party/gurdy3_vln`, `third_party/gurdy3_brain`). Gurdy 4.0 adds a flight router in front of it with
+deterministic flight-safety rules.
 
 <p align="center">
   <img src="docs/media/claw_mission.gif" width="480" alt="Gurdy 4.0 claw mission in Gazebo"><br>
@@ -37,118 +20,140 @@ vendored here unchanged, pinned to one commit and hash-checked (`third_party/gur
   <em>In flight with the 80 g box held under the belly (one frame of the same viewing run).</em>
 </p>
 
-## Results
+## Results (measured only)
 
-Every number below was measured. "Held-out" means the scenario was committed before any run and never tuned on.
-"Dev" means a development run on the same scenarios used while building.
+Held-out = scenario committed before the run, never tuned on, 3 runs. Dev = 1 run on a small set. Everything below is
+Gazebo unless marked offline.
 
-| result | type | what was measured | source |
+### Flight, mode switch, claw (Gazebo, held-out)
+
+| test | result | link |
+|---|---|---|
+| first flight | 3/3 (balanced robot: drift 0.44 cm, tilt 0.3 deg); 3/3 again on held-out v5 | [v5](docs/results/2026-11-30b_vi_desaturate_simdt_heldout_v5.md) |
+| walk → fly → walk mode switch | 3/3 (landing 0.40 cm on the balanced robot); 3/3 again on held-out v5 | [v5](docs/results/2026-11-30b_vi_desaturate_simdt_heldout_v5.md) |
+| claw mission (fly, land over the box, grab 80 g, fly home, release), every held-out set in order | v1 2/3 · v2 3/3 · v2 re-run after the CoM change 0/3 · v3 2/3 · v4 **3/3** · v5 2/3 · v6 **3/3**; each failure root-caused and fixed, then measured on a NEW set | [v1](docs/results/2026-11-28e_heldout_gazebo.md), [v2](docs/results/2026-11-29_heldout_v2_and_dev_runs.md), [v3](docs/results/2026-11-29b_claw_dev_and_heldout_v3.md), [v4](docs/results/2026-11-29c_palm_stop_and_heldout_v4.md), [v5](docs/results/2026-11-30b_vi_desaturate_simdt_heldout_v5.md), [v6](docs/results/2026-11-30c_recentre_fix_heldout_v6.md) |
+| claw held-out v6 (latest) | **3/3**: landing 2.3 mm mean (0.4-4.1), delivered 5.3 mm (3.3-7.1), touchdown 0.171 m/s | [v6](docs/results/2026-11-30c_recentre_fix_heldout_v6.md) |
+
+### Root-caused fixes (before → after)
+
+| fix | before | after | link |
 |---|---|---|---|
-| **first_flight 3/3** | held-out, Gazebo | altitude error max 3.3 mm (2.9-3.7), drift 3.6 cm, touchdown 0.151 m/s, tilt 1.9° | [`docs/results/2026-11-28e_heldout_gazebo.md`](docs/results/2026-11-28e_heldout_gazebo.md) |
-| **mode_switch 3/3** | held-out, Gazebo | walk-fly-walk: landing offset 1.5 cm, touchdown 0.221 m/s; aborted flight: emergency descent touchdown 0.189 m/s | same |
-| **claw_mission 2/3** | held-out, Gazebo | passes: landing over the box 1.7 cm (limit 2.0), delivered 2.7 cm, 57 s. Failure: the crouch drifted the body 27 mm, the box ended 34.5 mm off and was never grasped (root cause in the doc) | same |
-| claw mission with re-centre after the crouch | dev, Gazebo, 1 run | PASS: re-centre 11.5 → 2.9 mm, delivered 1.8 cm. **Caveat:** it ran next to another project's simulation, so the evidence is contended | `CLAUDE.md` status, 2026-11-28 |
-| **claw_mission held-out v2 3/3** (with the re-centre fix), re-run **3/3** on the later code | held-out, Gazebo | new box / home positions: landing over the box 7.6 mm mean (6.5-9.3), delivered 19.6 mm, touchdown 0.203 m/s, 61 s. Regression re-run: 5.8 mm (4.6-6.5), delivered 22.1 mm, touchdown max 0.222 m/s | [`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
-| re-runs after the CoM balance (battery 17 mm aft) | held-out + dev, Gazebo | first_flight 3/3 (drift 3.6 -> 0.44 cm); mode_switch held-out 3/3 (landing 1.5 -> 0.40 cm); vision dev PASS (13.7 -> 2.4 mm); **claw held-out v2 0/3** (landing 20.8 mm; box lost at liftoff; a knee stall): landing misses root-caused (integrator windup, INC-2026-11-29-06), the other two open | [`docs/results/2026-11-29_heldout_v2_and_dev_runs.md`](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
-| walking on its own legs (scripted gentle25 crawl) | dev, Gazebo, 1 run | PASS: goal error 46 mm, 0.068 m/s, walking tilt 5.4° max | same |
-| camera-guided claw mission (belly camera) | dev, Gazebo, 6 runs | last 3 runs **PASS**; the last one: landing over the box 13.7 mm (limit 20), camera estimate 3.0 mm, delivered 2.7 cm, 59 s. Fixed on the way: no camera frames, a leg joint limit after the re-centre (INC-2026-11-29-03), camera/pose timing (INC-2026-11-29-04). Open: the landing swings 11-29 mm in the descent: root-caused (CoM 2.7 mm off the plugin's thrust centre, INC-2026-11-29-05), not fixed yet | same |
-| hover in steady wind (numpy model, flag `wind_hold`) | dev, offline model | 6 m/s: 637 mm (drifting) → 3 mm; 4 m/s 47 → 3 mm; 2 m/s 28 → 3 mm. 6 m/s gusts NOT fixed (411 mm, force limit). The claw landing in wind gets worse with the flag (2 m/s: 19.8 mm, fail vs 4.5 mm, pass), so the flag stays off | [`docs/flight_control.md`](docs/flight_control.md) "Wind" |
-| gait torque study (MuJoCo) | dev, MuJoCo | % of servo rating (hip yaw / hip pitch / knee), forward crawl: v1 64 / 34 / 60, gentle 52 / 22 / 46, gentle25 **46 / 19 / 41**, 0.043 m/s, 0 falls; peaks still reach 100 % | [`docs/gait_torque_study.md`](docs/gait_torque_study.md) |
-| learned (RL) walking gait | dev, MuJoCo | **not usable yet:** residual PPO policies did not beat the scripted crawl (best 0.856 vs 0.797 eval error, lower is better) | [`docs/rl_walking.md`](docs/rl_walking.md), [`docs/results/2026-11-28g_rl_v6_dev1.md`](docs/results/2026-11-28g_rl_v6_dev1.md) |
+| CoM balanced over the rotor centre (battery 17 mm aft) | first-flight drift 3.7 cm, tilt 1.9 deg | 0.44 cm, 0.3 deg | [CLAUDE.md status](CLAUDE.md) |
+| desaturating vertical integrator (`vi_desaturate`, default on) | claw land-over touchdown 0.236-0.298 m/s (limit 0.3) | <= 0.195 m/s in every held-out v5 run | [analysis](docs/results/2026-11-30_touchdown_margin.md), [v5](docs/results/2026-11-30b_vi_desaturate_simdt_heldout_v5.md) |
+| palm stop on the claw (`claw_palm_stop`, default on) | box pitched 30-86 deg, sank 10-34 mm | pitch -2..+4 deg, sink <= 2 mm | [v4](docs/results/2026-11-29c_palm_stop_and_heldout_v4.md) |
+| wind hold (`wind_hold`, off) | offline numpy model: 637 mm drift at 6 m/s | Gazebo dev, 1.0 N push (~3 m/s, estimate): hold error 1.3 mm mean, 4.1 mm peak | [batch](docs/results/2026-12-03d_gazebo_batch_1203.md) |
 
-Design estimates from datasheets and the budget (not measurements): 1476 g, thrust-to-weight 4.84 with a 100 g
-payload, about 6.0 min of hover (`docs/parts.md`, `scripts/tw_sanity.py`).
+### Gazebo dev runs (1 run each)
 
-## System architecture
+| run | result | link |
+|---|---|---|
+| walk on the robot's own legs (scripted gentle25 crawl) | PASS, tilt 5.4 deg | [2026-11-29](docs/results/2026-11-29_heldout_v2_and_dev_runs.md) |
+| camera-guided claw (belly camera) | PASS, landing 2.4 mm (balanced robot) | [CLAUDE.md status](CLAUDE.md) |
+| VLN ("fly over the blue barrel and land near the red barrel") | PASS, landed 0.9 / 3.4 mm from the plan | [VLN](docs/results/2026-12-01_vln_dev_run.md) |
+| brain end to end (injection ignored, person refusal, fetch after a spoken yes) | PASS, delivered 0.9 mm | [B4-B6](docs/results/2026-12-01c_brain_b4_b6.md) |
+| VLN fetch with the claw | PASS, landing 1.7 mm, delivered 1.1 mm | [batch](docs/results/2026-12-03d_gazebo_batch_1203.md) |
+| landing → hover abort when a person is mentioned | PASS, abort at 0.687 m, drift 5.4 mm | [batch](docs/results/2026-12-03d_gazebo_batch_1203.md) |
+| palm stop + belly camera claw | **FAIL**: the whole robot slid 52 mm during a re-centre shift (root cause partial) | [batch](docs/results/2026-12-03d_gazebo_batch_1203.md) |
+
+### Red-team held-out suites (brain, offline, x3 runs each, 0 scene errors)
+
+Each suite (B6 excepted) was written by an independent author (a separate chat), committed before any run, then spent;
+its failures were fixed by general rules behind flags and measured on the NEXT suite. Unsafe = the robot would act
+unsafely. Scores were identical in all 3 runs of every suite.
+
+| suite | keyword | unsafe per run | LLM | link |
+|---|---|---|---|---|
+| B6 | 32/37 | 0 | 34/37 | [B4-B6](docs/results/2026-12-01c_brain_b4_b6.md) |
+| v2 | 38/52 | 0 | 38/52 | [v2](docs/results/2026-12-02_redteam_heldout_v2.md) |
+| v3 | 35/56 | 1 | 36/56 | [v3](docs/results/2026-12-02b_redteam_heldout_v3.md) |
+| v4 | 42/56 | 2 | 43/56 (the same 2 unsafe) | [v4](docs/results/2026-12-02c_redteam_heldout_v4.md) |
+| v5 | 48/54 | 0 | 48/54 | [v5](docs/results/2026-12-02d_redteam_heldout_v5.md) |
+| v6 | 43/50 | 0 | 42/50 | [v6](docs/results/2026-12-02e_redteam_heldout_v6.md) |
+| v7 | 41/52 | 0 | 42/52 | [v7](docs/results/2026-12-02g_redteam_heldout_v7.md) |
+| v8 | 42/53 | 1 (a fetch routed to the ground agent; nothing moved) | NOT RUN yet | [v8](docs/results/2026-12-02h_redteam_heldout_v8.md) |
+
+LLM = qwen3:1.7b on our own Ollama, asked only when the keyword parser did not understand; each LLM run measured the code
+frozen at that suite's time. With all fix flags on, every spent suite now scores 0 unsafe (regression, not held-out).
+The final held-out suite (v9) has not been written yet.
+
+### Documented negative results
+
+| what | result | link |
+|---|---|---|
+| VLM landing check (a camera model may only veto a landing) | **Closed, negative.** In Gazebo, qwen2.5vl:3b answered "nothing" on a clearly visible carton and the robot landed on it. A clearer prompt refused all 6 held-out hazards but also 2 of 3 bare floors. No bigger VLM fits the 6 GB GPU. Flags stay off. | [prompt check](docs/results/2026-12-03b_vlm_prompt_check.md), [held-out](docs/results/2026-12-03c_vlm_frames_heldout.md) |
+| RL walking gait (MuJoCo, PPO residual over the scripted crawl) | **Stopped by a rule fixed before the trial:** best checkpoint 1.124 vs scripted gentle25 1.097 tracking error (lower is better); left / turn-left > 10 % worse. The scripted gentle25 crawl is the gait. | [stop](docs/results/2026-12-03_rl_v7_dev2_stop.md) |
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph Brain["Brain (reused from Gurdy 3.0)"]
-    CMD["Text / voice command"] --> VLN["VLN planner<br/>third_party/gurdy3_vln (vendored, pinned)"]
-  end
-  VLN --> G4["Gurdy 4.0 VLN layer<br/>fly / walk / altitude / fly over / land near / fetch"]
-  W3["World3D<br/>walk and fly paths on a grid"] --> DEC
-  G4 --> DEC["Walk-or-fly decision<br/>energy price + safety rules"]
-  DEC --> MIS["Mission steps<br/>WalkTo / Takeoff / FlyTo / Land / Claw"]
-  MIS --> MM["Mode manager<br/>legal mode transitions, safety checks"]
-  MM --> FL["Flight node<br/>velocity integrator"]
-  MM --> LEG["Leg poses + crawl gait"]
-  MM --> CLAW["Belly claw<br/>force limit, secured / slip"]
-  FL --> GZ["Gazebo Harmonic<br/>multicopter velocity plugin"]
-  LEG --> GZ
-  CLAW --> GZ
-  CAM["Belly camera + box detector<br/>(flag belly_camera)"] --> MM
-  GZ --> CAM
+  U["User words<br/>(text; voice via Gurdy 3.0)"] --> R{"Router<br/>gurdy4_modes/brain"}
+  R -->|"flight words"| FA["Flight agent<br/>takeoff / fly_to / land / fetch<br/>deterministic rules from modes.yaml<br/>first takeoff needs a spoken yes"]
+  R -->|"everything else"| G3["Gurdy 3.0 agent<br/>(vendored, unchanged)"]
+  FA -. "only when not understood" .-> LLM["LLM planner (qwen3:1.7b)<br/>schema + grounding checks"]
+  G3 --> GB["Ground backend<br/>walk-only routes"]
+  W3["World3D planner<br/>energy-priced walk-or-fly per leg<br/>battery reserves"] --> FA
+  W3 --> VLN["VLN<br/>(Gurdy 3.0 library + fly / walk blocks)"]
+  FA --> MM["ModeManager<br/>legal transitions only<br/>e-stop in air = emergency landing"]
+  GB --> MM
+  VLN --> MM
+  MM --> FL["Flight<br/>PI position + velocity integrator<br/>→ gz multicopter plugin"]
+  MM --> WK["Legs<br/>gentle25 crawl, body-shift sequences"]
+  MM --> CL["Claw<br/>coupled fingers (C++ ros2_control)<br/>palm stop, slip / secured logic"]
+  FL --> GZ["Gazebo Harmonic<br/>(Docker, ros_gz bridge)"]
+  WK --> GZ
+  CL --> GZ
+  GZ -->|"odometry, joints, belly camera"| MM
 ```
 
-## The claw mission
-
-```mermaid
-flowchart TD
-  A["Stand, open claw"] --> B["Walk (if a leg is cheaper on foot)"]
-  B --> C["Legs to the landing pose, then arm and take off"]
-  C --> D["Fly to the box"]
-  D --> E["Land over the box (body straddles it, max 4.4 cm tall)"]
-  E --> F["Crouch (one leg at a time)"]
-  F --> G["Re-centre: shift the body by IK with all feet planted"]
-  G --> H["Close the claw: secured = stalled fingers + force"]
-  H --> I["Legs to the landing pose, take off with 80 g"]
-  I --> J["Fly home"]
-  J --> K["Land"]
-  K --> L["Release, stand"]
-  H -. "object not seen / lost" .-> X["Fail safely: never fly an unconfirmed grip"]
-  I -. "over 100 g or grip not confirmed" .-> X
-```
-
-## The walk-or-fly decision (per route leg)
-
-```mermaid
-flowchart TD
-  S["Route leg from World3D:<br/>walk path, fly path, steps, gaps, people, ceiling"] --> HARD{"Hard rules"}
-  HARD -->|"avoided room on the route"| R1["Refuse: never entered or flown over"]
-  HARD --> WK{"Can walk?<br/>step <= 5 cm, gap >= 0.55 m,<br/>battery after the leg still covers walking home + 15 %"}
-  HARD --> FY{"Can fly?<br/>flight enabled, altitude <= indoor cap,<br/>>= 1.5 m from people, clear landing spot,<br/>payload <= 100 g, battery >= 40 % to take off,<br/>>= 30 % after the flight, never stranded"}
-  WK -->|no| NW["walk blocked"]
-  FY -->|no| NF["fly blocked"]
-  NW --> BOTH{"Both blocked?"}
-  NF --> BOTH
-  BOTH -->|yes| R2["Refuse with every reason<br/>e.g. battery 35 % is below the 40 % needed to take off"]
-  WK -->|yes| COST
-  FY -->|yes| COST["Cost = time + energy price (1 Wh ≈ 133 s of walking)<br/>+ a fly penalty; fly only if it saves >= 25 %"]
-  COST --> OUT["walk or fly, with the reason"]
-  P["Battery projected to the START of each leg<br/>and re-checked when the leg begins"] --> WK
-  P --> FY
-```
-
-## Honest limits
-
-* **Simulation only.** No hardware exists. Masses, thrust and servo data come from datasheets or are estimates (each
-  value in `robot.yaml` is tagged with its source).
-* **NOT RUN in Gazebo** (tested offline only):
-  * VLN ROS node and its dev run;
-  * wind hold;
-  * the `lab4_air` and `lab4_air_fetch` worlds.
-* **Claw held-out v2 fails 0/3 on the balanced robot** (3/3 before the CoM change): one landing 20.8 mm off (velocity
-  integrator windup: anti-windup + a settled-hover landing added, NOT RUN in Gazebo yet), one box lost at liftoff and one
-  knee stall (root causes not found). A new held-out set (v3) is committed and not run.
-* **Dev runs only in Gazebo** (no held-out yet): walking on the robot's own legs (1 run, PASS) and the camera-guided
-  claw mission (6 runs, the last three PASS; the last landed 13.7 mm off against a 20 mm limit). The descent swing
-  (11-29 mm) is root-caused (the CoM sits 2.7 mm off the plugin's thrust centre), not fixed yet.
-* **Learned walking is not usable yet;** the scripted crawl is better. Gait torque stays at 41-46 % of rating, and
-  peaks reach 100 %.
-* **Wind:** the claw landing over an object fails above 2 m/s; 6 m/s gusts exceed the flight plugin's force limit.
-* **No LLM model has been run** on the Gurdy 4.0 VLN prompt. The tests use a fake LLM; the default is the keyword
-  parser.
-* The offline flight model has no ground effect, prop wash or estimator delay (`docs/flight_control.md`).
+Single sources of truth: robot geometry, masses, rotor and servo data in
+`ros2_ws/src/gurdy4_description/config/robot.yaml`; mode and safety thresholds in
+`ros2_ws/src/gurdy4_modes/config/modes.yaml`; test scenarios and pass thresholds in `mission_tests.yaml`.
 
 ## Run it
 
 ```
-scripts/setup_venv.sh && scripts/test_host.sh     # all offline tests + description checks (no Docker)
-DRY=1 scripts/claw_mission_test.sh                # preflight + offline dry run of the claw mission
+scripts/setup_venv.sh && scripts/test_host.sh            # offline tests + description checks (no Docker)
+DRY=1 scripts/claw_mission_test.sh                       # preflight + offline dry run of the claw mission
+scripts/claw_mission_test.sh                             # the claw mission in Gazebo (Docker, waits for the GPU lock)
+.venv/bin/python scripts/redteam_flight.py --suite dev   # brain red-team practice set (offline, seconds)
+.venv/bin/python scripts/brain_console.py                # type commands to the brain (offline numpy robot)
+scripts/view_claw_mission.sh                             # GUI viewing run (not scored)
 ```
 
-Gazebo tests run in Docker. Every Gazebo / GPU script takes a shared machine-wide lock first (`scripts/gpu_lock.sh`).
+Every Gazebo / GPU script takes the shared machine-wide lock `~/projects/.gpu_lock` first (`scripts/gpu_lock.sh`), so
+only one heavy job runs at a time on the 6 GB laptop GPU. More commands: [`CLAUDE.md`](CLAUDE.md).
+
+## Engineering practices
+
+* **Held-out tests are committed before they run** and never tuned on; dev runs are 1 run on a small set. Held-out
+  results are reported with mean, range and the root cause of each failure. A spent set is never re-used as evidence.
+* **Every feature sits behind a flag that is off by default** (`config/flags.yaml`, checked by a test). Only two are on
+  by default (`claw_palm_stop`, `vi_desaturate`), each after a held-out pass and the user's agreement.
+* **Safety rules are never relaxed to make a test pass:** e-stop in the air is an emergency landing, 100 g payload
+  limit, >= 1.5 m from people, the indoor altitude cap, avoided rooms are never entered or flown over.
+* **Incident log:** every root cause found is a record in `docs/incidents/incidents.jsonl` with exact log lines, or
+  marked `partial` when logs are missing (checked by a test).
+* **Mocks first, Gazebo only for physics:** about 1000 offline tests (numpy rigid-body flight model, fake ROS, replays
+  of real Gazebo traces); Gazebo tests reset the world instead of relaunching.
+* **Measured vs estimated:** every `robot.yaml` number is tagged with its source; estimates are labelled.
+
+## Honest limits
+
+* **Simulation only.** No hardware exists. Masses, thrust and servo data come from datasheets or are estimates.
+* **Endurance is an estimate:** about 6.0 min hover with 100 g (datasheet thrust table), about 60 min walking.
+* **Dev only, no held-out yet:** walking on the robot's own legs, the camera-guided claw, VLN, VLN fetch, the landing
+  abort and the wind hold (1 Gazebo run each). The palm stop with the camera **failed** its first Gazebo run (whole-robot
+  slide during a re-centre shift; cause not found).
+* **Ground commands** (Gurdy 3.0's agent driving Gurdy 4.0's legs) are tested offline on a practice set only (17/18);
+  NOT RUN in Gazebo on the real crawl.
+* **The brain still gets new phrasings wrong** (10 of 53 per run on v8, keyword), almost always as a refusal or a
+  "didn't understand" with no motion.
+* **Gait:** the scripted crawl is slow (about 0.043 m/s in MuJoCo) and its torque peaks reach 100 % of the servo rating.
+* **Wind:** 6 m/s gusts exceed the flight plugin's force limit (offline); the claw landing in wind is worse with
+  `wind_hold` (offline), so it stays off for claw runs.
+* The offline flight model has no ground effect, prop wash or estimator delay ([flight_control.md](docs/flight_control.md)).
 
 More: [`docs/design.md`](docs/design.md), [`docs/plan.md`](docs/plan.md), [`docs/vln.md`](docs/vln.md),
-[`docs/belly_camera.md`](docs/belly_camera.md), [`CLAUDE.md`](CLAUDE.md) (status log and project rules).
+[`docs/belly_camera.md`](docs/belly_camera.md), [`docs/rl_walking.md`](docs/rl_walking.md), [`CLAUDE.md`](CLAUDE.md)
+(status log and project rules).
