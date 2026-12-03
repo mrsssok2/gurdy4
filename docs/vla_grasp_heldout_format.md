@@ -42,8 +42,8 @@ so it cannot handle large box yaws (Gazebo: hip-yaw limit). Demos use |yaw| <= 5
 
 ## Rules for the author
 
-- Vary three things: the box position (spread over the area, a few near its edges), the yaw (0, small, near +-45), and the
-  landing offset (centre, near the 2.5 cm radius in different directions, diagonals).
+- Vary three things: the box position (spread over the area, a few near its edges), the yaw (0, small, near +-8 deg), and the
+  landing offset (centre, near the 2 cm radius in different directions, diagonals).
 - Do not reuse training placements. The demos come from seeds below 10000 (`gurdy4_core/vla_record.py`: box x 1.0..2.0,
   y -0.6..0.6, yaw +-5 deg, offset radius <= 1.5 cm), so you don't need to know them: write your own values.
   Put at least a third of the cases OUTSIDE the training ranges but inside the case limits above (x 0.8..1.0 or 2.0..2.2,
