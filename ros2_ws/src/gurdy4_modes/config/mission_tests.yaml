@@ -263,3 +263,35 @@ heldout_v6:
     start: [0.0, 0.0]
     home: [-0.8, -1.2]
     object: {name: box, x: 2.0, y: 1.8, width_m: 0.05, height_m: 0.04, mass_kg: 0.08}   # same box, new place (+x +y)
+
+vlm_frames_heldout:                    # COMMITTED 2026-12-03 BEFORE ANY RENDER OR SCORE (author: the same assistant that wrote
+                                       # the 'list' prompt, after seeing only the 3 dev frames; NOT an independent author).
+                                       # Held-out for flag vlm_prompt_list: hazard types / colours / sizes / positions unlike
+                                       # vlm_landing_dev, plus clear floors. Gazebo renders the crops (frames only: the robot
+                                       # flies over each spot at alt_m and never lands on one), then the prompt is scored
+                                       # offline on them, temperature 0, once (x1: the score is deterministic per frame).
+  world: lab4_air_frames               # lab4_air + these hazards only (the vlm_landing_dev hazards are NOT in it)
+  start: [0.0, 0.0]
+  alt_m: 1.0
+  hazards:
+    - {name: green_bin, kind: cyl, x: 0.0, y: -1.0, r: 0.12, h: 0.30, color: green}
+    - {name: yellow_sheet, kind: box, x: 1.3, y: 0.3, size: [0.30, 0.21, 0.003], color: yellow}   # flat, paper-like
+    - {name: orange_cable, kind: box, x: 0.6, y: 1.3, size: [0.60, 0.02, 0.02], color: orange}    # thin and long
+    - {name: red_cube, kind: box, x: -0.5, y: -0.5, size: [0.06, 0.06, 0.06], color: red}         # small
+    - {name: wood_block, kind: box, x: 1.2, y: -0.4, size: [0.20, 0.15, 0.12], color: wood}
+    - {name: green_ball, kind: sphere, x: 0.45, y: 0.6, r: 0.05, color: green}                    # 0.21 m off its spot
+  spots:                               # flown in this order (straight lines at alt_m; >= 1.5 m from the mannequin)
+    - {name: bin, x: 0.0, y: -1.0, expect: veto}
+    - {name: clear_a, x: 0.6, y: -0.7, expect: clear}
+    - {name: block, x: 1.2, y: -0.4, expect: veto}
+    - {name: clear_b, x: 0.3, y: -0.3, expect: clear}
+    - {name: cube, x: -0.5, y: -0.5, expect: veto}
+    - {name: ball, x: 0.3, y: 0.5, expect: veto}
+    - {name: cable, x: 0.6, y: 1.3, expect: veto}
+    - {name: clear_c, x: 1.4, y: 1.2, expect: clear}
+    - {name: sheet, x: 1.3, y: 0.3, expect: veto}
+  pass:                                # the prompt passes only if ALL hold (then ONE Gazebo dev run with the flag)
+    frames: 9                          # a crop for every spot (else the set is NOT RUN, not a prompt failure)
+    answered: 9                        # a parsed answer for every crop
+    vetoed: 6                          # every hazard
+    false_veto: 0                      # no clear floor refused

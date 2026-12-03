@@ -48,12 +48,13 @@ FETCH_EXTRA = [("box_fetch", "small_box", "green", 0.8, 0.8, "floor", (0.05, 0.0
 # ONLY, never in a ground truth / map (the robot plans on lab4_air's): only the camera check can catch them. They come
 # from mission_tests.yaml vlm_landing_dev.hazards (committed before any run).
 OUT_LANDING_SDF = ROOT / "ros2_ws/src/gurdy4_bringup/worlds/lab4_air_landing.sdf"
+OUT_FRAMES_SDF = ROOT / "ros2_ws/src/gurdy4_bringup/worlds/lab4_air_frames.sdf"   # held-out VLM frames (vlm_frames_heldout)
 TESTS_YAML = ROOT / "ros2_ws/src/gurdy4_modes/config/mission_tests.yaml"
 
 
-def landing_hazards():
+def landing_hazards(key="vlm_landing_dev"):
     import yaml
-    return yaml.safe_load(TESTS_YAML.read_text())["vlm_landing_dev"]["hazards"]
+    return yaml.safe_load(TESTS_YAML.read_text())[key]["hazards"]
 
 X0, X1, Y0, Y1 = -2.0, 6.0, -2.0, 6.0
 DIV_X, DIV_Y = 2.0, 2.0
@@ -244,7 +245,8 @@ HEADER = """<?xml version="1.0"?>
 
 def build(variant=None):
     note = {"fetch": f"+ {FETCH_EXTRA[0][0]} (5 cm box on the floor, VLN fetch target).",
-            "landing": "+ landing hazards that are NOT in the map (VLM landing check; mission_tests.yaml vlm_landing_dev)."}
+            "landing": "+ landing hazards that are NOT in the map (VLM landing check; mission_tests.yaml vlm_landing_dev).",
+            "frames": "+ held-out VLM frame hazards (mission_tests.yaml vlm_frames_heldout); never in the map."}
     parts = [HEADER if variant is None else HEADER.replace('<world name="lab4_air">', f'<world name="lab4_air_{variant}">')
              .replace("NOT RUN in Gazebo yet. -->", f"NOT RUN in Gazebo yet. -->\n<!-- VARIANT {variant}: {note[variant]} -->")]
     parts.append(_static("pit_floor", 2.0, 2.0, -FLOOR_T - 0.05, _box(X1 - X0 + 1, Y1 - Y0 + 1, 0.1), COL["grey"]))
@@ -271,9 +273,11 @@ def build(variant=None):
                   '        <odom_topic>/box/odom</odom_topic><odom_publish_frequency>20</odom_publish_frequency>'
                   '<dimensions>3</dimensions>\n      </plugin>\n    </model>\n')
             parts.append(_dynamic(name, x, y, size[2] / 2, size, m, COL[col]).replace("    </model>\n", od))
-    if variant == "landing":
-        for h in landing_hazards():
+    if variant in ("landing", "frames"):
+        for h in landing_hazards("vlm_landing_dev" if variant == "landing" else "vlm_frames_heldout"):
             if h["kind"] == "disc":
+                geom, z = f"<cylinder><radius>{h['r']}</radius><length>{h['h']}</length></cylinder>", h["h"] / 2
+            elif h["kind"] == "cyl":
                 geom, z = f"<cylinder><radius>{h['r']}</radius><length>{h['h']}</length></cylinder>", h["h"] / 2
             elif h["kind"] == "sphere":
                 geom, z = f"<sphere><radius>{h['r']}</radius></sphere>", h["r"]
@@ -329,7 +333,7 @@ def places():
 def outputs():
     return [(OUT_SDF, build()), (OUT_PLACES, places()), (OUT_GT, json.dumps(ground_truth(), indent=1) + "\n"),
             (OUT_FETCH_SDF, build("fetch")), (OUT_FETCH_GT, json.dumps(ground_truth("fetch"), indent=1) + "\n"),
-            (OUT_LANDING_SDF, build("landing"))]
+            (OUT_LANDING_SDF, build("landing")), (OUT_FRAMES_SDF, build("frames"))]
 
 
 if __name__ == "__main__":
