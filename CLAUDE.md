@@ -475,6 +475,10 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   **User decision 2026-12-02: this proposal is THE rule for the final night** (the bundle as one unit, only with 0 unsafe
   and 0 over-refusals in v9 keyword x3 + LLM x3; else only the safety-only tier after its own x3; ground / Gazebo / LLM
   flags stay off).
+* 2026-12-03 **RL v7 trial 2 FAIL** (best 1.124 vs gentle25 1.097 on the re-scoped eval; left / turn_left > 10 % worse;
+  `docs/results/2026-12-03_rl_v7_dev2_stop.md`). **Stop rule applied: RL gait work stops; the scripted gentle25 crawl is the
+  gait.** Morning LLM x3: v4 43/56 (unsafe x012 / x018, the known cases on the frozen code), v5 48/54, v6 42/50, v7 42/52,
+  0 unsafe in v5-v7.
 * 2026-12-02 v3 root causes fixed generally (CPU only, worktree; `docs/results/2026-12-02b_redteam_heldout_v3.md`), 14 new
   default-off flags, tests first (`test_brain_rules_v4.py`): safety first `brain_land_person_check` (landing vs mentioned
   people, holds the hover), `brain_abort_stop`, `brain_unit_guard` (unreadable length = clarify `unclear_number`, never the
