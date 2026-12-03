@@ -41,7 +41,8 @@ for item in "${ITEMS[@]}"; do
   B "$item: start"
   if [ -n "${STUB:-}" ]; then "$STUB" "$item"; rc=$?
   else bash "scripts/$item" > "$OUT/${item%.sh}.log" 2>&1; rc=$?; fi
-  B "$item: rc=$rc (0 PASS, 1 FAIL, 2 error, 3 refused)"; SUMMARY+="$item rc=$rc\n"
+  w=$(case $rc in 0) echo PASS;; 1) echo FAIL;; 2) echo ERROR;; 3) echo REFUSED/NOT_RUN;; *) echo "rc$rc";; esac)
+  B "$item: rc=$rc $w"; SUMMARY+="$item rc=$rc $w\n"
 done
 printf "%b" "$SUMMARY" | tee "$OUT/summary.txt"
 B "done; lock released on exit"

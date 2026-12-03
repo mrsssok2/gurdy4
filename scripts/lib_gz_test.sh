@@ -44,7 +44,8 @@ gz_test_main() {
   local RC=${PIPESTATUS[0]}
   set -e
   [ "$RC" = "124" ] && log "TIMEOUT (20 min)" && RC=2
-  log "exit code $RC (0 PASS, 1 FAIL, 2 error)"
+  rc_word() { case $1 in 0) echo PASS;; 1) echo FAIL;; 2) echo ERROR;; 3) echo REFUSED;; *) echo "rc$1";; esac; }
+  log "exit code $RC: $(rc_word "$RC")"
   [ -f "$OUT/summary.md" ] && cat "$OUT/summary.md"
   log "results: $OUT"
   exit "$RC"

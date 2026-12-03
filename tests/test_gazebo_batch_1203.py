@@ -58,3 +58,12 @@ def test_skips_a_run_that_would_not_fit():
 def test_batch_never_kills():
     import re
     assert not re.search(r"\b(pkill|killall)\b", S)
+
+
+def test_result_lines_say_the_result_word_not_the_legend():
+    """2026-12-03: every line read 'rc=0 (0 PASS, 1 FAIL, 2 error, 3 refused)': the legend looked like the result."""
+    t = time.time()
+    r, ran = _run({"START": _iso(t - 60), "END": _iso(t + 6 * 3600)})
+    assert "rc=0 PASS" in r.stdout and "(0 PASS, 1 FAIL" not in r.stdout
+    lib = (ROOT / "scripts/lib_gz_test.sh").read_text()
+    assert "(0 PASS, 1 FAIL, 2 error)" not in lib and "rc_word" in lib
