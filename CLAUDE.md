@@ -487,6 +487,11 @@ Design: `docs/design.md`. Plan, stages, risks and prior work: `docs/plan.md`.
   `brain_avoided_target_reason`, `brain_object_unique_check`; routing (user decision) `brain_flight_rules_before_spoof`.
   Keyword, all 24 fix flags: practice 36/36, spent B6 37/37, spent v2 51/52 (v043 intended), spent v3 56/56 (regression,
   not held-out), 0 unsafe. LLM NOT RUN. Held-out v4 (user) next.
+* 2026-12-03 **web UI** (flag `web_ui`, off; `gurdy4_web/`, Gurdy 3.0's pattern, its voice client copied): chat to the
+  brain (flight + ground router, the fix bundle on for the run only, keyword parsing), E-STOP (air = emergency landing),
+  status, lab4_air map (avoided rooms, objects, landing spots, people + 1.5 m circles, walk / fly route legs, walk / fly
+  icon) + altitude bar with the cap. Offline numpy robot only; `scripts/start_web.sh` (CPU, nice 19). Tests 5 + a live
+  smoke run (takeoff after yes, e-stop -> emergency landing). Hold-to-talk needs Gurdy 3.0's speech service: NOT RUN.
 * Next: the palm stop with the camera / VLN fetch in Gazebo (NOT RUN); the RL v5 Colab run (re-upload the
   bundle; it trains over gentle, and gentle25 would be a new run); build gurdy4/rl:np2 and run the ROS-image policy check; then S2 / S3.
 
@@ -548,6 +553,7 @@ scripts/rl_train.sh <name> <reward> <minutes> # RL walking training under the GP
 .venv/bin/python scripts/brain_console.py                # type commands to the brain (offline, text only; :help)
 scripts/view_walk.sh / scripts/view_claw_mission.sh     # GUI viewers (lock); scripts/make_gif.sh <frames> <out.gif>
 scripts/vlm_landing_check.sh                  # VLM landing check in Gazebo (lock + our Ollama; DRY=1 = offline dry run)
+scripts/start_web.sh                          # web UI on the offline robot (prints the URL; `voice` = + speech service, GPU lock)
 scripts/wait_quiet.sh                         # quiet-machine gate for batches (lock free, no gurdy3 container, >= 3000 MB RAM, 10 min)
 .venv/bin/python scripts/tw_sanity.py         # T/W + hover minutes + every estimate flagged
 .venv/bin/python scripts/check_description.py # budget + geometry tables (markdown)

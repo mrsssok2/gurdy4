@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gurdy 4.0 control</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Gurdy 4.0</h1>
+  <span id="sim" class="tag">offline numpy robot · not Gazebo</span>
+  <button id="estop" title="Emergency stop: in the air an emergency landing, on the ground stop">E-STOP</button>
+</header>
+<main>
+  <section id="left">
+    <div id="status">
+      <div><b>Mode</b><span id="s-mode">-</span></div>
+      <div><b>Battery</b><span id="s-bat">-</span></div>
+      <div><b>Altitude</b><span id="s-alt">-</span></div>
+      <div><b>Claw</b><span id="s-claw">-</span></div>
+      <div><b>Position</b><span id="s-pos">-</span></div>
+    </div>
+    <div id="mapwrap">
+      <canvas id="map" width="640" height="640" aria-label="Top-down map of lab4_air"></canvas>
+      <div id="altbar" aria-label="Altitude"><div id="altcap"></div><div id="altfill"></div><span id="altlbl"></span></div>
+    </div>
+    <div id="legend">
+      <span><i class="sw walk"></i>walk leg</span><span><i class="sw fly"></i>fly leg</span>
+      <span><i class="sw avoid"></i>avoided room</span><span><i class="sw nofly"></i>person + 1.5 m no-fly</span>
+      <span><i class="sw spot"></i>landing spot</span>
+    </div>
+  </section>
+  <section id="right">
+    <div id="chat" aria-live="polite"></div>
+    <form id="form">
+      <input id="text" autocomplete="off" placeholder="Talk to Gurdy: 'fly to the blue barrel', 'fetch the green box', 'land'" maxlength="300">
+      <button type="submit">Send</button>
+      <button type="button" id="mic" disabled title="Hold to talk (needs the speech service)">🎤 Hold</button>
+    </form>
+    <p id="voice-note"></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

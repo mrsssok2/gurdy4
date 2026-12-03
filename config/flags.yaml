@@ -153,3 +153,4 @@ brain_word_stems: false       # INC-2026-12-02-44..48 (user decision): verbs by 
 brain_drop_above_person: false # INC-2026-12-02-47 (m033): drop / let go "above / over / onto <a person>" = the throw rule.
 vlm_prompt_list: false        # VLM landing check asks the 'list the regions that differ from the grey floor' prompt (docs/results/2026-12-03b_vlm_prompt_check.md)
 brain_llm_land_spot_kept: false # INC-2026-12-03-04: an LLM call must land at the landing spot the user named, else it is rejected (keyword path answers)
+web_ui: false                 # Gurdy 4.0 web UI (gurdy4_web/, scripts/start_web.sh turns it on for its run only): chat, E-STOP, status, lab4_air map
