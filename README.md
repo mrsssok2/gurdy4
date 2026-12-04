@@ -139,7 +139,7 @@ safety rule stay classical (`docs/vla_plan.md`, flag `vla_grasp`, off).
 | teacher demos in Gazebo (scripted claw, fresh stack per episode) | 300 recorded, **207 ground-truth successes** used (188 train / 19 val) |
 | training (Vast RTX 4090, LeRobot 0.4.2) | **12 000 steps**, final loss 0.007 (after INC-2026-12-04-01: a NaN state column) |
 | laptop inference check (CPU, train frames) | 5 finite actions per call (after INC-2026-12-04-02: a 6 -> 5 action size) |
-| held-out `vla_grasp_heldout_v1` (30 cases, independent author, sha256 c3294abf...) | **NOT RUN yet (tonight)**: both controllers x 3 runs, rule fixed in `docs/vla_plan.md` |
+| held-out `vla_grasp_heldout_v1` (30 cases x 3 runs, independent author, now spent) | VLA **77/90** successes (25.7 per run, 25-27) vs scripted 52/90 (17.3, 16-18); 0 dropped, 0 false "secured" both; policy p95 33.5 ms at 10 Hz; but knocked over 19 vs 3 (graded after the lift, INC-2026-12-04-03) -> **scripted grasp stays** by the pre-registered rule ([result](docs/results/2026-12-04_vla_grasp_heldout_v1.md)) |
 
 ## Honest limits
 
@@ -158,7 +158,7 @@ safety rule stay classical (`docs/vla_plan.md`, flag `vla_grasp`, off).
 
 ## Future work
 
-* The drone VLA held-out eval (tonight), then an end-to-end claw mission with the VLA grasp if it is not worse.
+* Drone VLA: per-tick traces and a pre-close knock-over measure in the eval, a new held-out set, an end-to-end mission criterion.
 * Held-out sets for the dev-only features (walking, camera claw, VLN fetch, landing abort, wind hold).
 * The palm stop + camera slide (log foot / palm contact forces first).
 * Ground commands on the real crawl in Gazebo; a new independent red-team set for the default flags.

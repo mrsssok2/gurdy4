@@ -241,7 +241,7 @@ touchdown 0.236-0.298 -> <= 0.195 m/s. Palm stop: box pitch 30-86 deg -> -2..+4 
 
 **Stopped by a rule fixed beforehand:** RL gait (best 1.124 vs scripted 1.097 tracking error).
 
-**Drone VLA:** 300 demos, 207 successes kept; 12 000 training steps (loss 0.007); held-out eval **NOT RUN yet**.
+**Drone VLA:** 300 demos, 207 successes kept; 12 000 training steps (loss 0.007); held-out (30 cases x 3 runs): VLA 77/90 vs scripted 52/90 successes, but knocked over 19 vs 3 (graded after the lift, INC-2026-12-04-03): the scripted grasp stays by the pre-registered rule.
 
 ---
 
@@ -278,7 +278,7 @@ request to the wrong side; each was fixed by a general rule behind a flag and me
 * The brain still misreads new phrasings (12 of 54 per run on v9), almost always as a refusal with no motion.
 * The crawl is slow (0.043 m/s) and its torque peaks reach 100 % of the servo rating.
 * The grasp teacher only handles small box yaws (<= 5 deg in the demos).
-* Next: the VLA held-out eval, then an end-to-end mission with it; ground commands on the real crawl in Gazebo.
+* Next: VLA eval traces + a pre-close knock-over measure + a new held-out set; ground commands on the real crawl in Gazebo.
 
 ---
 
@@ -313,5 +313,5 @@ request to the wrong side; each was fixed by a general rule behind a flag and me
     for 12 000 steps on a rented RTX 4090; NaN and action-size bugs were found and fixed before inference.
 14. **How do you avoid two projects breaking each other's GPU runs?** One shared lock file taken for the whole run by every
     Gazebo / GPU script, plus a quiet-machine gate that also checks RAM.
-15. **What would you do next?** Run the VLA held-out eval, add held-out sets for the dev-only features, find the palm-stop +
+15. **What would you do next?** Fix the VLA eval's knock-over measure and add per-tick traces, add held-out sets for the dev-only features, find the palm-stop +
     camera slide (log contact forces), and test ground commands on the real crawl.

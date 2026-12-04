@@ -7,7 +7,10 @@ re-centre + lower to the palm + close + lift after the land-over.
 300 demos (seeds 1000-1299; |yaw| <= 5 deg, landing offset <= 15 mm, IK-feasible), 207 ground-truth successes selected
 (188 train / 19 val). Pack `vla_grasp_v1_upload.tar` sha256 83ba568002faef9f09a0eb9e60714ef09b774c9f85acc1b539505c028dbfe21d.
 
-## Held-out suite (committed alone before any training or evaluation)
+## Held-out suite (committed alone before any training or evaluation) -- SPENT 2026-12-04
+Scored once (results/vla_eval/20261204_104041, docs/results/2026-12-04_vla_grasp_heldout_v1.md): scripted 52/90, VLA 77/90,
+knocked over 3 vs 19 (graded after the lift, INC-2026-12-04-03) -> scripted grasp stays. Regression only from now on.
+
 `ros2_ws/src/gurdy4_modes/config/vla_grasp_heldout_v1.yaml`, commit 174244d (independent author),
 **sha256 c3294abf78048743f22f570580cf5ccb0faff3618645caed40472a3d7524b688**. Loader check 2026-12-04: OK (30 cases). Not
 opened by the assistant. Every eval checks this sha256 before it runs (EXPECT_SHA) and refuses on a mismatch.
