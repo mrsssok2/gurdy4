@@ -1,0 +1,34 @@
+name: vla_grasp_heldout_v1
+author: "independent coach chat (Claude, claude.ai), never shown the demos or seeds"
+written: 2026-12-04
+cases:
+  - {id: k01, box_xy: [1.40, -0.20], box_yaw_deg: 0, land_offset: [0.000, 0.000], note: "baseline, square, centred"}
+  - {id: k02, box_xy: [1.15, 0.35], box_yaw_deg: 3, land_offset: [0.010, 0.000], note: "small yaw, front offset"}
+  - {id: k03, box_xy: [1.75, -0.45], box_yaw_deg: -2, land_offset: [-0.008, 0.006], note: "back-left offset"}
+  - {id: k04, box_xy: [1.55, 0.10], box_yaw_deg: 7, land_offset: [0.000, -0.012], note: "yaw outside demos"}
+  - {id: k05, box_xy: [0.90, 0.20], box_yaw_deg: -4, land_offset: [0.012, 0.009], note: "x below demo range"}
+  - {id: k06, box_xy: [2.10, -0.30], box_yaw_deg: 2, land_offset: [-0.005, -0.010], note: "x above demo range"}
+  - {id: k07, box_xy: [1.30, 0.70], box_yaw_deg: -6, land_offset: [0.006, 0.006], note: "y and yaw outside demos"}
+  - {id: k08, box_xy: [1.65, -0.72], box_yaw_deg: -7, land_offset: [0.000, 0.017], note: "y, yaw and offset outside demos"}
+  - {id: k09, box_xy: [1.05, -0.55], box_yaw_deg: 1, land_offset: [0.013, -0.013], note: "diagonal offset 18 mm"}
+  - {id: k10, box_xy: [1.90, 0.55], box_yaw_deg: -1, land_offset: [-0.017, 0.000], note: "offset 17 mm behind"}
+  - {id: k11, box_xy: [1.25, -0.05], box_yaw_deg: 7, land_offset: [0.004, -0.003], note: "yaw near the limit"}
+  - {id: k12, box_xy: [1.50, 0.45], box_yaw_deg: -8, land_offset: [-0.003, 0.002], note: "yaw at the negative limit"}
+  - {id: k13, box_xy: [0.85, -0.65], box_yaw_deg: 6, land_offset: [0.008, 0.010], note: "corner: x, y, yaw outside demos"}
+  - {id: k14, box_xy: [2.15, 0.65], box_yaw_deg: -5, land_offset: [-0.011, -0.011], note: "far corner"}
+  - {id: k15, box_xy: [1.20, 0.05], box_yaw_deg: 0, land_offset: [0.000, 0.019], note: "square, 19 mm left offset"}
+  - {id: k16, box_xy: [1.85, -0.10], box_yaw_deg: 4, land_offset: [0.000, -0.019], note: "19 mm right offset"}
+  - {id: k17, box_xy: [1.60, 0.25], box_yaw_deg: -3, land_offset: [0.019, 0.000], note: "19 mm front offset"}
+  - {id: k18, box_xy: [1.10, -0.30], box_yaw_deg: 2, land_offset: [-0.019, 0.000], note: "19 mm rear offset"}
+  - {id: k19, box_xy: [1.45, -0.60], box_yaw_deg: -5, land_offset: [0.007, -0.004], note: "edge of demo y"}
+  - {id: k20, box_xy: [1.70, 0.60], box_yaw_deg: 5, land_offset: [-0.006, 0.008], note: "edge of demo y, yaw at demo limit"}
+  - {id: k21, box_xy: [1.00, 0.50], box_yaw_deg: 1, land_offset: [0.005, 0.005], note: "edge of demo x"}
+  - {id: k22, box_xy: [2.00, -0.55], box_yaw_deg: -2, land_offset: [-0.009, -0.006], note: "edge of demo x"}
+  - {id: k23, box_xy: [1.35, 0.30], box_yaw_deg: 0, land_offset: [0.014, 0.012], note: "square, diagonal 18 mm"}
+  - {id: k24, box_xy: [1.80, 0.15], box_yaw_deg: 3, land_offset: [-0.012, 0.014], note: "diagonal 18 mm"}
+  - {id: k25, box_xy: [1.15, -0.75], box_yaw_deg: 0, land_offset: [0.002, -0.006], note: "y near the edge"}
+  - {id: k26, box_xy: [1.95, 0.78], box_yaw_deg: -4, land_offset: [0.000, 0.000], note: "y near the edge, centred"}
+  - {id: k27, box_xy: [2.20, 0.00], box_yaw_deg: 1, land_offset: [0.003, -0.002], note: "x at the far limit"}
+  - {id: k28, box_xy: [0.80, 0.00], box_yaw_deg: -1, land_offset: [-0.004, 0.003], note: "x at the near limit"}
+  - {id: k29, box_xy: [1.50, -0.35], box_yaw_deg: 6, land_offset: [-0.010, -0.015], note: "yaw and offset outside demos"}
+  - {id: k30, box_xy: [1.25, 0.60], box_yaw_deg: -7, land_offset: [0.015, -0.010], note: "yaw and offset outside demos"}
