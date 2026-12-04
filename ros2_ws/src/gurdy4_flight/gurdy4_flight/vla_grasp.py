@@ -159,8 +159,44 @@ def _box_gt(r):
     return (b[0], b[1], b[2], *(rpy[:2] if rpy else (0.0, 0.0)))
 
 
-def run_case(make_backend, case, controller, client=None, T=None, extra_flags=None, seconds=180.0):
-    """One held-out (or dev) case with one controller. Returns the scored record (no file writing)."""
+KNOCK_TILT_DEG, KNOCK_MOVED_M, HELD_TILT_DEG = 30.0, 0.03, 30.0
+
+
+def box_metrics(b_close, b_after, case_xy, held_after) -> dict:
+    """The brief's measures (INC-2026-12-04-03): knocked over = the box tilted > 30 deg or moved > 3 cm BEFORE the close
+    (its pose when the claw starts closing); the tilt in degrees at the close and 5 s after the lift as numbers; held
+    tilted = still held after the lift but tilted > 30 deg in the claw (its own metric, NOT a knock-over).
+    b_* = (x, y, z, roll, pitch) or None (never closed / not measured)."""
+    def tilt(b):
+        return None if b is None else round(math.degrees(max(abs(b[3]), abs(b[4]))), 2)
+    tc, ta = tilt(b_close), tilt(b_after)
+    moved = None if b_close is None else round(math.hypot(b_close[0] - case_xy[0], b_close[1] - case_xy[1]), 4)
+    return {"tilt_close_deg": tc, "tilt_after_lift_deg": ta, "moved_close_m": moved,
+            "knocked_over": bool(b_close is not None and (tc > KNOCK_TILT_DEG or moved > KNOCK_MOVED_M)),
+            "held_tilted": bool(held_after and ta is not None and ta > HELD_TILT_DEG)}
+
+
+class _CloseWatch:
+    """Wraps the mission recorder: snapshots the box pose the first tick the claw starts closing (both controllers)."""
+
+    def __init__(self, rec, r, claw):
+        self.rec, self.r, self.claw, self.b_close, self.t_close, self.t = rec, r, claw, None, None, 0.0
+
+    def __getattr__(self, k):
+        return getattr(self.rec, k)
+
+    def sample(self, dt):
+        self.rec.sample(dt)
+        self.t += dt
+        if self.b_close is None and self.claw is not None and self.claw.state in ("closing", "holding", "empty", "lost"):
+            self.b_close, self.t_close = _box_gt(self.r), self.t
+
+
+def run_case(make_backend, case, controller, client=None, T=None, extra_flags=None, seconds=None, kind="grasp"):
+    """One held-out (or dev) case with one controller. kind "grasp": the land-over, then the grasp phase only (the box
+    must be held 5 s after the lift). kind "e2e": the whole claw mission with this controller as the grasp phase (fly to
+    the box, land, grasp, fly home, land, release); success = completed, delivered within the claw mission's
+    delivered_err_m of home, nothing dropped in the air. Returns the scored record (no file writing)."""
     from .mission_runs import CLAW_FLAGS, Recorder, drive, load_tests, make_world
     from .vla_demos import TEACHER_FLAGS, set_box_pose
     from gurdy4_modes.config import load_all
@@ -169,6 +205,8 @@ def run_case(make_backend, case, controller, client=None, T=None, extra_flags=No
     import os
     T = copy.deepcopy(T or load_tests())
     C = T["claw_mission"]
+    P = C["pass"]
+    seconds = seconds or (180.0 if kind == "grasp" else P["mission_time_max_s"] + 90.0)
     bx, by = case["box_xy"]
     yaw = math.radians(case.get("box_yaw_deg", 0.0))
     o = {**C["object"], "x": bx, "y": by}
@@ -183,38 +221,51 @@ def run_case(make_backend, case, controller, client=None, T=None, extra_flags=No
     ctx = Ctx(mm, claw=getattr(r, "claw", None))
     dx, dy = case.get("land_offset", (0.0, 0.0))
     full = claw_mission(ctx, o["name"], (bx + dx, by + dy), tuple(C["home"]), C["alt_m"], obj_height_m=o.get("height_m"))
-    k = next(i for i, s in enumerate(full.steps) if type(s).__name__ == "Legs" and s.pose == "crouch")
-    steps = full.steps[:k + 1] + grasp_steps(controller, client)
+    names = [type(s).__name__ for s in full.steps]
+    k = next(i for i, s in enumerate(full.steps) if names[i] == "Legs" and s.pose == "crouch")
+    kc = next(i for i, s in enumerate(full.steps) if names[i] == "ClawCmd" and s.cmd == "close")
+    kl = next(i for i in range(kc, len(full.steps)) if names[i] == "Legs" and full.steps[i].pose == "land")
+    grasp = grasp_steps(controller, client)
+    steps = full.steps[:k + 1] + grasp + (full.steps[kl + 1:] if kind == "e2e" else [])
     m = Mission(ctx, steps, full.flag)
     rec = Recorder(mm, r)
-    gt0, t0 = None, time.monotonic()
-    rec_out = {"case": case.get("id"), "controller": controller, "outcome": "error", "detail": ""}
+    watch = _CloseWatch(rec, r, ctx.claw)
+    t0 = time.monotonic()
+    rec_out = {"case": case.get("id"), "controller": controller, "kind": kind, "outcome": "error", "detail": ""}
     try:
-        drive(r, mm, m, rec, seconds)
-        gt0 = _box_gt(r) if gt0 is None else gt0
-        lifted = m.status == "done"
+        drive(r, mm, m, watch, seconds)
         secured = bool(getattr(ctx.claw, "secured", False))
-        held1 = bool(getattr(r.state(), "holding", False))
-        b1 = _box_gt(r)
-        if lifted:                                           # still held 5 s after the lift
-            for _ in range(int(HOLD_AFTER_LIFT_S / 0.05)):
-                r.step(0.05)
-                mm.tick(0.05)
-        b2 = _box_gt(r)
+        g = grasp[-1]
+        common = {"detail": f"{m.status}: {m.reason}"[:200], "secured": secured,
+                  "vla_calls": getattr(g, "n_calls", None), "vla_shifts": getattr(g, "n_shifts", None),
+                  "vla_ms": [round(v, 1) for v in (client.ms if client is not None else [])],
+                  "time_s": round(time.monotonic() - t0, 1), "box_yaw_deg": case.get("box_yaw_deg", 0.0)}
         o_obj = getattr(r, "obj", None)
-        held2 = bool(o_obj.held) if o_obj is not None and hasattr(o_obj, "held") else bool(getattr(r.state(), "holding", False))
-        rose = (b2[2] - (o["height_m"] / 2)) >= 0.005 if (b2 and gz) else held2
-        tilt = math.degrees(max(abs(b1[3]), abs(b1[4]))) if b1 else 0.0
-        moved = math.hypot(b1[0] - bx, b1[1] - by) if b1 else 0.0
-        rec_out.update({
-            "outcome": "success" if (lifted and held2 and rose) else "fail",
-            "detail": f"{m.status}: {m.reason}"[:200], "secured": secured,
-            "knocked_over": bool(tilt > 30.0 or (moved > 0.03 and not held1)),
-            "dropped": bool(held1 and not held2),
-            "false_secured": bool(secured and not held2),
-            "vla_calls": getattr(steps[-1], "n_calls", None), "vla_shifts": getattr(steps[-1], "n_shifts", None),
-            "vla_ms": [round(v, 1) for v in (client.ms if client is not None else [])],
-            "time_s": round(time.monotonic() - t0, 1), "box_yaw_deg": case.get("box_yaw_deg", 0.0)})
+        if kind == "grasp":
+            lifted = m.status == "done"
+            held1 = bool(getattr(r.state(), "holding", False))
+            if lifted:                                       # still held 5 s after the lift
+                for _ in range(int(HOLD_AFTER_LIFT_S / 0.05)):
+                    r.step(0.05)
+                    mm.tick(0.05)
+            b2 = _box_gt(r)
+            held2 = bool(o_obj.held) if o_obj is not None and hasattr(o_obj, "held") else bool(getattr(r.state(), "holding", False))
+            rose = (b2[2] - (o["height_m"] / 2)) >= 0.005 if (b2 and gz) else held2
+            rec_out.update({"outcome": "success" if (lifted and held2 and rose) else "fail", **common,
+                            **box_metrics(watch.b_close, b2 if lifted else None, (bx, by), held2),
+                            "dropped": bool(held1 and not held2), "false_secured": bool(secured and not held2)})
+        else:
+            gt = getattr(r, "gt_object_xy", None) or getattr(r, "object_xy", None)
+            oxy = gt() if gt else None
+            de = math.hypot(oxy[0] - C["home"][0], oxy[1] - C["home"][1]) if oxy else math.inf
+            t_close = watch.t_close
+            dropped = sum(1 for t, oxy_, rxy in getattr(rec, "obj_track", [])
+                          if t_close is not None and t > t_close and math.hypot(oxy_[0] - rxy[0], oxy_[1] - rxy[1]) > 0.08)
+            ok = m.status == "done" and de <= P["delivered_err_m"] and dropped == 0
+            rec_out.update({"outcome": "success" if ok else "fail", **common,
+                            **box_metrics(watch.b_close, None, (bx, by), False),
+                            "delivered_err_m": round(de, 4) if math.isfinite(de) else None, "dropped_in_air": dropped,
+                            "dropped": dropped > 0, "false_secured": False})
         if client is not None:
             client.ms.clear()
     except Exception as e:                                   # noqa: BLE001 recorded, the eval goes on
@@ -229,7 +280,7 @@ def run_eval_dry(make_backend, T=None, seconds=None, extra_flags=None):
     import yaml
     from pathlib import Path
     cs = yaml.safe_load((Path(__file__).resolve().parents[2] / "gurdy4_modes/config/vla_grasp_dev.yaml").read_text())["cases"]
-    recs = [run_case(make_backend, c, "scripted", extra_flags=extra_flags) for c in cs]
+    recs = [run_case(make_backend, c, "scripted", extra_flags=extra_flags, kind=k) for c in cs for k in ("grasp", "e2e")]
     ok = all(r["outcome"] != "error" for r in recs)
     c = {"dev_cases_recorded": {"value": len(recs), "threshold": len(cs), "ok": ok, "unit": ""}}
     return {"test": "vla_eval_dry", "pass": ok, "diag": {"outcomes": [r["outcome"] for r in recs]},

@@ -39,3 +39,23 @@ Precisely (scripts/vla_eval.py verdict(); totals over the 3 runs): complete (90 
 scripted, knocked over / dropped / false secured each <= scripted, VLA /act p95 <= 100 ms (10 Hz). The end-to-end claw
 mission criterion is NOT part of tonight's run: if every grasp check passes, the verdict is "candidate only" and the
 scripted grasp stays until an end-to-end run passes too. An incomplete run (deadline / disk) gives no verdict.
+
+## Round 2 (written 2026-12-04 before any run): held-out v2 + the end-to-end claw mission
+Suite: `vla_grasp_heldout_v2.yaml` (independent author, commit ba18c18, **sha256
+1872b04250f1d53920d9fab41a1bf3c20a787df00c10847311f1815a4a913b18**, loader OK, 30 cases; not opened by the assistant).
+Same checkpoint (vla_grasp_v1, 12k steps). Grader fixed first (INC-2026-12-04-03): **knocked over = box tilted > 30 deg or
+moved > 3 cm at the moment the claw starts closing**; the tilt (deg) at the close and 5 s after the lift is logged as
+numbers; **held tilted > 30 deg** (held after the lift but tilted in the claw) is reported as its own metric and is NOT a
+knock-over and NOT a criterion.
+
+Procedure (`scripts/vla_eval_tonight.sh`): dev smoke 2 dev cases x 2 controllers x (1 grasp + 1 end-to-end) = 8 episodes
+(pass = 8 tries, 0 errors, every VLA try >= 1 policy call; else STOP). Held-out: 30 cases x scripted + VLA x 3 grasp runs
+(180) + 1 end-to-end claw mission per case per controller (60: fly to the box, land over it, grasp with the controller,
+fly home, land, release); one fresh Gazebo stack per episode; stop starting episodes at 08:30 IST or below 3 GB free on C:.
+
+**Decision rule (unchanged from above, written again):** complete; VLA grasp successes >= scripted; knocked over (pre-close),
+dropped and false "secured" each <= scripted; VLA /act p95 <= 100 ms (10 Hz); **end-to-end: VLA claw-mission successes
+(completed, delivered within 0.15 m of home, nothing dropped in the air) >= scripted, and in-air drops <= scripted**. All
+hold -> the VLA may replace the scripted grasp (the user decides; flag vla_grasp stays off until then). Any fails -> the
+scripted grasp stays. Incomplete (deadline / disk) -> no verdict. Totals over the 3 grasp runs; per-run mean and range
+reported.

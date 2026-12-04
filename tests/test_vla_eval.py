@@ -49,9 +49,9 @@ def test_vla_step_and_scripted_on_the_offline_robot():
 
 
 def test_episode_order_alternates_and_covers_both_controllers():
-    eps = E.episodes("dev", 3)
-    assert len(eps) == 2 * 2 * 3 and [e[0] for e in eps] == list(range(12))
-    per = {(r, c): [x[3] for x in eps if x[1] == r and x[2] == c] for _, r, c, _ in eps}
+    eps = E.episodes("dev", 3)                                     # round 2: + 1 end-to-end run per case per controller
+    assert len(eps) == 2 * 2 * 3 + 2 * 2 and [e[0] for e in eps] == list(range(16))
+    per = {(r, c): [x[3] for x in eps if x[1] == r and x[2] == c] for _, r, c, _, _ in eps}
     assert all(sorted(v) == ["scripted", "vla"] for v in per.values())
     assert eps[0][3] != eps[2][3]                                   # the first controller alternates per case
 

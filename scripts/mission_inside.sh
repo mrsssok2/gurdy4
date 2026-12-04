@@ -54,11 +54,11 @@ if [ "$MISSION" = "vla_eval" ]; then
     if timeout 90 ros2 topic echo --once /gurdy4/odom nav_msgs/msg/Odometry > /dev/null 2>&1 && \
        ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x 1.5 -y 0.0 -z 0.021 \
          > "$OUT/spawn_box_$K.log" 2>&1 && timeout 30 ros2 topic echo --once /box/odom nav_msgs/msg/Odometry > /dev/null 2>&1; then
-      timeout 420 python3 scripts/vla_eval.py --episode "$K" "$SET" "$RUNS" --out "$OUT/eval" --world "$WORLD" > "$OUT/episode_$K.log" 2>&1
+      timeout 600 python3 scripts/vla_eval.py --episode "$K" "$SET" "$RUNS" --out "$OUT/eval" --world "$WORLD" > "$OUT/episode_$K.log" 2>&1
       tail -1 "$OUT/episode_$K.log"
     else
       step "episode $K: the stack did not come up: recorded as an error"
-      echo "{\"k\": $K, \"outcome\": \"error\", \"detail\": \"stack did not come up\", \"controller\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f4)\", \"run\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f2)\"}" >> "$OUT/eval/tries.jsonl"
+      echo "{\"k\": $K, \"outcome\": \"error\", \"detail\": \"stack did not come up\", \"controller\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f4)\", \"run\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f2)\", \"kind\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f5)\"}" >> "$OUT/eval/tries.jsonl"
     fi
     kill -INT -"$LPID" 2>/dev/null; sleep 3; kill -KILL -"$LPID" 2>/dev/null; pkill -f "gz sim" 2>/dev/null; sleep 2
   done
