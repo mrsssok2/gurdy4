@@ -4,8 +4,8 @@ Flag `vla_grasp` (off). The VLA replaces ONLY the grasp phase: after the robot h
 classical land-over), it re-centres the body over the box, lowers to the palm stop, closes the claw and lifts the box with
 the legs. Flight, the land-over and every safety rule stay classical. Pattern: Gurdy 3.0's `docs/vla_heldout_format.md`.
 
-The suite is written **before any Gazebo demo is recorded**, committed alone, its sha256 recorded, and never used for
-training or tuning. The assistant does not open it: it sees the sha256, the loader's error lines (case id only) and, after
+The suite is written **before any VLA training or evaluation** (the 300 teacher demos were recorded 2026-12-03 from seeds;
+the author never sees them), committed alone, its sha256 recorded, and never used for training or tuning. The assistant does not open it: it sees the sha256, the loader's error lines (case id only) and, after
 a run, totals.
 
 ## What one case is
@@ -13,7 +13,7 @@ a run, totals.
 One grasp try in Gazebo (world `empty`, the 80 g box, 50 x 50 x 40 mm, palm stop on):
 1. The box is set at the pose you choose (position + yaw).
 2. The robot flies from its start and lands over the box at the landing offset you choose (the classical land-over refuses
-   an offset over 3 cm from the box centre: keep the offset radius <= 2.5 cm).
+   an offset over 3 cm from the box centre; held-out cases: offset radius <= 2 cm).
 3. The grasp controller runs: today's scripted re-centre + close + lift, or the VLA.
 4. Simulator ground truth scores the try: success = the box is held and rose >= 5 mm with the body, still held 5 s after the
    lift; otherwise missed / slipped / dropped; plus a knocked-over flag (box tilted > 30 deg or moved > 3 cm before the close).
@@ -33,7 +33,7 @@ cases:
     box_yaw_deg: 4                        # -8..8 (the scripted teacher's envelope; see the note below)
     land_offset: [0.010, -0.008]          # metres, where the land-over aims relative to the box centre (map frame);
                                           #   radius <= 0.020 (the classical check refuses > 0.03)
-    note: "turned 25 deg, landed back-left"   # optional
+    note: "turned 4 deg, landed front-right"   # optional
 ```
 
 **Update 2026-12-03 night (INC-2026-12-03-13):** the scripted teacher squares the body to the box with every foot planted,
