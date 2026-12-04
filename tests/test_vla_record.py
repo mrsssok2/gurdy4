@@ -49,7 +49,7 @@ def test_writer_export_selection_and_frames(tmp_path):
     rep = X.selection_report([tmp_path])
     assert rep["recorded"] == 4 and rep["selected"] == 1 and rep["rejected_short"] == 1 and rep["rejected_rate"] == 1
     fr = list(X.episode_frames(X.select_episodes([tmp_path])[0]))
-    assert len(fr) == 30 and fr[0]["state"].shape == (4,) and fr[0]["action"].shape == (5,) and fr[0]["belly"]
+    assert len(fr) == 30 and fr[0]["state"].shape == (3,) and fr[0]["action"].shape == (5,) and fr[0]["belly"]
     assert set(X.lerobot_features(240, 320)) == {"observation.images.belly", "observation.state", "action"}
     s = X.split([f"e{i}" for i in range(100)])
     assert 0 < len(s["val"]) < 25 and len(s["train"]) + len(s["val"]) == 100

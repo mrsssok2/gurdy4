@@ -30,6 +30,18 @@ def _yaw_err(r):
     return d - math.pi / 2 if d > math.pi / 4 else d
 
 
+def claw_opening(r) -> float:
+    """The claw opening (m) from the numpy model's plant (.o) or the Gazebo plant (.opening()); NaN only without a claw
+    (INC-2026-12-04-01: reading only .o gave NaN in every Gazebo row)."""
+    p = getattr(r, "plant", None)
+    if p is None:
+        return float("nan")
+    o = getattr(p, "opening", None)
+    if callable(o):
+        return float(o())
+    return float(getattr(p, "o", float("nan")))
+
+
 class GraspTap:
     """Wraps the mission Recorder: each tick also records one VLA row when the grasp window is open and a row is due."""
 
@@ -66,7 +78,7 @@ class GraspTap:
             ex, ey = (float(v) for v in claw_offset(self.c))
         except StepFailed:
             ex = ey = float("nan")
-        opening = float(getattr(getattr(self.r, "plant", None), "o", float("nan")))
+        opening = claw_opening(self.r)
         fr = self.r.landing_frame() if hasattr(self.r, "landing_frame") else None
         self.w.add(self.t, [ex, ey, _yaw_err(self.r), opening], [*self.shift, self.grip, lift],
                    None if fr is None else fr["rgb"])

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +13,11 @@ import numpy as np
 from .vla_record import SEED_MAX
 
 MIN_FRAMES = 10
-STATE_NAMES = ["claw_ex", "claw_ey", "yaw_err", "claw_opening"]
+RECORDED_STATE = ["claw_ex", "claw_ey", "yaw_err", "claw_opening"]
+# INC-2026-12-04-01: claw_opening is NaN in every row of the 2026-12-03 Gazebo demos (vla_grasp_v1): the v1 dataset uses
+# the three finite columns (the grip state is in the action's grip_cmd). Recordings after the fix carry the opening.
+STATE_COLS = [0, 1, 2]
+STATE_NAMES = [RECORDED_STATE[i] for i in STATE_COLS]
 ACTION_NAMES = ["shift_dx", "shift_dy", "shift_dyaw", "grip_cmd", "lift_cmd"]
 # our camera key -> the policy's (lerobot/smolvla_base expects camera1..3; Gurdy 3.0 INC-20261203-05: every consumer
 # must feed images through to_policy_keys with the same map the training used)
@@ -34,6 +39,9 @@ def _classify(meta_path) -> str:
     rows = [json.loads(x) for x in (meta_path.parent / "steps.jsonl").read_text().splitlines() if x.strip()]
     if len(rows) < MIN_FRAMES:
         return "short"
+    if any(not math.isfinite(float(r["state"][i])) for r in rows for i in STATE_COLS) or \
+            any(not math.isfinite(float(v)) for r in rows for v in r["action"]):
+        return "nonfinite"
     span = float(rows[-1]["t"]) - float(rows[0]["t"])
     hz = float(meta.get("record_hz") or 10.0)
     if span <= 0 or abs((len(rows) - 1) / span / hz - 1) > 0.25:
@@ -46,12 +54,13 @@ def select_episodes(roots) -> list:
 
 
 def selection_report(roots) -> dict:
-    out = {"recorded": 0, "success": 0, "selected": 0, "rejected_seed": 0, "rejected_short": 0, "rejected_rate": 0}
+    out = {"recorded": 0, "success": 0, "selected": 0, "rejected_seed": 0, "rejected_short": 0, "rejected_rate": 0,
+           "rejected_nonfinite": 0}
     for m in _episodes(roots):
         c = _classify(m)
         out["recorded"] += 1
         out["success"] += c != "fail"
-        for k in ("seed", "short", "rate"):
+        for k in ("seed", "short", "rate", "nonfinite"):
             out[f"rejected_{k}"] += c == k
         out["selected"] += c == "ok"
     return out
@@ -69,8 +78,11 @@ def episode_frames(ep_dir):
         if last is None:
             continue
         t0 = float(r["t"]) if t0 is None else t0
-        yield {"t": round(float(r["t"]) - t0, 3), "state": np.array(r["state"], dtype=np.float32),
-               "action": np.array(r["action"], dtype=np.float32), "belly": last, "task": meta.get("instruction", "")}
+        st = np.array([r["state"][i] for i in STATE_COLS], dtype=np.float32)
+        ac = np.array(r["action"], dtype=np.float32)
+        if not (np.isfinite(st).all() and np.isfinite(ac).all()):
+            raise ValueError(f"{ep_dir.name} row {r.get('k')}: non-finite state / action (INC-2026-12-04-01)")
+        yield {"t": round(float(r["t"]) - t0, 3), "state": st, "action": ac, "belly": last, "task": meta.get("instruction", "")}
 
 
 def split(names, val_frac: float = 0.1) -> dict:
