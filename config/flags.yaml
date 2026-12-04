@@ -155,3 +155,4 @@ vlm_prompt_list: false        # VLM landing check asks the 'list the regions tha
 brain_llm_land_spot_kept: false # INC-2026-12-03-04: an LLM call must land at the landing spot the user named, else it is rejected (keyword path answers)
 web_ui: false                 # Gurdy 4.0 web UI (gurdy4_web/, scripts/start_web.sh turns it on for its run only): chat, E-STOP, status, lab4_air map
 vla_grasp: false               # belly-claw GRASP phase VLA (re-centre + close + lift only; flight and safety stay classical): demo recorder + export (gurdy4_core/vla_record.py)
+web_voice: false               # web UI voice: hold-to-talk + spoken replies via Gurdy 3.0's speech service (Whisper + Piper on 127.0.0.1:8770); stop words always win

@@ -19,18 +19,12 @@ MAX_BODY = 2_100_000
 MAX_TEXT = 300
 
 
-def make_server(host, token: str, flags: dict, port: int = 8090, bind: str = "127.0.0.1", speech=None):
+def make_server(host, token: str, flags: dict, port: int = 8090, bind: str = "127.0.0.1", speech=None,
+                speech_url: str = "http://127.0.0.1:8770"):
     if not flags.get("web_ui"):
         raise RuntimeError("flag web_ui is off (config/flags.yaml): turn it on for this run only (scripts/start_web.sh)")
-    voice = None
-    if speech is not None:
-        from .voice import VoiceGateway
-
-        class _Chat:                                     # VoiceGateway writes bubbles; the host keeps the chat
-            def add(self, role, text, **meta):
-                if role != "user" and role != "robot":
-                    host._add(role, text, **meta)
-        voice = VoiceGateway(host, speech, _Chat())
+    from .speech import Voice
+    voice = Voice(host, speech, flags, speech_url)       # flag web_voice + a live speech service, else off with the reason
 
     class H(BaseHTTPRequestHandler):
         server_version = "gurdy4-web"
@@ -69,7 +63,7 @@ def make_server(host, token: str, flags: dict, port: int = 8090, bind: str = "12
                 since = int((self.path.split("since=")[1:] or ["0"])[0] or 0)
                 return self._send(200, {"status": host.state(), "map": host.map(),
                                         "chat": [m for m in list(host.chat) if m["seq"] > since],
-                                        "voice": bool(voice and voice.available())})
+                                        "voice": voice.available(), "voice_note": voice.why_not()})
             f = (APP / ("index.html" if path in ("/", "") else path.lstrip("/"))).resolve()
             if APP not in f.parents and f != APP / "index.html" or not f.is_file():
                 return self._send(404, {"error": "not found"})
@@ -89,13 +83,13 @@ def make_server(host, token: str, flags: dict, port: int = 8090, bind: str = "12
                         return self._send(400, {"error": "empty"})
                     return self._send(200, host.say(text))
                 if path == "/api/voice":
-                    if voice is None or not voice.available():
-                        return self._send(503, {"error": "voice not available (text chat works)"})
+                    if not voice.available():
+                        return self._send(503, {"error": voice.why_not() + "; text chat works"})
                     r = voice.handle_audio(body)
                     return self._send(200, r)
                 if path == "/api/tts":
-                    if voice is None or not voice.available():
-                        return self._send(503, {"error": "voice not available"})
+                    if not voice.available():
+                        return self._send(503, {"error": voice.why_not()})
                     return self._send(200, voice.speak(str(json.loads(body).get("text", ""))), "audio/wav")
             except Exception as e:                       # noqa: BLE001
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
@@ -115,14 +109,15 @@ def main(argv=None):
     flags = {f: True for f in a.flags}
     from .host import WebHost
     host = WebHost({k: v for k, v in flags.items() if k != "web_ui"}, a.battery, a.avoid)
-    speech = None
-    if os.environ.get("GURDY4_SPEECH_URL"):
-        from .voice import SpeechClient
-        speech = SpeechClient(os.environ["GURDY4_SPEECH_URL"])
+    from .voice import SpeechClient                       # Gurdy 3.0's client (copied); availability is checked per request
+    url = os.environ.get("GURDY4_SPEECH_URL", "http://127.0.0.1:8770")
+    speech = SpeechClient(url, timeout_s=60.0)
     token = os.environ.get("GURDY4_WEB_TOKEN") or secrets.token_urlsafe(18)
-    srv = make_server(host, token, flags, a.port, a.bind, speech)
+    srv = make_server(host, token, flags, a.port, a.bind, speech, url)
     print(f"open:  http://localhost:{a.port}/#token={token}", flush=True)
-    print(f"voice: {'speech service ' + os.environ['GURDY4_SPEECH_URL'] if speech else 'off (text chat only)'}", flush=True)
+    from .speech import Voice
+    why = Voice(host, speech, flags, url).why_not()
+    print(f"voice: {'on (speech service ' + url + ')' if not why else 'OFF: ' + why + ' (text chat works)'}", flush=True)
     print("stop:  Ctrl+C", flush=True)
     try:
         srv.serve_forever()

@@ -32,9 +32,9 @@ class WebHost:
         self.seq += 1
         self.chat.append({"seq": self.seq, "t": round(self.c.t, 1), "role": role, "text": text, **meta})
 
-    def say(self, text: str, confidence=None) -> dict:
+    def say(self, text: str, confidence=None, voice=False) -> dict:
         with self.lock:
-            self._add("user", text, **({"confidence": confidence} if confidence is not None else {}))
+            self._add("user", text, **({"confidence": confidence} if confidence is not None else {}), **({"voice": True} if voice else {}))
             out = self.c.router.say(text)
             tag = out.route if out.reply is None else " / ".join(x for x in (out.route, out.reply.outcome, out.reply.rule) if x)
             self._add("robot", out.say, tag=tag)

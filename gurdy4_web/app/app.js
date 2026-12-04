@@ -2,7 +2,8 @@
 "use strict";
 const token = (location.hash.match(/token=([^&]+)/) || [])[1] || "";
 const H = { "Content-Type": "application/json", "X-Token": token };
-let since = 0, MAP = null, ST = null;
+let since = 0, MAP = null, ST = null, VOICE = false, SPEAK = false, firstPoll = true;
+const sayQueue = [];
 const $ = (id) => document.getElementById(id);
 
 async function api(path, body) {
@@ -93,10 +94,17 @@ async function poll() {
   try {
     const r = await api("/api/state?since=" + since);
     MAP = r.map; ST = r.status;
-    for (const m of r.chat) { addMsg(m); since = Math.max(since, m.seq); }
+    for (const m of r.chat) {
+      addMsg(m); since = Math.max(since, m.seq);
+      if (!firstPoll && m.role === "robot") speak(m.text);      // only replies that arrive while the page is open
+    }
+    firstPoll = false;
     status(ST); draw();
+    VOICE = r.voice;
     $("mic").disabled = !r.voice;
-    $("voice-note").textContent = r.voice ? "Voice on: hold the mic button and speak." : "Voice off (no speech service): text chat works.";
+    $("speak").disabled = !r.voice;
+    $("voice-note").textContent = r.voice ? "Voice on: hold the mic button and speak (\"stop\" always stops)."
+                                          : "Voice off: " + (r.voice_note || "no speech service") + ". Text chat works.";
   } catch (e) { $("voice-note").textContent = "Not connected: " + e.message; }
   setTimeout(poll, 300);
 }
@@ -108,6 +116,26 @@ $("form").addEventListener("submit", async (e) => {
   try { await api("/api/say", { text: t }); } catch (err) { addMsg({ role: "system", text: "send failed: " + err.message }); }
 });
 $("estop").addEventListener("click", () => api("/api/estop", {}).catch((e) => addMsg({ role: "system", text: "E-STOP failed: " + e.message })));
+
+// spoken replies (Piper via /api/tts), one at a time, only while the toggle is on
+async function speak(text) {
+  if (!SPEAK || !VOICE || !text) return;
+  sayQueue.push(text);
+  if (sayQueue.length > 1) return;
+  while (sayQueue.length) {
+    try {
+      const wav = await api("/api/tts", { text: sayQueue[0] });
+      const a = new Audio(URL.createObjectURL(wav));
+      await new Promise((res) => { a.onended = res; a.onerror = res; a.play().catch(res); });
+    } catch (e) { /* voice off: text stays */ }
+    sayQueue.shift();
+  }
+}
+$("speak").addEventListener("click", () => {
+  SPEAK = !SPEAK;
+  $("speak").setAttribute("aria-pressed", String(SPEAK));
+  $("speak").textContent = SPEAK ? "🔊 Replies" : "🔇 Replies";
+});
 
 let rec = null, chunks = [];
 async function micDown() {
