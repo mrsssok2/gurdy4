@@ -1,0 +1,34 @@
+name: vla_grasp_heldout_v2
+author: "independent coach chat (Claude, claude.ai), never shown the demos, seeds or v1 per-case results by controller"
+written: 2026-12-04
+cases:
+  - {id: m01, box_xy: [1.71, -0.54], box_yaw_deg: -4, land_offset: [0.001, 0.003], note: "in"}
+  - {id: m02, box_xy: [2.12, -0.76], box_yaw_deg: 8, land_offset: [-0.004, 0.007], note: "x+yaw"}
+  - {id: m03, box_xy: [1.06, 0.00], box_yaw_deg: 1, land_offset: [-0.003, -0.001], note: "in"}
+  - {id: m04, box_xy: [1.76, -0.77], box_yaw_deg: 8, land_offset: [0.009, 0.005], note: "yaw"}
+  - {id: m05, box_xy: [1.58, -0.12], box_yaw_deg: 4, land_offset: [0.001, -0.008], note: "in"}
+  - {id: m06, box_xy: [1.06, 0.72], box_yaw_deg: -5, land_offset: [0.001, 0.006], note: "y"}
+  - {id: m07, box_xy: [1.08, 0.10], box_yaw_deg: 0, land_offset: [0.013, -0.000], note: "in"}
+  - {id: m08, box_xy: [0.95, -0.66], box_yaw_deg: -6, land_offset: [0.004, -0.005], note: "x+yaw"}
+  - {id: m09, box_xy: [1.42, 0.06], box_yaw_deg: -2, land_offset: [0.000, 0.006], note: "in"}
+  - {id: m10, box_xy: [2.09, -0.13], box_yaw_deg: 0, land_offset: [-0.005, 0.003], note: "x"}
+  - {id: m11, box_xy: [1.61, 0.37], box_yaw_deg: 0, land_offset: [-0.001, -0.001], note: "in"}
+  - {id: m12, box_xy: [1.86, -0.70], box_yaw_deg: -7, land_offset: [0.004, 0.008], note: "yaw"}
+  - {id: m13, box_xy: [1.73, -0.12], box_yaw_deg: -2, land_offset: [0.005, 0.007], note: "in"}
+  - {id: m14, box_xy: [0.82, -0.30], box_yaw_deg: 0, land_offset: [-0.009, -0.005], note: "x"}
+  - {id: m15, box_xy: [1.68, -0.30], box_yaw_deg: -5, land_offset: [-0.001, 0.013], note: "in"}
+  - {id: m16, box_xy: [1.91, -0.02], box_yaw_deg: 5, land_offset: [-0.000, -0.016], note: "off"}
+  - {id: m17, box_xy: [1.12, 0.53], box_yaw_deg: 5, land_offset: [0.001, 0.001], note: "in"}
+  - {id: m18, box_xy: [1.80, 0.71], box_yaw_deg: -8, land_offset: [-0.003, -0.004], note: "yaw"}
+  - {id: m19, box_xy: [1.10, -0.46], box_yaw_deg: -1, land_offset: [0.001, 0.000], note: "in"}
+  - {id: m20, box_xy: [1.83, 0.78], box_yaw_deg: -1, land_offset: [-0.006, -0.018], note: "y+off"}
+  - {id: m21, box_xy: [1.42, 0.23], box_yaw_deg: 3, land_offset: [-0.006, -0.010], note: "in"}
+  - {id: m22, box_xy: [1.11, 0.71], box_yaw_deg: 8, land_offset: [0.003, -0.005], note: "yaw"}
+  - {id: m23, box_xy: [1.58, -0.52], box_yaw_deg: 0, land_offset: [0.004, -0.011], note: "in"}
+  - {id: m24, box_xy: [0.96, -0.28], box_yaw_deg: 4, land_offset: [0.005, -0.013], note: "x"}
+  - {id: m25, box_xy: [1.08, -0.15], box_yaw_deg: -5, land_offset: [-0.005, 0.005], note: "in"}
+  - {id: m26, box_xy: [2.14, -0.47], box_yaw_deg: 5, land_offset: [0.000, 0.001], note: "x"}
+  - {id: m27, box_xy: [1.61, -0.52], box_yaw_deg: -5, land_offset: [0.003, -0.002], note: "in"}
+  - {id: m28, box_xy: [1.35, -0.63], box_yaw_deg: -4, land_offset: [0.017, -0.001], note: "y+off"}
+  - {id: m29, box_xy: [1.70, -0.01], box_yaw_deg: -3, land_offset: [0.002, 0.003], note: "in"}
+  - {id: m30, box_xy: [2.11, 0.14], box_yaw_deg: -5, land_offset: [0.001, 0.001], note: "x"}
