@@ -1,0 +1,5 @@
+# Grasp VLA dev smoke cases (NOT held-out; written by the assistant 2026-12-04 inside the demo envelope).
+name: vla_grasp_dev
+cases:
+  - {id: d1, box_xy: [1.50, 0.10], box_yaw_deg: 2, land_offset: [0.008, -0.004]}
+  - {id: d2, box_xy: [1.30, -0.30], box_yaw_deg: -3, land_offset: [-0.006, 0.009]}

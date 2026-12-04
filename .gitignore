@@ -17,3 +17,6 @@ rl/runs/*/_download/
 rl/runs/*/export/*
 !rl/runs/colab_v5_s1/export/ckpt_15min_282624/
 !rl/runs/rl_v6_dev1/export/ckpt_24min_2867200/
+
+# trained models (large; unpacked by scripts/vla_vast.sh unpack)
+models/

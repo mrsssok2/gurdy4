@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh).
-# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames|vla_demos> <out dir>
+# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames|vla_demos|vla_eval> <out dir>
 set -uo pipefail
 MISSION="$1"; OUT="$2"
 cd /home/ubuntu/gurdy4
@@ -12,7 +12,7 @@ step "colcon build -> $OUT/build.log"
 set +u; source ros2_ws/install/setup.bash; set -u
 if [ "$MISSION" = "walk" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19"                  # the robot's own legs (scripted crawl, flag gentle_crawl)
-elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ] || [ "$MISSION" = "vla_demos" ]; then   # the claw set-up (fetch)
+elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ] || [ "$MISSION" = "vla_demos" ] || [ "$MISSION" = "vla_eval" ]; then   # the claw set-up (fetch)
   ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
@@ -40,6 +40,33 @@ case "$WORLD" in empty|empty_wind|lab4_air|lab4_air_fetch|lab4_air_landing|lab4_
 WFILE=empty.sdf
 [ "$WORLD" != empty ] && WFILE="$(ros2 pkg prefix gurdy4_bringup)/share/gurdy4_bringup/worlds/$WORLD.sdf"
 [ -f "$WFILE" ] || [ "$WORLD" = empty ] || { step "WORLD FILE MISSING: $WFILE"; exit 2; }
+if [ "$MISSION" = "vla_eval" ]; then
+  # Grasp VLA eval (docs/vla_plan.md): both controllers, one FRESH Gazebo stack per episode (as the demos; INC-2026-12-03-14).
+  # The policy server runs in its own container on the shared docker network (VLA_URL). Guard per episode (deadline / disk).
+  SET=${VLA_SET:-dev}; RUNS=${VLA_RUNS:-1}; mkdir -p "$OUT/eval"
+  N=$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | wc -l) || exit 2
+  [ "$N" -gt 0 ] || { step "no episodes (set $SET refused?)"; python3 scripts/vla_eval.py --list "$SET" "$RUNS"; exit 2; }
+  step "vla_eval: set $SET, runs $RUNS, $N episodes"
+  for K in $(seq 0 $(( N - 1 ))); do
+    python3 scripts/vla_eval.py --guard > "$OUT/eval/guard.log" 2>&1 || { step "guard: stop at episode $K ($(cat "$OUT/eval/guard.log"))"; break; }
+    setsid ros2 launch gurdy4_bringup sim.launch.py world:=$WFILE $ARGS > "$OUT/launch_$K.log" 2>&1 &
+    LPID=$!
+    if timeout 90 ros2 topic echo --once /gurdy4/odom nav_msgs/msg/Odometry > /dev/null 2>&1 && \
+       ros2 run ros_gz_sim create -name box -file ros2_ws/src/gurdy4_bringup/worlds/box_80g.sdf -x 1.5 -y 0.0 -z 0.021 \
+         > "$OUT/spawn_box_$K.log" 2>&1 && timeout 30 ros2 topic echo --once /box/odom nav_msgs/msg/Odometry > /dev/null 2>&1; then
+      timeout 420 python3 scripts/vla_eval.py --episode "$K" "$SET" "$RUNS" --out "$OUT/eval" --world "$WORLD" > "$OUT/episode_$K.log" 2>&1
+      tail -1 "$OUT/episode_$K.log"
+    else
+      step "episode $K: the stack did not come up: recorded as an error"
+      echo "{\"k\": $K, \"outcome\": \"error\", \"detail\": \"stack did not come up\", \"controller\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f4)\", \"run\": \"$(python3 scripts/vla_eval.py --list "$SET" "$RUNS" | sed -n "$(( K + 1 ))p" | cut -d' ' -f2)\"}" >> "$OUT/eval/tries.jsonl"
+    fi
+    kill -INT -"$LPID" 2>/dev/null; sleep 3; kill -KILL -"$LPID" 2>/dev/null; pkill -f "gz sim" 2>/dev/null; sleep 2
+  done
+  python3 scripts/vla_eval.py --report "$OUT/eval" "$SET" "$RUNS" > /dev/null
+  cp "$OUT/eval/report.md" "$OUT/summary.md" 2>/dev/null
+  python3 -c "import json,sys; v=json.load(open('$OUT/eval/report.json')); json.dump({'test': 'vla_eval', 'pass': v['checks']['complete'], 'diag': v}, open('$OUT/summary.json', 'w'))"
+  exit 0
+fi
 if [ "$MISSION" = "vla_demos" ]; then
   # Grasp VLA teacher demos: a FRESH Gazebo stack per episode (INC-2026-12-03-14: the one-session teleport reset never
   # recovered the legs after a failed re-centre; the held-out claw tries each run on a fresh stack). No rebuild per episode.
