@@ -19,6 +19,37 @@ into an incident log. Only measured numbers are reported below; what has not run
   <em>In flight with the 80 g box held under the belly (one frame of the same viewing run).</em>
 </p>
 
+## Demo (live through the website, 2026-12-05)
+
+Recorded through the Gazebo-connected website (left: the page with chat, live pose on the map and the belly camera;
+right: the Gazebo window from above). **Simulation only**; Gazebo ran at about 50 % of real time and every GIF is sped up.
+
+| | |
+|---|---|
+| ![fetch](docs/media/gurdy4_fetch.gif) | **"fetch the green box"**: real crawl to the box, a short hop, land over it, grasp, walk home holding 80 g, release (3x speed). |
+| ![vln](docs/media/gurdy4_vln_fly_over.gif) | **"fly over the blue barrel and land near the red barrel"**: a spoken route flown over one landmark and landed next to another (4x). |
+| ![takeoff](docs/media/gurdy4_takeoff_fly_land.gif) | **first takeoff needs a spoken "yes"**; a request refused with "say land first"; land; fly to the blue barrel (3x). |
+| ![refusal](docs/media/gurdy4_crawl_and_refusal.gif) | **real crawl walk to room B**, then the scripted grasp **refuses** at the re-centre (14.2 mm / 2.6 deg left after its budget) instead of closing on a guess (10x). |
+
+**Start it** (takes the shared GPU lock; prints `http://localhost:8090/#token=...`; Ctrl+C stops everything):
+
+```
+cd ~/projects/gurdy4-v8fix && WALK=crawl GUI=1 GUI_VIEW=top scripts/start_web_robot.sh voice_gpu camera
+```
+
+`WALK=crawl` walks on the robot's own legs (no teleports, about 0.04 m/s), `GUI=1 GUI_VIEW=top` opens the Gazebo window
+with a fixed top-down camera, `voice_gpu` adds hold-to-talk + spoken replies (Whisper on the GPU), `camera` the belly-camera panel.
+
+**Walk or fly, in one paragraph.** For each leg of a route the robot first applies hard rules (never near people within
+1.5 m, the indoor altitude cap, the 100 g payload, avoided rooms, battery reserves: after the leg it must still be able
+to walk home with 15 % left). If both walking and flying are allowed it compares `time + energy price`, where 1 Wh costs
+133 s (the walking time that 1 Wh buys at 27 W), plus a 20 s fly penalty, and flies only if that saves at least 25 %.
+That is why the fetch above walks 1.1 m ("too short to be worth a takeoff") and only hops to land over the box.
+
+**Today's live session (observed, NOT scored):** the fetch delivered the box once; one grasp was refused at the re-centre
+(the right outcome: the gate stops a close on a box that is off-centre); one fetch was refused with "no clear spot to
+hop from". These are single demo runs, not a test result.
+
 ## System
 
 ```mermaid
