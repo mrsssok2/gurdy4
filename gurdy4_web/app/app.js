@@ -79,7 +79,8 @@ function draw() {
 }
 
 function status(st) {
-  $("s-mode").textContent = st.mode + (st.busy ? " · busy" : "");
+  $("s-mode").textContent = st.mode + (st.mode === "walking" && st.walk === "teleport" ? " (teleported: no gait in this run)" : "")
+                           + (st.busy ? " · busy" : "");
   $("s-bat").textContent = st.battery_pct.toFixed(0) + " %";
   $("s-alt").textContent = st.z.toFixed(2) + " m (cap " + st.cap_m + " m)";
   $("s-claw").textContent = st.claw;

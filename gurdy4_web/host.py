@@ -89,16 +89,24 @@ class WebHost:
     def state(self) -> dict:
         with self.lock:
             s = self.c.r.state()
-            holding = bool(getattr(s, "holding", False))
-            claw = f"holding {s.payload_kg * 1000:.0f} g" if holding else \
-                ("open" if getattr(self.c.r, "claw", None) is None or self.c.r.claw.state in ("open", "idle", "opening")
-                 else self.c.r.claw.state)
+            claw = self._claw_text(s)
             mode = self.c.mm.mode.value
             return {"t": round(self.c.t, 2), "mode": mode, "backend": self.backend, "camera": self._has_camera(), "flying": mode in ("takeoff", "flying", "landing", "emergency_land"),
                     "x": round(s.x, 3), "y": round(s.y, 3), "z": round(s.z, 3), "battery_pct": round(s.battery_pct, 1),
-                    "claw": claw, "cap_m": round(self.c.agent.w3.cap(), 2), "route": self.route(),
+                    "claw": claw, "walk": "teleport" if getattr(self.c.r, "teleport_walk", False) else "real", "cap_m": round(self.c.agent.w3.cap(), 2), "route": self.route(),
                     "reported_people": self.reported(), "avoid": sorted(self.c.agent.w3.avoid),
                     "busy": bool(getattr(self.c.agent, "busy", False))}
+
+    def _claw_text(self, s) -> str:
+        """The claw's OWN state (INC-2026-12-05-05: the robot reports holding for "lost" too, on purpose, so the page showed
+        "holding 80 g" after a slip)."""
+        cl = getattr(self.c.r, "claw", None)
+        st = getattr(cl, "state", "open") if cl is not None else "open"
+        if st == "lost":
+            return "lost: it slipped out of the claw"
+        if st == "holding":
+            return f"holding {s.payload_kg * 1000:.0f} g" if getattr(cl, "secured", False) else "gripping (not secured yet)"
+        return "open" if st in ("open", "idle", "opening") else st
 
     def _has_camera(self) -> bool:
         fr = self.c.r.landing_frame() if hasattr(self.c.r, "landing_frame") else None

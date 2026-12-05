@@ -233,6 +233,11 @@ class CoupledGzClawPlant(GzClawPlant):
         return -self.u
 
 
+def carried_object_xy(body_xy, obj_xy, new_body_xy):
+    """Where a held object goes when the body is teleported: the same offset to the body (INC-2026-12-05-04)."""
+    return (round(new_body_xy[0] + obj_xy[0] - body_xy[0], 6), round(new_body_xy[1] + obj_xy[1] - body_xy[1], 6))
+
+
 class RosRobot:
     teleport_walk = True
 
@@ -504,7 +509,16 @@ class RosRobot:
 
     def teleport_to(self, x, y):
         z = self._height() + 0.01
-        self.s.set_pose("gurdy4", x, y, z)
+        S = self.s
+        box = getattr(S, "box", None)
+        carry = (self.claw is not None and self.claw.state == "holding" and self.claw.secured and box is not None
+                 and self.obj is not None)
+        if carry:                                      # INC-2026-12-05-04: a teleported walk carries a SECURED object along
+            bx, by = carried_object_xy((float(S.p[0]), float(S.p[1])), (box[0], box[1]), (x, y))
+            bz = box[2] - float(S.p[2]) + z
+        S.set_pose("gurdy4", x, y, z)
+        if carry:
+            S.set_pose(self.obj["name"], bx, by, bz)
 
     def _q_meas(self):
         n = self.rcfg["legs"]["count"]
