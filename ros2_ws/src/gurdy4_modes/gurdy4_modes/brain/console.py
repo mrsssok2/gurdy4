@@ -31,19 +31,23 @@ HELP = __doc__.split("Console commands start with ':':")[1]
 
 
 class Console:
-    def __init__(self, xy=(0.0, 0.0), battery=100.0, avoid=(), flags=None, step_s=3.0, dt=0.05, out=None, robot="mock"):
+    def __init__(self, xy=(0.0, 0.0), battery=100.0, avoid=(), flags=None, step_s=3.0, dt=0.05, out=None, robot="mock",
+                 make_backend=None):
+        """robot: "mock" | "numpy" | "gazebo" (flag web_gazebo: make_backend = RosSession.backend, the real stack)."""
         self.out = out or sys.stdout
         self.extra = sorted(k for k, v in (flags or {}).items() if v)
         self.robot_kind = robot
         base = dict(BASE_FLAGS)
-        if robot == "numpy":
+        if robot in ("numpy", "gazebo"):
             from ..missions import CLAW_MISSION_FLAGS
             base.update({k: True for k in CLAW_MISSION_FLAGS})
         cfg, f, rcfg = load_all(**{**base, **(flags or {})})
         gt = ROOT / "docs/data/lab4_air_fetch/lab4_air_fetch_gt.json"
         w3 = World3D.from_gt(gt, cfg, speeds=rcfg["speeds"])
         world = mock_world(w3)
-        if robot == "numpy":
+        if robot == "gazebo":
+            self.r = make_backend(cfg, f, rcfg, world, tuple(xy), obj=BOX)
+        elif robot == "numpy":
             from gurdy4_flight.mission_runs import offline_backend     # needs gurdy4_flight / gurdy4_walk on sys.path
             self.r = offline_backend(cfg, f, rcfg, world, tuple(xy), obj=BOX)
             self.r.m.soc = float(battery) / 100.0
@@ -53,7 +57,11 @@ class Console:
         real_state = self.r.state
         self.r.state = lambda: replace(real_state(), **self._over) if self._over else real_state()
         self.mm = ModeManager(self.r, world, cfg, f, rcfg)
-        self.mm.run(1.5)
+        if robot == "gazebo":
+            from gurdy4_flight.mission_runs import _settle
+            _settle(self.r, self.mm)
+        else:
+            self.mm.run(1.5)
         self.t, self.dt, self.step_s = 0.0, dt, step_s
         self.agent = FlightAgent(self.mm, w3, home=tuple(xy), avoid_rooms=set(avoid), clock=lambda: self.t)
         if f.get("brain_ground_backend"):                # docs/ground_commands_plan.md G3: Gurdy 3.0's agent on THIS robot

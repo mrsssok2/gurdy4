@@ -16,8 +16,11 @@ DT = 0.05
 
 
 class WebHost:
-    def __init__(self, flags=None, battery=100.0, avoid=(), realtime=True):
-        self.c = Console((0.0, 0.0), battery, avoid, flags or {}, step_s=0.0, out=io.StringIO(), robot="numpy")
+    def __init__(self, flags=None, battery=100.0, avoid=(), realtime=True, robot="numpy", make_backend=None):
+        """robot "numpy" (offline model) or "gazebo" (flag web_gazebo: make_backend = RosSession.backend)."""
+        self.backend = robot
+        self.c = Console((0.0, 0.0), battery, avoid, flags or {}, step_s=0.0, out=io.StringIO(), robot=robot,
+                         make_backend=make_backend)
         self.gt = json.loads((ROOT / "docs/data/lab4_air_fetch/lab4_air_fetch_gt.json").read_text())
         self.lock = threading.RLock()
         self.chat: deque = deque(maxlen=200)
@@ -91,11 +94,24 @@ class WebHost:
                 ("open" if getattr(self.c.r, "claw", None) is None or self.c.r.claw.state in ("open", "idle", "opening")
                  else self.c.r.claw.state)
             mode = self.c.mm.mode.value
-            return {"t": round(self.c.t, 2), "mode": mode, "flying": mode in ("takeoff", "flying", "landing", "emergency_land"),
+            return {"t": round(self.c.t, 2), "mode": mode, "backend": self.backend, "camera": self._has_camera(), "flying": mode in ("takeoff", "flying", "landing", "emergency_land"),
                     "x": round(s.x, 3), "y": round(s.y, 3), "z": round(s.z, 3), "battery_pct": round(s.battery_pct, 1),
                     "claw": claw, "cap_m": round(self.c.agent.w3.cap(), 2), "route": self.route(),
                     "reported_people": self.reported(), "avoid": sorted(self.c.agent.w3.avoid),
                     "busy": bool(getattr(self.c.agent, "busy", False))}
+
+    def _has_camera(self) -> bool:
+        fr = self.c.r.landing_frame() if hasattr(self.c.r, "landing_frame") else None
+        return fr is not None
+
+    def camera_png(self):
+        """The newest belly-camera frame as PNG (Gazebo: when the camera is on), else None."""
+        with self.lock:
+            fr = self.c.r.landing_frame() if hasattr(self.c.r, "landing_frame") else None
+        if fr is None:
+            return None
+        from gurdy4_modes.landing_witness import png_bytes
+        return png_bytes(fr["rgb"])
 
     def route(self) -> list:
         """The current mission's remaining legs: walk (WalkTo) vs fly (Takeoff / FlyTo / Land) from where the robot is."""

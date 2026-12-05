@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # INSIDE the gurdy2/ros:jazzy container (called by lib_gz_test.sh).
-# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames|vla_demos|vla_eval> <out dir>
+# Args: <mission: mode_switch|claw|walk|vln|brain|landing|landing_abort|wind|vln_fetch|vlm_frames|vla_demos|vla_eval|web> <out dir>
 set -uo pipefail
 MISSION="$1"; OUT="$2"
 cd /home/ubuntu/gurdy4
@@ -12,7 +12,7 @@ step "colcon build -> $OUT/build.log"
 set +u; source ros2_ws/install/setup.bash; set -u
 if [ "$MISSION" = "walk" ]; then
   ARGS="joint_ctrl:=true spawn_z:=0.19"                  # the robot's own legs (scripted crawl, flag gentle_crawl)
-elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ] || [ "$MISSION" = "vla_demos" ] || [ "$MISSION" = "vla_eval" ]; then   # the claw set-up (fetch)
+elif [ "$MISSION" = "claw" ] || [ "$MISSION" = "brain" ] || [ "$MISSION" = "vln_fetch" ] || [ "$MISSION" = "vla_demos" ] || [ "$MISSION" = "vla_eval" ] || [ "$MISSION" = "web" ]; then   # the claw set-up (fetch)
   ARGS="joint_ctrl:=true spawn_z:=0.19 pad_contacts:=true"   # pad contact sensors: logging only (INC-2026-11-29-09)
   case " ${GURDY4_RUN_FLAGS:-} " in *" claw_coupled "*) ARGS="$ARGS claw_coupled:=true";; esac
   case " ${GURDY4_RUN_FLAGS:-} " in *" belly_camera "*) ARGS="$ARGS down_camera:=true";; esac
@@ -30,6 +30,8 @@ WORLD=empty
 # without walls (flight / landing / teleport plumbing first; no wall-contact check)
 [ "$MISSION" = "vln" ] && WORLD="${VLN_WORLD:-lab4_air}"
 [ "$MISSION" = "brain" ] && WORLD=lab4_air_fetch            # box_fetch is in the world file (own /box/odom)
+[ "$MISSION" = "web" ] && WORLD=lab4_air_fetch              # the web UI on the real robot (flag web_gazebo)
+[ "$MISSION" = "web" ] && [ "${GURDY4_WEB_CAMERA:-0}" = 1 ] && ARGS="$ARGS down_camera:=true"
 [ "$MISSION" = "landing" ] && WORLD=lab4_air_landing        # lab4_air + hazards NOT in the map (mission_tests.yaml)
 [ "$MISSION" = "vlm_frames" ] && WORLD=lab4_air_frames      # held-out VLM frames (mission_tests.yaml vlm_frames_heldout)
 [ "$MISSION" = "vln_fetch" ] && WORLD=lab4_air_fetch        # box_fetch is in the world file
@@ -119,6 +121,12 @@ if [ "$MISSION" = "wind" ]; then                           # mission_tests.yaml 
     > "$OUT/wind_force.log" 2>&1 || { step "WIND FORCE PUBLISH FAILED"; cat "$OUT/wind_force.log"; exit 2; }
 fi
 ros2 topic list > "$OUT/topics.txt" 2>&1
+if [ "$MISSION" = "web" ]; then                            # flag web_gazebo: the website on THIS stack until stopped
+  step "web UI on the real robot: http://localhost:${GURDY4_WEB_HOST_PORT:-8090} (port 8090 in the container)"
+  PYTHONPATH=ros2_ws/src/gurdy4_flight:ros2_ws/src/gurdy4_walk:ros2_ws/src/gurdy4_modes:. python3 -m gurdy4_web.server \
+    --backend gazebo --world "$WORLD" --bind 0.0.0.0 --port 8090 --flags ${GURDY4_RUN_FLAGS:-} ${WEB_BUNDLE:-} 2>&1 | tee "$OUT/web.log"
+  exit 0
+fi
 step "running $MISSION"
 python3 scripts/mission_test.py --mission "$MISSION" --out "$OUT" --world "$WORLD"
 RC=$?

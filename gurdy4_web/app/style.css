@@ -35,3 +35,5 @@ form input { flex:1; padding:10px; border:1px solid var(--line); border-radius:8
 form button { padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); cursor:pointer; }
 form button:disabled { opacity:.45; cursor:not-allowed; }
 #voice-note { color:var(--muted); font-size:12px; margin:6px 0 0; }
+#campanel { margin: 8px 0 0; } #campanel img { width: 240px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+#campanel figcaption { color: var(--muted); font-size: 12px; }

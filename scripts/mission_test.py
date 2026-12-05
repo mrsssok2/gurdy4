@@ -22,7 +22,7 @@ from gurdy4_flight.mission_runs import effective_run_flags, heldout_label, offli
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk", "vln", "brain", "landing", "landing_abort", "wind", "vln_fetch", "vlm_frames", "vla_demos", "vla_eval"], required=True)
+    ap.add_argument("--mission", choices=["mode_switch", "claw", "walk", "vln", "brain", "landing", "landing_abort", "wind", "vln_fetch", "vlm_frames", "vla_demos", "vla_eval", "web"], required=True)
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--world", default="empty")
@@ -31,7 +31,8 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     run = {"mode_switch": run_mode_switch, "claw": run_claw, "walk": run_walk, "vln": run_vln, "brain": run_brain_e2e, "landing": run_landing_check,
            "landing_abort": run_landing_abort, "wind": run_wind_hold, "vln_fetch": run_vln_fetch, "vlm_frames": run_vlm_frames, "vla_demos": __import__("gurdy4_flight.vla_demos", fromlist=["x"]).run_vla_demos,
-           "vla_eval": __import__("gurdy4_flight.vla_grasp", fromlist=["x"]).run_eval_dry}[a.mission]
+           "vla_eval": __import__("gurdy4_flight.vla_grasp", fromlist=["x"]).run_eval_dry,
+           "web": __import__("gurdy4_web.check", fromlist=["x"]).run_web_dry}[a.mission]
     if a.mission in ("landing", "vlm_frames", "vla_demos"):     # crops / episodes are kept next to the summary
         import functools
         run = functools.partial(run, out_dir=out)

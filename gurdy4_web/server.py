@@ -23,6 +23,8 @@ def make_server(host, token: str, flags: dict, port: int = 8090, bind: str = "12
                 speech_url: str = "http://127.0.0.1:8770"):
     if not flags.get("web_ui"):
         raise RuntimeError("flag web_ui is off (config/flags.yaml): turn it on for this run only (scripts/start_web.sh)")
+    if getattr(host, "backend", "numpy") == "gazebo" and not flags.get("web_gazebo"):
+        raise RuntimeError("flag web_gazebo is off: the Gazebo backend is only for scripts/start_web_robot.sh")
     from .speech import Voice
     voice = Voice(host, speech, flags, speech_url)       # flag web_voice + a live speech service, else off with the reason
 
@@ -64,6 +66,11 @@ def make_server(host, token: str, flags: dict, port: int = 8090, bind: str = "12
                 return self._send(200, {"status": host.state(), "map": host.map(),
                                         "chat": [m for m in list(host.chat) if m["seq"] > since],
                                         "voice": voice.available(), "voice_note": voice.why_not()})
+            if path == "/api/camera.png":
+                if not self._auth():
+                    return
+                png = host.camera_png()
+                return self._send(200, png, "image/png") if png else self._send(404, {"error": "no camera frame (cameras off)"})
             f = (APP / ("index.html" if path in ("/", "") else path.lstrip("/"))).resolve()
             if APP not in f.parents and f != APP / "index.html" or not f.is_file():
                 return self._send(404, {"error": "not found"})
@@ -105,10 +112,20 @@ def main(argv=None):
     ap.add_argument("--flags", nargs="*", default=[])
     ap.add_argument("--battery", type=float, default=100.0)
     ap.add_argument("--avoid", nargs="*", default=[])
+    ap.add_argument("--backend", choices=["numpy", "gazebo"], default="numpy")
+    ap.add_argument("--world", default="lab4_air_fetch")
     a = ap.parse_args(argv)
     flags = {f: True for f in a.flags}
     from .host import WebHost
-    host = WebHost({k: v for k, v in flags.items() if k != "web_ui"}, a.battery, a.avoid)
+    hflags = {k: v for k, v in flags.items() if k not in ("web_ui", "web_voice", "web_gazebo")}
+    if a.backend == "gazebo":                          # flag web_gazebo: the real ROS 2 stack inside the Gazebo container
+        if not flags.get("web_gazebo"):
+            raise SystemExit("flag web_gazebo is off")
+        from gurdy4_flight.ros_robot import RosSession
+        sess = RosSession(world=a.world, rigid=False).__enter__()
+        host = WebHost(hflags, a.battery, a.avoid, robot="gazebo", make_backend=sess.backend)
+    else:
+        host = WebHost(hflags, a.battery, a.avoid)
     from .voice import SpeechClient                       # Gurdy 3.0's client (copied); availability is checked per request
     url = os.environ.get("GURDY4_SPEECH_URL", "http://127.0.0.1:8770")
     speech = SpeechClient(url, timeout_s=60.0)

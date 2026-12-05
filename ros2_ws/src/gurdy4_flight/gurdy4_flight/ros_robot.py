@@ -254,7 +254,9 @@ class RosRobot:
                                                     (obj["width_m"], obj["width_m"], obj["height_m"])))
             sess.enable_down_camera()
             self._img_t = None
-        if (flags.get("vlm_landing_check") or flags.get("vla_grasp")) and self.vision is None:   # images only (VLA demos:
+        import os as _os
+        web_cam = flags.get("web_gazebo") and _os.environ.get("GURDY4_WEB_CAMERA") == "1"   # web UI camera panel
+        if (flags.get("vlm_landing_check") or flags.get("vla_grasp") or web_cam) and self.vision is None:   # images only (VLA demos:
             sess.enable_down_camera()                 # the camera is recorded, the teacher still uses the box pose)
         self.plant = ((CoupledGzClawPlant if flags.get("claw_coupled") else GzClawPlant)(self)) if obj else None
         self.claw = Claw(self.plant, cfg, rcfg, flags) if obj else None

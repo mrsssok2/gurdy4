@@ -10,7 +10,7 @@ async function api(path, body) {
   const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: H,
                                 body: body === undefined ? undefined : (body instanceof Blob ? body : JSON.stringify(body)) });
   if (!r.ok) throw new Error((await r.text()) || r.status);
-  return r.headers.get("Content-Type").includes("json") ? r.json() : r.blob();
+  return (r.headers.get("Content-Type") || "").includes("json") ? r.json() : r.blob();
 }
 
 function addMsg(m) {
@@ -100,6 +100,9 @@ async function poll() {
     }
     firstPoll = false;
     status(ST); draw();
+    $("sim").textContent = ST.backend === "gazebo" ? "Gazebo robot (ROS 2 stack) · live pose" : "offline numpy robot · not Gazebo";
+    $("campanel").hidden = !ST.camera;
+    if (ST.camera) camTick();
     VOICE = r.voice;
     $("mic").disabled = !r.voice;
     $("speak").disabled = !r.voice;
@@ -116,6 +119,18 @@ $("form").addEventListener("submit", async (e) => {
   try { await api("/api/say", { text: t }); } catch (err) { addMsg({ role: "system", text: "send failed: " + err.message }); }
 });
 $("estop").addEventListener("click", () => api("/api/estop", {}).catch((e) => addMsg({ role: "system", text: "E-STOP failed: " + e.message })));
+
+// camera panel (Gazebo belly camera when cameras are on): one frame at a time, about 2 per second
+let camBusy = false, camLast = 0;
+async function camTick() {
+  if (camBusy || Date.now() - camLast < 500) return;
+  camBusy = true; camLast = Date.now();
+  try {
+    const b = await api("/api/camera.png");
+    const old = $("cam").src; $("cam").src = URL.createObjectURL(b); if (old) URL.revokeObjectURL(old);
+  } catch (e) { /* no frame yet */ }
+  camBusy = false;
+}
 
 // spoken replies (Piper via /api/tts), one at a time, only while the toggle is on
 async function speak(text) {
