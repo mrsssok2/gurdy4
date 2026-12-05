@@ -117,7 +117,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     flags = {f: True for f in a.flags}
     from .host import WebHost
-    hflags = {k: v for k, v in flags.items() if k not in ("web_ui", "web_voice", "web_gazebo")}
+    hflags = {k: v for k, v in flags.items() if k not in ("web_ui", "web_voice")}   # web_gazebo stays: the camera needs it
     if a.backend == "gazebo":                          # flag web_gazebo: the real ROS 2 stack inside the Gazebo container
         if not flags.get("web_gazebo"):
             raise SystemExit("flag web_gazebo is off")

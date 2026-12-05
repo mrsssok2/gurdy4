@@ -15,3 +15,10 @@ Before this PASS: two root causes fixed first, INC-2026-12-05-01 (WaitStable vs 
 landing failed) and INC-2026-12-05-02 (the website crashed in the container: PYTHONPATH replaced, rclpy lost; the run
 printed PASS). Not run: voice and the camera panel in Gazebo (the voice path was checked on the offline robot,
 2026-12-04b).
+
+## GUI + voice + camera, and Ctrl+C (2026-12-05, under the lock)
+`GUI=1 scripts/start_web_robot.sh voice camera`: the website up with backend gazebo, voice on (CPU Whisper container), the
+Gazebo GUI process running (`gz sim gui`, camera following the robot), the camera panel serving belly-camera PNGs after
+the flag fix (the server had dropped web_gazebo from the robot's flags, so the camera never subscribed). Ctrl+C (SIGINT to
+the process group): exit in 0.6 s, rc 130, no gurdy4 containers left, lock free (INC-2026-12-05-03). The GUI window itself
+was not inspected by eye (only its process).

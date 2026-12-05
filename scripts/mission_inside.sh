@@ -32,6 +32,7 @@ WORLD=empty
 [ "$MISSION" = "brain" ] && WORLD=lab4_air_fetch            # box_fetch is in the world file (own /box/odom)
 [ "$MISSION" = "web" ] && WORLD=lab4_air_fetch              # the web UI on the real robot (flag web_gazebo)
 [ "$MISSION" = "web" ] && [ "${GURDY4_WEB_CAMERA:-0}" = 1 ] && ARGS="$ARGS down_camera:=true"
+[ "$MISSION" = "web" ] && [ "${GZ_GUI:-0}" = 1 ] && ARGS="$ARGS gui:=true"   # the Gazebo 3D window via WSLg (demo; start_web_robot.sh GUI=1)
 [ "$MISSION" = "landing" ] && WORLD=lab4_air_landing        # lab4_air + hazards NOT in the map (mission_tests.yaml)
 [ "$MISSION" = "vlm_frames" ] && WORLD=lab4_air_frames      # held-out VLM frames (mission_tests.yaml vlm_frames_heldout)
 [ "$MISSION" = "vln_fetch" ] && WORLD=lab4_air_fetch        # box_fetch is in the world file
@@ -123,6 +124,12 @@ fi
 ros2 topic list > "$OUT/topics.txt" 2>&1
 if [ "$MISSION" = "web" ]; then                            # flag web_gazebo: the website on THIS stack until stopped
   step "web UI on the real robot: http://localhost:${GURDY4_WEB_HOST_PORT:-8090} (port 8090 in the container)"
+  if [ "${GZ_GUI:-0}" = 1 ]; then                           # GUI camera follows the robot (best effort, as view_claw_mission.sh)
+    sleep 5
+    gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 3000 --req "data: \"gurdy4\"" > /dev/null 2>&1 \
+      && gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 3000 --req "x: -1.2, y: -1.2, z: 0.9" > /dev/null 2>&1 \
+      && step "GUI camera: following gurdy4" || step "GUI camera follow not available: right-click the robot -> Follow"
+  fi
   WORLD="$WORLD" OUT="$OUT" bash scripts/web_serve_inside.sh   # INC-2026-12-05-02: non-zero if the server dies / never answers
   exit $?
 fi

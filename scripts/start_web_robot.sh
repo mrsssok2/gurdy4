@@ -7,7 +7,10 @@
 #              docker network gurdy4_web_net (Gurdy 3.0 code mounted read-only)
 #   voice_gpu  the same with Whisper on the GPU (inside this run's lock)
 #   camera     belly camera on (320 x 240) + the page's camera panel
+#   GUI=1      the Gazebo 3D window too, via WSLg (the same options as view_claw_mission.sh; for demo recordings)
 #   PORT=8091 scripts/start_web_robot.sh
+# The container gurdy4_web_robot is ALWAYS removed: a stale one before the launch, and on every exit incl. Ctrl+C
+# (INC-2026-12-05-03: Ctrl+C killed the docker client in the tee pipe and left Gazebo running outside the lock).
 set -uo pipefail
 export PY="${PY:-.venv/bin/python}"     # the offline dry run needs this repo's venv (scipy for the brain map)
 cd "$(dirname "$0")/.."
@@ -19,8 +22,10 @@ gurdy4_gpu_lock web_robot                                 # Gazebo (+ Whisper on
 export GURDY4_WEB_TOKEN="${GURDY4_WEB_TOKEN:-$(python3 -c 'import secrets;print(secrets.token_urlsafe(18))')}"
 docker network inspect "$NET" > /dev/null 2>&1 || docker network create "$NET" > /dev/null
 WFLAGS="web_ui web_gazebo"
-cleanup() { docker rm -f "$SP" > /dev/null 2>&1; true; }
+cleanup() { docker rm -f gurdy4_web_robot > /dev/null 2>&1; docker rm -f "$SP" > /dev/null 2>&1; true; }
+trap 'cleanup; trap - EXIT; exit 130' INT TERM
 trap cleanup EXIT
+docker rm -f gurdy4_web_robot > /dev/null 2>&1 && echo "removed a stale gurdy4_web_robot container (we hold the lock)"
 if [ -n "$VOICE" ]; then
   G3=$HOME/projects/gurdy3 IMG=gurdy2/voice:cpu DEV=cpu PYP=/home/ubuntu/gurdy2:/home/ubuntu/gurdy2/gurdy_core:/pk
   EXTRA=(-v "$HOME/p5_piper312:/pk:ro")
@@ -43,10 +48,22 @@ if [ -n "$VOICE" ]; then
 fi
 export GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre brain_ground_backend $WFLAGS"
 export WEB_BUNDLE="$(sed -n 's/^FLAGS="\${FLAGS-\(.*\)}"$/\1/p' scripts/redteam_heldout_v9.sh)"
+GZ_EXTRA_ARGS=""
+if [ "${GUI:-0}" = 1 ]; then                              # Gazebo GUI via WSLg (same options as scripts/view_claw_mission.sh)
+  GZ_EXTRA_ARGS="-e DISPLAY=${DISPLAY:-:0} -e WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} -e XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir \
+ -e LD_LIBRARY_PATH=/usr/lib/wsl/lib -e GALLIUM_DRIVER=${GZ_GALLIUM_DRIVER:-d3d12} -e MESA_D3D12_DEFAULT_ADAPTER_NAME=${GPU_ADAPTER:-NVIDIA} \
+ -e QT_QPA_PLATFORM=xcb -e QT_X11_NO_MITSHM=1 -v /mnt/wslg:/mnt/wslg -v /mnt/wslg/.X11-unix:/tmp/.X11-unix -v /usr/lib/wsl:/usr/lib/wsl:ro --device /dev/dxg"
+fi
+export GZ_EXTRA_ARGS GZ_GUI=${GUI:-0}
 export GURDY4_WEB_CAMERA=$CAM GURDY4_WEB_HOST_PORT=$PORT GZ_DOCKER_NET=$NET GZ_PUBLISH="-p 127.0.0.1:$PORT:8090" GZ_TIMEOUT_S=${GZ_TIMEOUT_S:-43200}
 echo "open:  http://localhost:$PORT/#token=$GURDY4_WEB_TOKEN   (after the build + Gazebo start, about 2 min)"
 echo "stop:  Ctrl+C (Gazebo, the website and the speech container stop; the GPU lock is released)"
-( source scripts/lib_gz_test.sh; gz_test_main web_robot web ); RC=$?
+# in the background + wait: bash runs the INT / TERM trap at once (a foreground child would postpone it until docker run
+# ends, and the signal docker forwards to the container's PID 1 does not stop the website): Ctrl+C -> cleanup -> the
+# container is removed -> docker run returns (INC-2026-12-05-03)
+( source "${GZ_LIB:-scripts/lib_gz_test.sh}"; gz_test_main web_robot web ) &
+GZP=$!
+wait "$GZP"; RC=$?
 if [ "$RC" != 0 ]; then
   echo "WEBSITE FAILED (rc=$RC): the web server died or never answered; see the last results/web_robot/<stamp>/web.log" >&2
 fi
