@@ -1,5 +1,24 @@
 # Gurdy 4.0: Hybrid Walking-Flying Robot for Aerial Pick-and-Deliver
 
+![Python](https://img.shields.io/badge/Python-3.12%20(ROS)%20%7C%203.14%20(host)-3776AB?logo=python&logoColor=white)
+![ROS 2](https://img.shields.io/badge/ROS%202-Jazzy-22314E?logo=ros&logoColor=white)
+![Gazebo](https://img.shields.io/badge/Gazebo-Harmonic-F58113)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.7.1-EE4C2C?logo=pytorch&logoColor=white)
+
+## Tech stack
+
+| area | what this repo uses |
+|---|---|
+| Robotics / simulation | ROS 2 Jazzy, Gazebo Harmonic (gz-sim), ros_gz bridge / sim, URDF + xacro, robot_state_publisher, ros2_control + gz_ros2_control (C++ coupled-gripper controller plugin), gz MulticopterVelocityControl plugin, rviz2 |
+| Control & planning | own numpy flight control (PI position loop, velocity integrator with anti-windup, motor mixer; the plugin's Lee velocity controller), a numpy rigid-body quadcopter model for offline tests, leg FK / IK, walk-or-fly energy decision, World3D grid path planner (SciPy sparse graphs), mode state machine |
+| Perception | belly camera (320 x 240) with an HSV + geometry box detector (numpy); qwen2.5vl:3b landing check via Ollama (tried, closed as a negative result) |
+| AI/ML models & training | SmolVLA (lerobot/smolvla_base) fine-tuned with LeRobot 0.4.2 on PyTorch 2.7.1 + CUDA 12.6 (Vast RTX 4090); PPO with Stable-Baselines3 2.9.2, MuJoCo 3.3.0, Gymnasium 1.4.0 (RL gait, stopped by rule), ONNX policy export |
+| LLM / agent & voice | Gurdy 3.0's agent (vendored, LangGraph 1.2.24), qwen3:1.7b on a local Ollama as a fallback planner, Whisper turbo (CTranslate2) + Piper TTS through Gurdy 3.0's speech service |
+| Web / UI | Python standard-library HTTP server, plain JavaScript + canvas page, browser MediaRecorder for hold-to-talk |
+| Infra & tooling | Docker (gurdy2/ros:jazzy, gurdy2/voice, gurdy3/vla images), WSL2 + WSLg, a shared machine-wide GPU lock, Vast.ai, Google Colab, Pillow (GIFs), PyYAML |
+| Testing / evaluation | pytest (about 1075 offline tests), held-out sets committed before they run, red-team suites (keyword + LLM), Gazebo dev / held-out runs, incident log |
+
 Gurdy 4.0 is a light hybrid robot in **simulation** (ROS 2 Jazzy + Gazebo Harmonic, in Docker): an **X quadcopter** body
 with **4 legs** (3 joints each) and a **belly claw**. It walks when walking is cheaper, flies when it must, lands over a
 small object, grabs it and flies it home. Spoken or typed commands go through a router: flight requests to a flight agent
