@@ -19,6 +19,7 @@ def main():
     ap.add_argument("--token", required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--up-timeout", type=float, default=900)
+    ap.add_argument("--start-pid", type=int, default=0, help="give up at once when the start script has exited")
     a = ap.parse_args()
     base, H = f"http://127.0.0.1:{a.port}", {"X-Token": a.token, "Content-Type": "application/json"}
 
@@ -27,7 +28,14 @@ def main():
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read())
     t0 = time.time()
+    import os
     while time.time() - t0 < a.up_timeout:
+        if a.start_pid:
+            try:
+                os.kill(a.start_pid, 0)
+            except OSError:
+                print("NOT RUN: the start script exited before the website answered (see its log)")
+                return 3
         try:
             call("/api/health")
             if call("/api/state")["status"]["backend"] == "gazebo":

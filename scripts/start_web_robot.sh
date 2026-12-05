@@ -46,5 +46,8 @@ export WEB_BUNDLE="$(sed -n 's/^FLAGS="\${FLAGS-\(.*\)}"$/\1/p' scripts/redteam_
 export GURDY4_WEB_CAMERA=$CAM GURDY4_WEB_HOST_PORT=$PORT GZ_DOCKER_NET=$NET GZ_PUBLISH="-p 127.0.0.1:$PORT:8090" GZ_TIMEOUT_S=${GZ_TIMEOUT_S:-43200}
 echo "open:  http://localhost:$PORT/#token=$GURDY4_WEB_TOKEN   (after the build + Gazebo start, about 2 min)"
 echo "stop:  Ctrl+C (Gazebo, the website and the speech container stop; the GPU lock is released)"
-source scripts/lib_gz_test.sh
-gz_test_main web_robot web
+( source scripts/lib_gz_test.sh; gz_test_main web_robot web ); RC=$?
+if [ "$RC" != 0 ]; then
+  echo "WEBSITE FAILED (rc=$RC): the web server died or never answered; see the last results/web_robot/<stamp>/web.log" >&2
+fi
+exit "$RC"

@@ -123,9 +123,8 @@ fi
 ros2 topic list > "$OUT/topics.txt" 2>&1
 if [ "$MISSION" = "web" ]; then                            # flag web_gazebo: the website on THIS stack until stopped
   step "web UI on the real robot: http://localhost:${GURDY4_WEB_HOST_PORT:-8090} (port 8090 in the container)"
-  PYTHONPATH=ros2_ws/src/gurdy4_flight:ros2_ws/src/gurdy4_walk:ros2_ws/src/gurdy4_modes:. python3 -m gurdy4_web.server \
-    --backend gazebo --world "$WORLD" --bind 0.0.0.0 --port 8090 --flags ${GURDY4_RUN_FLAGS:-} ${WEB_BUNDLE:-} 2>&1 | tee "$OUT/web.log"
-  exit 0
+  WORLD="$WORLD" OUT="$OUT" bash scripts/web_serve_inside.sh   # INC-2026-12-05-02: non-zero if the server dies / never answers
+  exit $?
 fi
 step "running $MISSION"
 python3 scripts/mission_test.py --mission "$MISSION" --out "$OUT" --world "$WORLD"

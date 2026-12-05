@@ -11,7 +11,7 @@ gurdy4_gpu_lock web_robot_check          # FIRST (waits here): the nested start 
 export GURDY4_WEB_TOKEN=$(python3 -c 'import secrets;print(secrets.token_urlsafe(18))') PORT=${PORT:-8092}
 setsid scripts/start_web_robot.sh "$@" > "$OUT/start_web_robot.log" 2>&1 &
 SPID=$!
-.venv/bin/python scripts/web_robot_check.py --port "$PORT" --token "$GURDY4_WEB_TOKEN" --out "$OUT" | tee "$OUT/check.log"
+.venv/bin/python scripts/web_robot_check.py --port "$PORT" --token "$GURDY4_WEB_TOKEN" --out "$OUT" --start-pid "$SPID" | tee "$OUT/check.log"
 RC=${PIPESTATUS[0]}
 docker stop -t 20 gurdy4_web_robot > /dev/null 2>&1
 for i in $(seq 1 60); do kill -0 "$SPID" 2>/dev/null || break; sleep 2; done
