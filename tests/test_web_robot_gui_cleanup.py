@@ -59,3 +59,25 @@ def test_server_keeps_web_gazebo_in_the_robot_flags():
     s = (ROOT / "gurdy4_web/server.py").read_text()
     line = next(l for l in s.splitlines() if l.strip().startswith("hflags ="))
     assert '"web_gazebo"' not in line                                # the robot needs it to subscribe to the camera
+
+
+def test_gui_view_top_is_a_fixed_top_down_camera():
+    """GUI_VIEW=top: no follow camera; the GUI camera is placed above the map centre looking straight down, high enough
+    for all four rooms (lab4_air x, y in -2..6 m)."""
+    web = M[M.index('if [ "${GZ_GUI:-0}" = 1 ]; then'):]
+    top = web[web.index('"${GUI_VIEW:-follow}" = top'):]
+    assert '/gui/follow' in top and 'data: \\"\\"' in top                          # stop following
+    assert "/gui/move_to/pose" in top and "gz.msgs.GUICamera" in top
+    assert "x: 2.0" in top and "y: 2.0" in top and "z: 14.0" in top              # above the centre of x, y -2..6
+    assert "w: 0.5" in top and "x: -0.5" in top                                   # straight down, +y up on screen
+    assert "GUI_VIEW" in L and "GUI_VIEW" in S
+
+
+def test_top_down_quaternion_looks_down_with_y_up():
+    import numpy as np
+    w, x, y, z = 0.5, -0.5, 0.5, 0.5
+    R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                  [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                  [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    assert np.allclose(R @ [1, 0, 0], [0, 0, -1])        # the camera looks along its +x: straight down
+    assert np.allclose(R @ [0, 0, 1], [0, 1, 0])         # its up (+z) is the map's +y: north up on screen

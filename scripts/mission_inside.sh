@@ -124,11 +124,19 @@ fi
 ros2 topic list > "$OUT/topics.txt" 2>&1
 if [ "$MISSION" = "web" ]; then                            # flag web_gazebo: the website on THIS stack until stopped
   step "web UI on the real robot: http://localhost:${GURDY4_WEB_HOST_PORT:-8090} (port 8090 in the container)"
-  if [ "${GZ_GUI:-0}" = 1 ]; then                           # GUI camera follows the robot (best effort, as view_claw_mission.sh)
+  if [ "${GZ_GUI:-0}" = 1 ]; then                           # GUI camera (best effort, as view_claw_mission.sh)
     sleep 5
-    gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 3000 --req "data: \"gurdy4\"" > /dev/null 2>&1 \
-      && gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 3000 --req "x: -1.2, y: -1.2, z: 0.9" > /dev/null 2>&1 \
-      && step "GUI camera: following gurdy4" || step "GUI camera follow not available: right-click the robot -> Follow"
+    if [ "${GUI_VIEW:-follow}" = top ]; then               # fixed top-down view of the whole map (lab4_air x, y -2..6 m)
+      gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 3000 --req "data: \"\"" > /dev/null 2>&1
+      # above the map centre (2, 2) at 14 m, looking straight down (pitch 90 deg) with the map's +y up on screen (yaw 90 deg)
+      gz service -s /gui/move_to/pose --reqtype gz.msgs.GUICamera --reptype gz.msgs.Boolean --timeout 3000 \
+        --req "pose: {position: {x: 2.0, y: 2.0, z: 14.0}, orientation: {w: 0.5, x: -0.5, y: 0.5, z: 0.5}}" > /dev/null 2>&1 \
+        && step "GUI camera: fixed top-down view of the map" || step "GUI camera top view not available (service)"
+    else
+      gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 3000 --req "data: \"gurdy4\"" > /dev/null 2>&1 \
+        && gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 3000 --req "x: -1.2, y: -1.2, z: 0.9" > /dev/null 2>&1 \
+        && step "GUI camera: following gurdy4" || step "GUI camera follow not available: right-click the robot -> Follow"
+    fi
   fi
   WORLD="$WORLD" OUT="$OUT" bash scripts/web_serve_inside.sh   # INC-2026-12-05-02: non-zero if the server dies / never answers
   exit $?

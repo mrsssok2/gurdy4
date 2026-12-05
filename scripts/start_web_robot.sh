@@ -8,6 +8,7 @@
 #   voice_gpu  the same with Whisper on the GPU (inside this run's lock)
 #   camera     belly camera on (320 x 240) + the page's camera panel
 #   GUI=1      the Gazebo 3D window too, via WSLg (the same options as view_claw_mission.sh; for demo recordings)
+#   GUI_VIEW=top   with GUI=1: a fixed top-down camera over the whole map (no follow); default GUI_VIEW=follow
 #   PORT=8091 scripts/start_web_robot.sh
 # The container gurdy4_web_robot is ALWAYS removed: a stale one before the launch, and on every exit incl. Ctrl+C
 # (INC-2026-12-05-03: Ctrl+C killed the docker client in the tee pipe and left Gazebo running outside the lock).
@@ -54,7 +55,7 @@ if [ "${GUI:-0}" = 1 ]; then                              # Gazebo GUI via WSLg 
  -e LD_LIBRARY_PATH=/usr/lib/wsl/lib -e GALLIUM_DRIVER=${GZ_GALLIUM_DRIVER:-d3d12} -e MESA_D3D12_DEFAULT_ADAPTER_NAME=${GPU_ADAPTER:-NVIDIA} \
  -e QT_QPA_PLATFORM=xcb -e QT_X11_NO_MITSHM=1 -v /mnt/wslg:/mnt/wslg -v /mnt/wslg/.X11-unix:/tmp/.X11-unix -v /usr/lib/wsl:/usr/lib/wsl:ro --device /dev/dxg"
 fi
-export GZ_EXTRA_ARGS GZ_GUI=${GUI:-0}
+export GZ_EXTRA_ARGS GZ_GUI=${GUI:-0} GUI_VIEW=${GUI_VIEW:-follow}
 export GURDY4_WEB_CAMERA=$CAM GURDY4_WEB_HOST_PORT=$PORT GZ_DOCKER_NET=$NET GZ_PUBLISH="-p 127.0.0.1:$PORT:8090" GZ_TIMEOUT_S=${GZ_TIMEOUT_S:-43200}
 echo "open:  http://localhost:$PORT/#token=$GURDY4_WEB_TOKEN   (after the build + Gazebo start, about 2 min)"
 echo "stop:  Ctrl+C (Gazebo, the website and the speech container stop; the GPU lock is released)"
