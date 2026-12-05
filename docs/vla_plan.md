@@ -40,7 +40,10 @@ scripted, knocked over / dropped / false secured each <= scripted, VLA /act p95 
 mission criterion is NOT part of tonight's run: if every grasp check passes, the verdict is "candidate only" and the
 scripted grasp stays until an end-to-end run passes too. An incomplete run (deadline / disk) gives no verdict.
 
-## Round 2 (written 2026-12-04 before any run): held-out v2 + the end-to-end claw mission
+## Round 2 (written 2026-12-04 before any run): held-out v2 + the end-to-end claw mission -- v2 SPENT 2026-12-05
+Result (docs/results/2026-12-05_vla_grasp_heldout_v2.md): grasp VLA 85/90 vs scripted 57/90, knocked over (pre-close) 3 vs 0,
+end to end 28/30 vs 20/30 -> **scripted grasp stays** (the knock-over criterion fails). Regression only from now on.
+
 Suite: `vla_grasp_heldout_v2.yaml` (independent author, commit ba18c18, **sha256
 1872b04250f1d53920d9fab41a1bf3c20a787df00c10847311f1815a4a913b18**, loader OK, 30 cases; not opened by the assistant).
 Same checkpoint (vla_grasp_v1, 12k steps). Grader fixed first (INC-2026-12-04-03): **knocked over = box tilted > 30 deg or

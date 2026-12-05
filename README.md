@@ -140,6 +140,7 @@ safety rule stay classical (`docs/vla_plan.md`, flag `vla_grasp`, off).
 | training (Vast RTX 4090, LeRobot 0.4.2) | **12 000 steps**, final loss 0.007 (after INC-2026-12-04-01: a NaN state column) |
 | laptop inference check (CPU, train frames) | 5 finite actions per call (after INC-2026-12-04-02: a 6 -> 5 action size) |
 | held-out `vla_grasp_heldout_v1` (30 cases x 3 runs, independent author, now spent) | VLA **77/90** successes (25.7 per run, 25-27) vs scripted 52/90 (17.3, 16-18); 0 dropped, 0 false "secured" both; policy p95 33.5 ms at 10 Hz; but knocked over 19 vs 3 (graded after the lift, INC-2026-12-04-03) -> **scripted grasp stays** by the pre-registered rule ([result](docs/results/2026-12-04_vla_grasp_heldout_v1.md)) |
+| held-out `vla_grasp_heldout_v2` + end-to-end (30 cases x 3 grasp runs + 1 mission each, now spent; knock-over measured before the close) | grasp VLA **85/90** (28.3 per run, 28-29) vs scripted 57/90 (19.0, 17-20); end to end VLA **28/30** vs 20/30; 0 dropped, 0 false "secured"; p95 40.3 ms at 10 Hz; but **knocked over 3 vs 0** (2 placements pushed onto their side) -> **scripted grasp stays** by the pre-registered rule ([result](docs/results/2026-12-05_vla_grasp_heldout_v2.md)) |
 
 ## Honest limits
 
@@ -158,7 +159,7 @@ safety rule stay classical (`docs/vla_plan.md`, flag `vla_grasp`, off).
 
 ## Future work
 
-* Drone VLA: per-tick traces and a pre-close knock-over measure in the eval, a new held-out set, an end-to-end mission criterion.
+* Drone VLA: per-tick traces of the two knock-over placements (held-out v2 m20 / m24), a fix, then a new held-out set.
 * Held-out sets for the dev-only features (walking, camera claw, VLN fetch, landing abort, wind hold).
 * The palm stop + camera slide (log foot / palm contact forces first).
 * Ground commands on the real crawl in Gazebo; a new independent red-team set for the default flags.
