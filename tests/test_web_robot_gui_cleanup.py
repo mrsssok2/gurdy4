@@ -81,3 +81,36 @@ def test_top_down_quaternion_looks_down_with_y_up():
                   [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
     assert np.allclose(R @ [1, 0, 0], [0, 0, -1])        # the camera looks along its +x: straight down
     assert np.allclose(R @ [0, 0, 1], [0, 1, 0])         # its up (+z) is the map's +y: north up on screen
+
+
+def test_walk_crawl_turns_on_the_real_gait():
+    """WALK=crawl: flag gentle_crawl for this run (RosRobot then walks with the scripted gentle25 crawl, no teleports);
+    default WALK=teleport; anything else is refused."""
+    assert 'WALK:-teleport' in S and "gentle_crawl" in S
+    blk = S[S.index('case "${WALK:-teleport}" in'):]
+    blk = blk[:blk.index("esac")]
+    assert "crawl)" in blk and "teleport)" in blk and "exit 2" in blk
+    r = (ROOT / "ros2_ws/src/gurdy4_flight/gurdy4_flight/ros_robot.py").read_text()
+    assert 'flags.get("gentle_crawl") and not sess.rigid' in r and "self.teleport_walk = False" in r
+
+
+def test_walk_crawl_flag_reaches_the_run_flags(tmp_path):
+    """Stub runner prints the run flags the start script exports."""
+    import os
+    import subprocess
+    lib = tmp_path / "lib.sh"
+    lib.write_text('gz_test_main() { echo "RUNFLAGS=$GURDY4_RUN_FLAGS"; }\n')
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "docker").write_text("#!/bin/sh\nexit 0\n")
+    (bin_ / "docker").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "GZ_LIB": str(lib), "DRY_RUN": "1", "GURDY4_WEB_TOKEN": "t"}
+    out = subprocess.run(["bash", str(ROOT / "scripts/start_web_robot.sh")], cwd=ROOT, env={**env, "WALK": "crawl"},
+                         capture_output=True, text=True, timeout=30).stdout
+    assert "gentle_crawl" in out.split("RUNFLAGS=")[1].split("\n")[0]
+    out = subprocess.run(["bash", str(ROOT / "scripts/start_web_robot.sh")], cwd=ROOT, env=env, capture_output=True,
+                         text=True, timeout=30).stdout
+    assert "gentle_crawl" not in out.split("RUNFLAGS=")[1].split("\n")[0]
+    bad = subprocess.run(["bash", str(ROOT / "scripts/start_web_robot.sh")], cwd=ROOT, env={**env, "WALK": "fly"},
+                         capture_output=True, text=True, timeout=30)
+    assert bad.returncode == 2

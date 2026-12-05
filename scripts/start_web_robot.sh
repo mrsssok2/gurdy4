@@ -9,6 +9,8 @@
 #   camera     belly camera on (320 x 240) + the page's camera panel
 #   GUI=1      the Gazebo 3D window too, via WSLg (the same options as view_claw_mission.sh; for demo recordings)
 #   GUI_VIEW=top   with GUI=1: a fixed top-down camera over the whole map (no follow); default GUI_VIEW=follow
+#   WALK=crawl     real walking on the robot's own legs (flag gentle_crawl: the scripted gentle25 crawl, ~0.04 m/s);
+#                  default WALK=teleport (WalkTo jumps to the goal; the page labels it "teleported")
 #   PORT=8091 scripts/start_web_robot.sh
 # The container gurdy4_web_robot is ALWAYS removed: a stale one before the launch, and on every exit incl. Ctrl+C
 # (INC-2026-12-05-03: Ctrl+C killed the docker client in the tee pipe and left Gazebo running outside the lock).
@@ -16,6 +18,11 @@ set -uo pipefail
 export PY="${PY:-.venv/bin/python}"     # the offline dry run needs this repo's venv (scipy for the brain map)
 cd "$(dirname "$0")/.."
 VOICE="" CAM=0 PORT=${PORT:-8090} NET=gurdy4_web_net SP=gurdy4_speech_web
+case "${WALK:-teleport}" in
+  crawl) WALKFLAG=gentle_crawl ;;
+  teleport) WALKFLAG="" ;;
+  *) echo "WALK must be crawl or teleport (got ${WALK})"; exit 2 ;;
+esac
 for a in "$@"; do case "$a" in voice) VOICE=cpu ;; voice_gpu) VOICE=gpu ;; camera) CAM=1 ;;
   *) echo "unknown argument: $a (voice | voice_gpu | camera)"; exit 2 ;; esac; done
 source scripts/lib_gpu_lock.sh
@@ -47,7 +54,7 @@ if [ -n "$VOICE" ]; then
     else echo "voice: the speech service did not come up (text chat still works):"; docker logs "$SP" 2>&1 | tail -6; fi
   fi
 fi
-export GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre brain_ground_backend $WFLAGS"
+export GURDY4_RUN_FLAGS="leg_step_sequence claw_coupled claw_recentre brain_ground_backend $WFLAGS $WALKFLAG"
 export WEB_BUNDLE="$(sed -n 's/^FLAGS="\${FLAGS-\(.*\)}"$/\1/p' scripts/redteam_heldout_v9.sh)"
 GZ_EXTRA_ARGS=""
 if [ "${GUI:-0}" = 1 ]; then                              # Gazebo GUI via WSLg (same options as scripts/view_claw_mission.sh)
