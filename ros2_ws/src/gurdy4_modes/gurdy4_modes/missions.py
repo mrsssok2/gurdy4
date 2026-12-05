@@ -99,6 +99,8 @@ class WaitStable(Step):
 
     def start(self, c):
         c.mm.stop()
+        if c.mm.flags.get("leg_step_sequence"):              # INC-2026-12-05-01: the legs may still be re-placing one at
+            self.timeout_s = max(self.timeout_s, c.mm.leg_timeout_s() + 1.0)   # a time after a touchdown (as Legs does)
         return Result(True)
 
     def done(self, c):

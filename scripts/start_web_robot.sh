@@ -9,6 +9,7 @@
 #   camera     belly camera on (320 x 240) + the page's camera panel
 #   PORT=8091 scripts/start_web_robot.sh
 set -uo pipefail
+export PY="${PY:-.venv/bin/python}"     # the offline dry run needs this repo's venv (scipy for the brain map)
 cd "$(dirname "$0")/.."
 VOICE="" CAM=0 PORT=${PORT:-8090} NET=gurdy4_web_net SP=gurdy4_speech_web
 for a in "$@"; do case "$a" in voice) VOICE=cpu ;; voice_gpu) VOICE=gpu ;; camera) CAM=1 ;;
